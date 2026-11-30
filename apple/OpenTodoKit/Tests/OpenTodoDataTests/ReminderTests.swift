@@ -303,7 +303,7 @@ func eventually(_ condition: () async throws -> Bool) async rethrows -> Bool {
     @Test("habits and countdowns remind too; checking in takes today's back; a click opens the page")
     func efficiency() async throws {
         let system = MemoryReminderBackend()
-        let (c, repo, db) = try make(system)
+        let (c, repo, db) = try make(system, settings: AppSettings(modules: [.habits: true, .countdowns: true]))
         let eff = EfficiencyRepo(db, clock: { [clock] in clock.now })
         await c.start()
         defer { c.stop() }
@@ -325,5 +325,48 @@ func eventually(_ condition: () async throws -> Bool) async rethrows -> Bool {
         #expect(await eventually { c.openRequest == .habit(h) })
         await system.respond(ReminderResponse(taskId: cd, action: .open, kind: .countdown))
         #expect(await eventually { c.openRequest == .countdown(cd) })
+    }
+
+    @Test("a module that's off doesn't remind; turning it on or off brings its reminders or takes them away")
+    func modulesOff() async throws {
+        let system = MemoryReminderBackend()
+        let db = try AppDatabase.inMemory()
+        let repo = TaskRepo(db, clock: { [clock] in clock.now })
+        let settings = LocalSettings(db)
+        let c = ReminderController(db, repo: repo, backend: system, settings: settings.snapshotProvider,
+                                   clock: { [clock] in clock.now }, debounce: .milliseconds(20), refresh: .seconds(3600))
+        let eff = EfficiencyRepo(db, clock: { [clock] in clock.now })
+        _ = try await eff.addHabit(name: "喝水", reminders: [16 * 60])
+        _ = try await eff.addCountdown(title: "生日", date: Day(2026, 11, 20), reminders: [countdownReminder(daysBefore: 1, minute: 540)])
+        _ = try await repo.addTask(title: "开会", dueDate: Day(2026, 11, 16), dueTime: 17 * 60, reminders: [0])
+        func kinds() -> Set<ReminderKind> { Set(system.scheduled.map(\.kind)) }
+
+        // Only the tasks' until the modules are on.
+        await c.start()
+        defer { c.stop() }
+        #expect(await eventually { kinds() == [.task] })
+        settings.setModule(.habits, true)
+        c.settingsChanged()
+        #expect(await eventually { kinds() == [.task, .habit] })
+        settings.setModule(.habits, false)
+        settings.setModule(.countdowns, true)
+        c.settingsChanged()
+        #expect(await eventually { kinds() == [.task, .countdown] })
+
+        // The same for what is worked out, and for a button handled alone.
+        let sources = try await db.writer.read { try ReminderSources.fetch($0, since: Day(2026, 11, 9)) }
+        func events(_ s: AppSettings) -> Set<ReminderKind> {
+            Set(reminderEvents(sources, settings: s, now: clock.now, snoozed: [:], timeZone: .current).map(\.kind))
+        }
+        #expect(events(AppSettings()) == [.task])
+        #expect(events(AppSettings(modules: [.habits: true, .countdowns: true])) == [.task, .habit, .countdown])
+        let alone = MemoryReminderBackend(allow: true, asked: true)
+        try await runReminderAction(db, alone, ReminderResponse(taskId: "nope", action: .done), now: clock.now)
+        #expect(Set(alone.scheduled.map(\.kind)) == [.task, .countdown])
+        // Before the app has looked at what's in use: nothing in use is dropped.
+        try await db.setValue(Keys.settings, nil)
+        try await runReminderAction(db, alone, ReminderResponse(taskId: "nope", action: .done), now: clock.now)
+        #expect(Set(alone.scheduled.map(\.kind)) == [.task, .habit, .countdown])
+        #expect(try await db.getValue(Keys.settings) == nil)
     }
 }

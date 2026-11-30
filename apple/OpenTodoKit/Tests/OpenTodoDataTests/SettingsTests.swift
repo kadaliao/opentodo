@@ -26,6 +26,70 @@ import Testing
         #expect(AppSettings(json: try JSONValue.decode(#"{"snoozeMinutes":10.0}"#)).snoozeMinutes == 10)
     }
 
+    @Test("modules: until chosen only 专注 is on; unreadable choices count as none")
+    func modules() throws {
+        func read(_ text: String) throws -> AppSettings { AppSettings(json: try JSONValue.decode(text)) }
+        func on(_ s: AppSettings) -> [FeatureModule] { FeatureModule.allCases.filter(s.isOn) }
+
+        let none = try read(#"{"snoozeMinutes":10}"#)
+        #expect(on(none) == [.focus] && !none.modulesResolved)
+        // Saving something else doesn't pass for having looked.
+        #expect(none.json["modules"] == nil)
+
+        let some = try read(#"{"modules":{"habits":true,"matrix":false,"focus":false}}"#)
+        #expect(some.modules == [.habits: true, .matrix: false, .focus: false] && some.modulesResolved)
+        #expect(on(some) == [.habits])
+        #expect(some.json["modules"]?.encoded() == #"{"matrix":false,"focus":false,"habits":true}"#)
+        #expect(AppSettings(json: some.json) == some)
+
+        // Looked, nothing to turn on: kept as an empty object.
+        let empty = AppSettings(modulesResolved: true)
+        #expect(empty.json["modules"]?.encoded() == "{}")
+        #expect(AppSettings(json: empty.json) == empty)
+
+        let odd = try read(#"{"modules":{"habits":"yes","focus":0,"matrix":null,"kanban":true,"countdowns":true}}"#)
+        #expect(odd.modules == [.countdowns: true] && on(odd) == [.focus, .countdowns])
+        for text in [#"{"modules":"all"}"#, #"{"modules":[true]}"#, #"{"modules":null}"#] {
+            let s = try read(text)
+            #expect(s.modules.isEmpty && on(s) == [.focus] && s.modulesResolved)
+        }
+    }
+
+    @Test("modules in use are turned on if never chosen, 四象限 only the first time")
+    @MainActor
+    func adoptModules() throws {
+        // Updating, with tasks and habits.
+        let db = try AppDatabase.inMemory()
+        try db.setValueNow(Keys.settings, #"{"snoozeMinutes":5}"#)
+        let old = LocalSettings(db)
+        old.adoptModules(hasTasks: true, hasHabits: true, hasCountdowns: false)
+        #expect(old.settings.modules == [.matrix: true, .habits: true] && old.settings.snoozeMinutes == 5)
+        #expect(old.current == old.settings && LocalSettings(db).settings == old.settings)
+
+        // A new install: nothing, and tasks added later don't count.
+        let fresh = LocalSettings(try AppDatabase.inMemory())
+        fresh.adoptModules(hasTasks: false, hasHabits: false, hasCountdowns: false)
+        #expect(fresh.settings.modules.isEmpty && fresh.settings.modulesResolved)
+        let next = LocalSettings(fresh.database)
+        #expect(next.settings.modulesResolved)
+        next.adoptModules(hasTasks: true, hasHabits: false, hasCountdowns: false)
+        #expect(next.settings.modules.isEmpty)
+        // Sync brings habits and countdowns: those do.
+        next.adoptModules(hasTasks: true, hasHabits: true, hasCountdowns: true)
+        #expect(next.settings.modules == [.habits: true, .countdowns: true])
+
+        // Turned off stays off; losing the records turns nothing off.
+        next.setModule(.habits, false)
+        next.adoptModules(hasTasks: true, hasHabits: true, hasCountdowns: false)
+        #expect(next.settings.modules == [.habits: false, .countdowns: true])
+        #expect(LocalSettings(next.database).settings == next.settings)
+
+        // Nothing new, nothing written: what signing out cleared stays cleared.
+        try next.database.setValueNow(Keys.settings, nil)
+        next.adoptModules(hasTasks: false, hasHabits: false, hasCountdowns: false)
+        #expect(try next.database.getValueNow(Keys.settings) == nil)
+    }
+
     @Test("view preferences read what earlier versions stored")
     func viewPrefs() throws {
         let list = ViewRef.list("w")

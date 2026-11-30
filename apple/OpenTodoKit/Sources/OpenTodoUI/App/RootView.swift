@@ -1,7 +1,8 @@
 // The root of a window: makes the window's `AppModel` (opening the
 // database; the debug launch options in Debug builds) and lays out the
-// modules — on macOS one sidebar for all of them with the selected one
-// beside it (`MacShell`), on iOS and iPadOS a tab per module plus 搜索. Dialogs and the
+// modules that are on — on macOS one sidebar for all of them with the
+// selected one beside it (`MacShell`), on iOS and iPadOS a tab per module
+// (on a phone some may share one) plus 搜索. Dialogs and the
 // undo banner are attached here, once for the whole window.
 
 import OpenTodoData
@@ -35,6 +36,7 @@ public struct RootView: View {
             .modifier(UndoManagerHook())
             .modifier(ServicesHook())
             .task { await model.start() }
+            .onChange(of: model.settings.settings.modules) { model.modulesChanged() }
             .preferredColorScheme(debug?.appearance.map { $0 == .dark ? .dark : .light })
             .modifier(ScheduleDebugPresenter(route: debug?.open))
             .modifier(BatchDebugPresenter(route: debug?.open))
@@ -127,10 +129,14 @@ private struct Shell: View {
                 case .search: model.search.isPresented = true
                 }
             })) {
-            // On a phone the efficiency modules share one tab (EfficiencyScreen.swift).
+            // On a phone three or more efficiency modules share one tab
+            // (EfficiencyScreen.swift).
             let compact = sizeClass == .compact
-            ForEach(AppModule.tabs(compact: compact, current: model.module, last: model.efficiency.lastModule)) { m in
-                Tab(m.tabTitle(compact: compact), systemImage: m.tabSymbol(compact: compact), value: RootTab.module(m)) {
+            let enabled = model.enabledModules
+            let folded = AppModule.folds(compact: compact, enabled: enabled)
+            ForEach(AppModule.tabs(compact: compact, enabled: enabled, current: model.module,
+                                   last: model.efficiency.lastModule)) { m in
+                Tab(m.tabTitle(folded: folded), systemImage: m.tabSymbol(folded: folded), value: RootTab.module(m)) {
                     ModuleScreen(module: m)
                 }
             }

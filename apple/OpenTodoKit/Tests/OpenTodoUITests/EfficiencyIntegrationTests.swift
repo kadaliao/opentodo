@@ -31,9 +31,11 @@ private final class Booked {
     var ends: [(Date?, String)] = []
 }
 
-private func makeHarness(demoTasks: Bool = true) async throws -> Harness {
+/// Every module is on, unless `modules` says which.
+private func makeHarness(demoTasks: Bool = true, modules: [FeatureModule] = FeatureModule.allCases) async throws -> Harness {
     let db = try AppDatabase.inMemory()
     let settings = LocalSettings(db)
+    for m in FeatureModule.allCases { settings.setModule(m, modules.contains(m)) }
     let clock = TestClock()
     let repo = TaskRepo(db, clock: { clock.date }, defaults: settings.defaultsProvider, timeZone: tz)
     if demoTasks { try await DemoData.seed(repo, now: start) }
@@ -60,13 +62,122 @@ private func waitUntil(_ what: String = "", _ condition: () -> Bool) async throw
 private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSince1970) * 1000 + minutes * 60_000 }
 
 @Suite struct EfficiencyTabsTests {
-    @Test func phonesFoldTheEfficiencyModulesIntoOneTab() {
-        #expect(AppModule.tabs(compact: false, current: .tasks, last: .habits) == AppModule.allCases)
-        #expect(AppModule.tabs(compact: true, current: .tasks, last: .habits) == [.tasks, .calendar, .habits])
-        #expect(AppModule.tabs(compact: true, current: .focus, last: .habits) == [.tasks, .calendar, .focus])
+    private func enabled(_ on: FeatureModule...) -> [AppModule] {
+        AppModule.enabled(AppSettings(modules: Dictionary(uniqueKeysWithValues: FeatureModule.allCases.map { ($0, on.contains($0)) })))
+    }
+
+    /// The tabs' titles.
+    private func titles(compact: Bool, _ enabled: [AppModule], current: AppModule = .tasks, last: AppModule = .matrix) -> [String] {
+        let folded = AppModule.folds(compact: compact, enabled: enabled)
+        return AppModule.tabs(compact: compact, enabled: enabled, current: current, last: last).map { $0.tabTitle(folded: folded) }
+    }
+
+    @Test func phonesFoldThreeOrMoreEfficiencyModulesIntoOneTab() {
+        let all = enabled(.matrix, .focus, .habits, .countdowns)
+        #expect(all == AppModule.allCases)
+        #expect(AppModule.tabs(compact: true, enabled: all, current: .tasks, last: .habits) == [.tasks, .calendar, .habits])
+        #expect(AppModule.tabs(compact: true, enabled: all, current: .focus, last: .habits) == [.tasks, .calendar, .focus])
+        #expect(titles(compact: true, all) == ["任务", "日历", "效率"])
+        #expect(AppModule.focus.tabSymbol(folded: true) == "bolt" && AppModule.focus.tabSymbol(folded: false) == "timer")
+        #expect(AppModule.tasks.tabSymbol(folded: true) == "checklist")
+
+        let three = enabled(.focus, .habits, .countdowns)
+        #expect(titles(compact: true, three) == ["任务", "日历", "效率"])
+        // The one used last may be off now: the first that's on.
+        #expect(AppModule.tabs(compact: true, enabled: three, current: .tasks, last: .matrix) == [.tasks, .calendar, .focus])
+        #expect(AppModule.tabs(compact: true, enabled: three, current: .matrix, last: .countdowns) == [.tasks, .calendar, .countdowns])
+    }
+
+    @Test func oneOrTwoHaveTabsOfTheirOwn() {
+        #expect(titles(compact: true, enabled()) == ["任务", "日历"])
+        #expect(titles(compact: true, AppModule.enabled(AppSettings())) == ["任务", "日历", "专注"])   // a new install
+        #expect(titles(compact: true, enabled(.countdowns, .matrix), current: .matrix) == ["任务", "日历", "四象限", "倒数日"])
+    }
+
+    @Test func widerWindowsNeverFold() {
+        #expect(titles(compact: false, enabled(.matrix, .focus, .habits, .countdowns)) == AppModule.allCases.map(\.title))
+        #expect(titles(compact: false, enabled(.matrix, .focus, .habits)) == ["任务", "日历", "四象限", "专注", "习惯"])
+        #expect(titles(compact: false, enabled()) == ["任务", "日历"])
+    }
+
+    @Test func everyEfficiencyModuleHasASwitch() {
         #expect(AppModule.efficiencyModules == [.matrix, .focus, .habits, .countdowns])
-        #expect(AppModule.focus.tabTitle(compact: true) == "效率" && AppModule.focus.tabTitle(compact: false) == "专注")
-        #expect(AppModule.tasks.tabTitle(compact: true) == "任务")
+        #expect(AppModule.allCases.filter { $0.feature != nil } == AppModule.efficiencyModules)
+        #expect(AppModule.efficiencyModules.compactMap(\.feature) == FeatureModule.allCases)
+    }
+}
+
+@Suite struct ModulesOffTests {
+    @Test func aModuleThatIsOffIsNotShown() async throws {
+        let h = try await makeHarness(modules: [.focus])
+        let m = h.model
+        #expect(m.enabledModules == [.tasks, .calendar, .focus])
+        m.open(taskId: "report")
+        m.selection.start("okr")
+        m.switchTo(.habits)
+        m.choose(.module(.matrix))
+        // Nothing moved: the task is open, the picked ones still are.
+        #expect(m.module == .tasks && m.selectedTaskId == "report" && m.selection.isActive)
+
+        // An old notification: the module on screen doesn't start over.
+        m.switchTo(.focus)
+        let token = h.eff.openToken
+        m.handle(.habit("h-water"))
+        m.handle(.countdown("c-mom"))
+        #expect(m.module == .focus && h.eff.openToken == token && h.eff.pendingStart.isEmpty)
+    }
+
+    @Test func turningOffTheModuleOnScreenGoesBackToTheTasks() async throws {
+        let h = try await makeHarness()
+        let m = h.model
+        m.switchTo(.habits)
+        h.eff.lastModule = .habits
+        // Another one: this one stays.
+        m.settings.setModule(.matrix, false)
+        m.modulesChanged()
+        #expect(m.module == .habits && h.eff.lastModule == .habits)
+
+        m.settings.setModule(.habits, false)
+        m.modulesChanged()
+        #expect(m.module == .tasks && h.eff.lastModule == .focus)
+
+        // None left; then back on.
+        m.settings.setModule(.focus, false)
+        m.settings.setModule(.countdowns, false)
+        m.modulesChanged()
+        #expect(m.enabledModules == [.tasks, .calendar] && m.module == .tasks)
+        m.settings.setModule(.habits, true)
+        m.modulesChanged()
+        m.switchTo(.habits)
+        #expect(m.module == .habits && h.eff.lastModule == .habits)
+    }
+
+    @Test func focusDoesNotStartWhileOff() async throws {
+        let h = try await makeHarness(modules: [])
+        h.eff.startFocus(on: try #require(h.model.task("report")))
+        #expect(h.eff.timer.phase == .idle && h.model.module == .tasks && h.booked.ends.isEmpty)
+    }
+
+    @Test func debugRoutesTurnTheirModuleOn() async throws {
+        let h = try await makeHarness(modules: [])
+        applyEfficiencyRoute("matrix:quadrant", h.model)
+        #expect(h.model.module == .matrix && h.eff.pendingStart[.matrix] == "quadrant")
+        #expect(h.model.enabledModules == [.tasks, .calendar, .matrix])
+    }
+
+    @Test func theDemoHasEveryModuleOnFromTheFirstFrame() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ModulesOffTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func launch(_ name: String, _ seed: DebugSeed?) -> AppServices {
+            AppModel.launchServices(DebugLaunch(databasePath: dir.appending(path: name).path, seed: seed))
+        }
+        let demo = launch("demo.sqlite", .demo)
+        #expect(AppModule.enabled(demo.settings.settings) == AppModule.allCases)
+        let empty = launch("empty.sqlite", nil)
+        #expect(AppModule.enabled(empty.settings.settings) == [.tasks, .calendar, .focus])
+        try demo.database.close()
+        try empty.database.close()
     }
 }
 

@@ -5,7 +5,8 @@
 //     文件   新建任务 ⌘N · 新建清单 ⇧⌘N
 //     编辑   搜索 ⌘F            (in place of the text Find menu; ⌘A and Esc
 //                               are the list's own)
-//     显示   one per module ⌘1–⌘6 · tasks: 列表 / 看板 / 时间线 ⌃⌘1–3,
+//     显示   one per module that's on (任务 ⌘1 … 倒数日 ⌘6, each always
+//            its own number) · tasks: 列表 / 看板 / 时间线 ⌃⌘1–3,
 //            显示已完成 ⇧⌘H · calendar: 日 / 3天 / 周 / 月 / 日程 ⌃⌘1–5, 年,
 //            多周 · 放大 ⌘+ (and ⌘=) · 缩小 ⌘- · 实际大小 ⌘0 (界面大小, every
 //            window, with or without one in front) · the sidebar commands
@@ -37,8 +38,12 @@ extension FocusedValues {
 public struct AppCommands: Commands {
     @FocusedValue(\.appModel) private var model
     @AppStorage(InterfacePrefs.sizeKey) private var interfaceSize: String?
+    /// The app's, for which modules are on: also with no window in front.
+    private let settings: LocalSettings
 
-    public init() {}
+    public init(settings: LocalSettings) {
+        self.settings = settings
+    }
 
     public var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -58,7 +63,7 @@ public struct AppCommands: Commands {
                 .disabled(model == nil)
         }
         CommandGroup(before: .sidebar) {
-            ForEach(AppModule.allCases) { m in
+            ForEach(AppModule.enabled(settings.settings)) { m in
                 Button(m.title) { model?.switchTo(m) }
                     .keyboardShortcut(m.shortcut)
                     .disabled(model == nil)

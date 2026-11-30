@@ -1,5 +1,6 @@
 // Schedules reminders (tasks', habits', countdowns', in one budget)
-// whenever any of them change (after 0.5 s of quiet), when
+// whenever any of them change (after 0.5 s of quiet), when a module is
+// turned on or off (one that's off doesn't remind), when
 // the app comes back to the foreground, and every 15 minutes as later
 // reminders move into the window the system holds (the soonest 48); carries
 // out what the person does with a notification. Ported from
@@ -119,6 +120,11 @@ public final class ReminderController {
         }
     }
 
+    /// A module was turned on or off: its reminders come or go.
+    public func settingsChanged() {
+        kick()
+    }
+
     /// Reads the permission as it stands, without asking (for 设置): nil
     /// while never asked, then whether it is allowed.
     public func refreshPermission() async {
@@ -192,7 +198,8 @@ public final class ReminderController {
                 // Snoozes may also come from a button handled elsewhere.
                 let snoozed = try await Snoozes(database).upcoming(now)
                 let replaceAll = try await database.getValue(Keys.reminderFormat) != Self.reminderFormat
-                try await scheduler.apply(reminderEvents(sources, now: now, snoozed: snoozed, timeZone: timeZone), replaceAll: replaceAll)
+                let events = reminderEvents(sources, settings: settings(), now: now, snoozed: snoozed, timeZone: timeZone)
+                try await scheduler.apply(events, replaceAll: replaceAll)
                 if replaceAll { try await database.setValue(Keys.reminderFormat, Self.reminderFormat) }
                 allowed = await scheduler.allowed
             } while again

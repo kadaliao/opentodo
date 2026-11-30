@@ -1,8 +1,8 @@
 // Debug routes and demo data for the efficiency modules.
 //
-// Routes (`-OTOpen`, DebugLaunch.swift) open a module in the app, over the
-// database like everything else (`-OTSeed demo` fills it), at one of its
-// screens:
+// Routes (`-OTOpen`, DebugLaunch.swift) open a module in the app (turning
+// it on first: on an empty database only 专注 is), over the database like
+// everything else (`-OTSeed demo` fills it), at one of its screens:
 //
 //     habits            today's habits        habits:detail[:<id>]  habits:edit
 //     habits:new        habits:all
@@ -37,11 +37,12 @@ struct EfficiencyDebugPresenter: ViewModifier {
     }
 }
 
-/// Opens `habits:detail` and the like.
+/// Opens `habits:detail` and the like, turning the module on first.
 @MainActor
 func applyEfficiencyRoute(_ text: String, _ model: AppModel) {
     let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
     guard let module = AppModule(rawValue: parts[0]), module.isEfficiency else { return }
+    if let feature = module.feature { model.settings.setModule(feature, true) }
     let state = parts.count > 1 ? parts[1] : nil
     let eff = model.efficiency
     if module == .focus, let state, let t = demoTimer(state, settings: model.settings.focusSettings, now: eff.nowMillis) {

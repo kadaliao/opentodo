@@ -9,9 +9,11 @@
 // `launch` opens the database (backing up a Flutter one, moving into the
 // App Group container when there is one), picks the token store (the
 // keychain; key_values where the keychain can't be used) and moves a token
-// the Flutter version left in the database into it. `start` sets up
-// reminders first, so a notification the app was launched from is handled,
-// then the welcome list on a fresh install, then sync.
+// the Flutter version left in the database into it. `start` first turns on
+// the modules already in use (`LocalSettings.adoptModules`; before the
+// welcome list, whose tasks would pass for someone's own), then sets up
+// reminders, so a notification the app was launched from is handled, then
+// the welcome list on a fresh install, then sync.
 
 import Foundation
 import GRDB
@@ -32,6 +34,7 @@ public final class AppServices {
     public let lifecycle: AppLifecycle
 
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var moduleUse: ObservationHandle?
 
     public init(
         database: AppDatabase,
@@ -76,14 +79,27 @@ public final class AppServices {
         return AppServices(database: database, tokens: store, reminderBackend: backend)
     }
 
-    /// Starts reminders, the welcome list (fresh installs, `seed`) and
-    /// sync, once.
+    /// Adopts the modules in use, then starts reminders, the welcome list
+    /// (fresh installs, `seed`) and sync, once.
     public func start(seed: Bool = true) async {
         guard !started else { return }
         started = true
+        watchModuleUse()
         await reminders.start()
         if seed { try? await repo.seedIfEmpty() }
         await sync.start()
+    }
+
+    /// Adopts the modules in use now (before this returns: a second window
+    /// doesn't wait for `start`, and reminders go by it) and when sync
+    /// brings their first records. If the database can't be read nothing is
+    /// decided, and the next launch looks again.
+    private func watchModuleUse() {
+        moduleUse = database.observe { try ModuleUse.fetch($0) }.start { [weak self] use in
+            guard let self else { return }
+            settings.adoptModules(hasTasks: use.tasks, hasHabits: use.habits, hasCountdowns: use.countdowns)
+            reminders.settingsChanged()
+        }
     }
 
     /// Back in the foreground: the database's locks may be taken again,
@@ -103,5 +119,19 @@ public final class AppServices {
         #if os(iOS)
         lifecycle.enterBackground()
         #endif
+    }
+}
+
+/// Whether there is anything (not deleted) that shows a module is in use.
+private struct ModuleUse: Sendable, Equatable {
+    var tasks: Bool
+    var habits: Bool
+    var countdowns: Bool
+
+    static func fetch(_ db: Database) throws -> ModuleUse {
+        func any(_ table: String) throws -> Bool {
+            try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM \(table) WHERE deleted_at IS NULL)") ?? false
+        }
+        return ModuleUse(tasks: try any("tasks"), habits: try any("habits"), countdowns: try any("countdowns"))
     }
 }

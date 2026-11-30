@@ -275,7 +275,10 @@ private func settle(_ model: AppModel) async throws {
     @Test func theMacSidebarSelectsViewsAndModules() async throws {
         let m = try await makeModel()
         #expect(m.sidebarSelection == .view(.smart(.today)))
-        #expect(AppModule.sidebarModules == [.calendar, .matrix, .focus, .habits, .countdowns])
+        // A new install has 专注; the rest once they're turned on.
+        #expect(AppModule.sidebarModules(enabled: m.enabledModules) == [.calendar, .focus])
+        for f in FeatureModule.allCases { m.settings.setModule(f, true) }
+        #expect(AppModule.sidebarModules(enabled: m.enabledModules) == [.calendar, .matrix, .focus, .habits, .countdowns])
 
         // A module's row: the module shows, the view is kept for coming back.
         m.choose(.view(.list("work")))
@@ -779,7 +782,8 @@ private func settle(_ model: AppModel) async throws {
         let phone = try await makeModel(width: .compact)
         phone.select(.list("work"))
         phone.open(taskId: "okr")
-        phone.switchTo(.habits)
+        phone.switchTo(.focus)
+        #expect(phone.module == .focus)
         phone.switchTo(.tasks)
         #expect(phone.selectedTaskId == "okr" && phone.phonePath.last == .task("okr"))
     }

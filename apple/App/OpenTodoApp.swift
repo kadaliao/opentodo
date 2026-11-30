@@ -35,7 +35,7 @@ struct OpenTodoApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             SidebarCommands()
-            AppCommands()
+            AppCommands(settings: services.settings)
         }
         #endif
 

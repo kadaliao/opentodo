@@ -1,6 +1,7 @@
 // 设置: on macOS the Settings window's tabs (通用 / 任务 / 通知 / 专注 / 账号 /
 // 关于), on iOS one grouped list like the system Settings, the account at
-// the top. Bound to the app's `LocalSettings`, `SyncController` and
+// the top. 专注 is there while the module is on (功能模块, in 通用 / under
+// the account). Bound to the app's `LocalSettings`, `SyncController` and
 // `ReminderController`:
 //
 //     Settings { OpenTodoSettingsView(settings: s.settings, sync: s.sync, reminders: s.reminders) }  // macOS
@@ -59,7 +60,9 @@ public struct OpenTodoSettingsView: View {
                 Tab("通用", systemImage: "gearshape", value: .general) { pane(for: .general) }
                 Tab("任务", systemImage: "checklist", value: .tasks) { pane(for: .tasks) }
                 Tab("通知", systemImage: "bell.badge", value: .notifications) { pane(for: .notifications) }
-                Tab("专注", systemImage: "timer", value: .focus) { pane(for: .focus) }
+                if settings.settings.isOn(.focus) {
+                    Tab("专注", systemImage: "timer", value: .focus) { pane(for: .focus) }
+                }
                 Tab("快速添加", systemImage: "keyboard", value: .quickAdd) { pane(for: .quickAdd) }
                 if sync != nil {
                     Tab("账号", systemImage: "person.crop.circle", value: .account) { pane(for: .account) }
@@ -71,7 +74,7 @@ public struct OpenTodoSettingsView: View {
 
     @ViewBuilder private func pane(for tab: SettingsTab) -> some View {
         switch tab {
-        case .general: pane { InterfaceSizeSection(); calendar }
+        case .general: pane { InterfaceSizeSection(); calendar; modules }
         case .tasks: pane { defaultsSection }
         case .notifications: pane { notifications }
         case .focus: pane { focus }
@@ -107,10 +110,12 @@ public struct OpenTodoSettingsView: View {
                     }
                 }
             }
+            // Near the top: the welcome list sends people here.
+            modules
             notifications
             defaultsSection
             calendar
-            focus
+            if settings.settings.isOn(.focus) { focus }
             AboutSection(version: version)
         }
         .navigationDestination(isPresented: $showingAccount) {
@@ -134,6 +139,16 @@ public struct OpenTodoSettingsView: View {
 
     private var calendar: some View {
         CalendarDisplaySection(prefs: settings.calendarPrefs) { settings.setCalendarPrefs($0) }
+    }
+
+    private var modules: some View {
+        ModulesSection(
+            settings: settings.settings,
+            focusUnderway: settings.focusTimer.map { $0.phase != .idle } ?? false
+        ) { module, on in
+            settings.setModule(module, on)
+            reminders?.settingsChanged()
+        }
     }
 
     private var focus: some View {

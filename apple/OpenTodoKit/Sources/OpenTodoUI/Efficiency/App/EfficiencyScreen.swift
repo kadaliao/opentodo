@@ -7,10 +7,13 @@
 // Layout. Each module's screen is a `NavigationStack` of its own and fills
 // what it is given: on macOS the window's detail column, beside the one
 // sidebar where the four are rows (Shell/MacShell.swift); on iPad a tab
-// each. Compact (iPhone): the four share one tab, 效率, beside 任务 / 日历 /
-// 搜索 (seven tabs don't fit); the tab shows the module last used and the
-// navigation title is a menu to switch, the way Photos and Files switch
-// what they show.
+// each. Compact (iPhone): one or two have a tab each too, beside 任务 /
+// 日历 / 搜索; three or four don't fit and share one, 效率, which shows the
+// module last used, its navigation title a menu to switch, the way Photos
+// and Files switch what they show.
+//
+// Each can be turned off (设置 → 功能模块): all of the above, and what it
+// puts elsewhere, is then gone.
 
 import OpenTodoData
 import OpenTodoDomain
@@ -27,21 +30,24 @@ extension AppModule {
         }
     }
 
-    /// The tabs: every module, or (compact) the efficiency ones folded
-    /// into one tab that stands for `current` when that's one of them, else
-    /// for `last`.
-    public static func tabs(compact: Bool, current: AppModule, last: AppModule) -> [AppModule] {
-        guard compact else { return allCases }
-        let shown = current.isEfficiency ? current : last
-        var out: [AppModule] = []
-        for m in allCases {
-            if !m.isEfficiency { out.append(m) } else if !out.contains(where: \.isEfficiency) { out.append(shown) }
-        }
-        return out
+    /// Whether the efficiency modules share one tab: on a phone, when more
+    /// than two of them are on (five tabs fit, 任务, 日历 and 搜索 among them).
+    public static func folds(compact: Bool, enabled: [AppModule]) -> Bool {
+        compact && enabled.count(where: \.isEfficiency) > 2
     }
 
-    func tabTitle(compact: Bool) -> String { compact && isEfficiency ? "效率" : title }
-    func tabSymbol(compact: Bool) -> String { compact && isEfficiency ? "bolt" : symbol }
+    /// The tabs: every module that's on, or (`folds`) the efficiency ones
+    /// folded into one tab that stands for `current` when that's one of
+    /// them, else for `last`, else for the first.
+    public static func tabs(compact: Bool, enabled: [AppModule], current: AppModule, last: AppModule) -> [AppModule] {
+        guard folds(compact: compact, enabled: enabled) else { return enabled }
+        let efficiency = enabled.filter(\.isEfficiency)
+        let shown = [current, last].first(where: efficiency.contains) ?? efficiency[0]
+        return enabled.filter { !$0.isEfficiency || $0 == shown }
+    }
+
+    func tabTitle(folded: Bool) -> String { folded && isEfficiency ? "效率" : title }
+    func tabSymbol(folded: Bool) -> String { folded && isEfficiency ? "bolt" : symbol }
 }
 
 // MARK: - The screen
@@ -53,8 +59,7 @@ struct EfficiencyScreen: View {
 
     var body: some View {
         content
-            // A phone's title menu switches between the four.
-            .environment(\.efficiencySwitcher, model.width == .compact ? EfficiencySwitcher { model.switchTo($0) } : nil)
+            .environment(\.efficiencySwitcher, switcher)
             // Also when the Mac sidebar goes from one of the four to another
             // (the same view, another `module`).
             .onChange(of: module, initial: true) {
@@ -63,6 +68,14 @@ struct EfficiencyScreen: View {
                 model.efficiency.pendingStart[module] = nil
             }
             .onChange(of: model.efficiency.openToken) { model.efficiency.pendingStart[module] = nil }
+    }
+
+    /// The title menu of the tab the modules share; none when each has its
+    /// own way in.
+    private var switcher: EfficiencySwitcher? {
+        let enabled = model.enabledModules
+        guard AppModule.folds(compact: model.width == .compact, enabled: enabled) else { return nil }
+        return EfficiencySwitcher(modules: enabled.filter(\.isEfficiency)) { model.switchTo($0) }
     }
 
     @ViewBuilder private var content: some View {
@@ -199,8 +212,9 @@ extension TodoTask {
 
 // MARK: - Switching on a phone
 
-/// How the 效率 tab's title menu switches modules.
+/// What the 效率 tab's title menu lists, and how it switches modules.
 struct EfficiencySwitcher {
+    var modules: [AppModule]
     var choose: @MainActor (AppModule) -> Void
 }
 
@@ -214,7 +228,7 @@ private struct EfficiencyTitleMenu: ViewModifier {
     func body(content: Content) -> some View {
         if let switcher {
             content.toolbarTitleMenu {
-                ForEach(AppModule.efficiencyModules) { m in
+                ForEach(switcher.modules) { m in
                     Button(m.title, systemImage: m.symbol) { switcher.choose(m) }
                 }
             }
@@ -231,8 +245,8 @@ private struct EfficiencyTitleMenu: ViewModifier {
 }
 
 extension View {
-    /// On a phone, the navigation title switches between the efficiency
-    /// modules. The module screens put this on their first page.
+    /// In the 效率 tab, the navigation title switches between the modules
+    /// that share it. The module screens put this on their first page.
     func efficiencyTitleMenu() -> some View { modifier(EfficiencyTitleMenu()) }
 }
 
@@ -288,13 +302,13 @@ func moduleBadge(_ m: AppModule, model: AppModel) -> String? {
 // MARK: - 今天
 
 /// The countdowns marked 显示在“今天” whose day is today, as a row at the
-/// top of 今天; a tap opens the countdown.
+/// top of 今天; a tap opens the countdown. Nothing while 倒数日 is off.
 struct TodayCountdownsRow: View {
     @Environment(\.uiScale) private var s
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let items = model.efficiency.todayCountdowns(model.today)
+        let items = model.isOn(.countdowns) ? model.efficiency.todayCountdowns(model.today) : []
         if !items.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing: 8 * s) {
@@ -341,13 +355,13 @@ func todayCountdownCaption(_ c: Countdown, today: Day) -> String {
 
 // MARK: - 开始专注
 
-/// The 开始专注 item of a task's menu.
+/// The 开始专注 item of a task's menu, unless 专注 is off.
 struct StartFocusButton: View {
     @Environment(AppModel.self) private var model
     var task: TodoTask
 
     var body: some View {
-        if task.status == .open && task.trashedAt == nil {
+        if model.isOn(.focus) && task.status == .open && task.trashedAt == nil {
             Button("开始专注", systemImage: "timer") {
                 model.efficiency.start(model)
                 model.efficiency.startFocus(on: task)

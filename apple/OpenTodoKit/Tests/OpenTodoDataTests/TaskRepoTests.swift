@@ -148,7 +148,7 @@ private let d1116 = Day(2026, 11, 16)
         #expect(try await f.tasks().count == n)
         #expect(openCount(.smart(.today), try await f.tasks(), LocalDateTime(clock.now)) == 1)
         #expect(try await f.db.getValue(Keys.seedIds)
-            == #"["seed-welcome","seed-welcome-1","seed-welcome-2","seed-welcome-3","seed-today"]"#)
+            == #"["seed-welcome","seed-welcome-1","seed-welcome-2","seed-welcome-3","seed-welcome-4","seed-today"]"#)
 
         // A signed-in device gets nothing.
         let g = try RepoFixture()

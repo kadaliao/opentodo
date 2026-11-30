@@ -3,6 +3,8 @@
 //
 // - `AppSettings` (`Keys.settings`, from state/settings_providers.dart):
 //   `{"defaults":{"timedReminders":[0],"allDayReminders":[],"spanMinutes":60},"snoozeMinutes":15}`
+//   plus (Swift version only) the modules turned on or off:
+//   `"modules":{"matrix":false,"habits":true}`
 // - `ViewPrefs` per view (`Keys.listPrefs`, from state/providers.dart):
 //   `{"list:work":{"layout":"board","sort":"due","group":"tag"},"smart:today":{"layout":"list"}}`;
 //   the first version stored just the layout name (`"board"`), still read.
@@ -24,21 +26,64 @@ public struct AppSettings: Sendable, Hashable {
     public var defaults: TaskDefaults
     /// How long 稍后提醒 on a notification puts the reminder off.
     public var snoozeMinutes: Int
+    /// The modules turned on or off, by the person or by `adoptModules`.
+    /// One that isn't here has never been chosen: see `isOn`.
+    public var modules: [FeatureModule: Bool]
+    /// Whether `adoptModules` has looked at this device before: the stored
+    /// JSON has a `modules` key, even an empty one.
+    public var modulesResolved: Bool
 
-    public init(defaults: TaskDefaults = .standard, snoozeMinutes: Int = 15) {
+    public init(defaults: TaskDefaults = .standard, snoozeMinutes: Int = 15,
+                modules: [FeatureModule: Bool] = [:], modulesResolved: Bool = false) {
         self.defaults = defaults
         self.snoozeMinutes = snoozeMinutes
+        self.modules = modules
+        self.modulesResolved = modulesResolved
+    }
+
+    /// Whether a module shows and reminds. Until chosen, only 专注 does.
+    public func isOn(_ module: FeatureModule) -> Bool {
+        modules[module] ?? (module == .focus)
+    }
+
+    public mutating func setModule(_ module: FeatureModule, _ on: Bool) {
+        modules[module] = on
+        modulesResolved = true
+    }
+
+    /// Turns on the modules already in use that were never chosen; never
+    /// turns one off, nor on again once it was turned off. 习惯 and 倒数日
+    /// when they have records, whenever those arrive (an update, or the
+    /// first sync on a new device). 四象限 has no records of its own: only
+    /// the first time, if there are tasks, so it stays for someone updating
+    /// from a version that always had it and not for a new install.
+    public mutating func adoptModules(hasTasks: Bool, hasHabits: Bool, hasCountdowns: Bool) {
+        func adopt(_ module: FeatureModule, _ used: Bool) {
+            if used && modules[module] == nil { modules[module] = true }
+        }
+        adopt(.matrix, hasTasks && !modulesResolved)
+        adopt(.habits, hasHabits)
+        adopt(.countdowns, hasCountdowns)
+        modulesResolved = true
     }
 
     public var json: JSONValue {
-        .fields([
+        var pairs: [(String, JSONValue)] = [
             ("defaults", .fields([
                 ("timedReminders", .array(defaults.timedReminders.map(JSONValue.int))),
                 ("allDayReminders", .array(defaults.allDayReminders.map(JSONValue.int))),
                 ("spanMinutes", .int(defaults.spanMinutes)),
             ])),
             ("snoozeMinutes", .int(snoozeMinutes)),
-        ])
+        ]
+        // Left out until `adoptModules` has run, so saving another setting
+        // before that doesn't pass for it.
+        if modulesResolved || !modules.isEmpty {
+            pairs.append(("modules", .fields(FeatureModule.allCases.compactMap { m in
+                modules[m].map { (m.rawValue, .bool($0)) }
+            })))
+        }
+        return .fields(pairs)
     }
 
     /// Unknown or missing values fall back to the defaults.
@@ -49,7 +94,10 @@ public struct AppSettings: Sendable, Hashable {
             defaults = decoded
         }
         let snooze = json["snoozeMinutes"]?.doubleValue
-        self.init(defaults: defaults, snoozeMinutes: snooze.flatMap { $0 > 0 ? Int($0) : nil } ?? 15)
+        var modules: [FeatureModule: Bool] = [:]
+        for m in FeatureModule.allCases { modules[m] = json["modules"]?[m.rawValue]?.boolValue }
+        self.init(defaults: defaults, snoozeMinutes: snooze.flatMap { $0 > 0 ? Int($0) : nil } ?? 15,
+                  modules: modules, modulesResolved: json["modules"] != nil)
     }
 
     /// The settings as stored (`loadSettings`).
@@ -293,6 +341,23 @@ public final class LocalSettings {
         var s = settings
         s.snoozeMinutes = minutes
         set(s)
+    }
+
+    /// Reminders depend on it too: follow with
+    /// `ReminderController.settingsChanged()`.
+    public func setModule(_ module: FeatureModule, _ on: Bool) {
+        var s = settings
+        s.setModule(module, on)
+        set(s)
+    }
+
+    /// `AppSettings.adoptModules`, saved if it changed anything. (Only then:
+    /// signing out clears the stored settings, and the next launch should
+    /// find them gone.)
+    public func adoptModules(hasTasks: Bool, hasHabits: Bool, hasCountdowns: Bool) {
+        var s = settings
+        s.adoptModules(hasTasks: hasTasks, hasHabits: hasHabits, hasCountdowns: hasCountdowns)
+        if s != settings { set(s) }
     }
 
     // MARK: ViewPrefs

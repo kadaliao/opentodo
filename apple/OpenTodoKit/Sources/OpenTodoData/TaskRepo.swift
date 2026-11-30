@@ -691,6 +691,7 @@ public final class TaskRepo: Sendable {
             try await addTask(id: "seed-welcome-1", title: "在上方输入框里试试“明天下午3点开会 #工作”", listId: welcome, priority: .high),
             try await addTask(id: "seed-welcome-2", title: "点开任务可以写备注、加子任务", listId: welcome),
             try await addTask(id: "seed-welcome-3", title: "右键（手机上长按）任务可以改日期、优先级、清单", listId: welcome),
+            try await addTask(id: "seed-welcome-4", title: "在“设置 → 功能模块”里可以打开四象限、习惯、倒数日", listId: welcome),
             try await addTask(id: "seed-today", title: "看看“今天”和“最近7天”", dueDate: today),
         ]
         try await database.setValue(Keys.seedIds, JSONValue.array(ids.map(JSONValue.string)).encoded())

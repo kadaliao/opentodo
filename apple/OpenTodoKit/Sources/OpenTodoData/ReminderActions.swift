@@ -100,11 +100,23 @@ public struct ReminderSources: Sendable, Equatable {
             countdowns: try Countdown.fetchAll(db, sql: "SELECT * FROM countdowns WHERE deleted_at IS NULL")
         )
     }
+
+    /// Without the records of the modules that are off.
+    func inModulesOn(_ settings: AppSettings) -> ReminderSources {
+        var out = self
+        if !settings.isOn(.habits) { (out.habits, out.checkins) = ([], []) }
+        if !settings.isOn(.countdowns) { out.countdowns = [] }
+        return out
+    }
 }
 
-/// The reminders everything calls for at `now`, the tasks' snoozes included.
-func reminderEvents(_ sources: ReminderSources, now: Date, snoozed: [String: Date], timeZone: TimeZone) -> [ReminderEvent] {
-    upcomingReminders(
+/// The reminders everything calls for at `now`, the tasks' snoozes
+/// included; none from a module that's off in `settings`.
+func reminderEvents(
+    _ sources: ReminderSources, settings: AppSettings, now: Date, snoozed: [String: Date], timeZone: TimeZone
+) -> [ReminderEvent] {
+    let sources = sources.inModulesOn(settings)
+    return upcomingReminders(
         tasks: sources.tasks, habits: sources.habits, checkins: sources.checkins, countdowns: sources.countdowns,
         now: LocalDateTime(now, in: timeZone),
         snoozed: snoozed.mapValues { LocalDateTime($0, in: timeZone) }
@@ -113,7 +125,7 @@ func reminderEvents(_ sources: ReminderSources, now: Date, snoozed: [String: Dat
 
 /// The tasks' reminders alone.
 func reminderEvents(_ tasks: [TodoTask], now: Date, snoozed: [String: Date], timeZone: TimeZone) -> [ReminderEvent] {
-    reminderEvents(ReminderSources(tasks: tasks), now: now, snoozed: snoozed, timeZone: timeZone)
+    reminderEvents(ReminderSources(tasks: tasks), settings: AppSettings(), now: now, snoozed: snoozed, timeZone: timeZone)
 }
 
 /// A button press handled on its own, without a `ReminderController` (an
@@ -128,13 +140,18 @@ public func runReminderAction(
     now: Date,
     timeZone: TimeZone = .current
 ) async throws {
-    let settings = try AppSettings.load(database)
+    var settings = try AppSettings.load(database)
+    let defaults = settings.defaults
     let snoozes = Snoozes(database)
-    let repo = TaskRepo(database, clock: { now }, defaults: { settings.defaults }, timeZone: timeZone)
+    let repo = TaskRepo(database, clock: { now }, defaults: { defaults }, timeZone: timeZone)
     try await applyReminderAction(repo, snoozes, r, now: now, snoozeMinutes: settings.snoozeMinutes)
     let since = Day(now, in: timeZone).startOfWeek
     let sources = try await database.writer.read { try ReminderSources.fetch($0, since: since) }
+    // The app may not have run since the update that added the switches
+    // (it saves this itself when it does): don't drop what is in use.
+    settings.adoptModules(hasTasks: !sources.tasks.isEmpty, hasHabits: !sources.habits.isEmpty,
+                          hasCountdowns: !sources.countdowns.isEmpty)
     // Notifications are allowed: one of them was just pressed.
     try await ReminderScheduler(backend, allowed: true, timeZone: timeZone)
-        .apply(reminderEvents(sources, now: now, snoozed: try await snoozes.upcoming(now), timeZone: timeZone))
+        .apply(reminderEvents(sources, settings: settings, now: now, snoozed: try await snoozes.upcoming(now), timeZone: timeZone))
 }

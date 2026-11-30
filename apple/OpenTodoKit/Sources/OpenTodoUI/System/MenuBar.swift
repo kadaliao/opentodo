@@ -1,6 +1,7 @@
 // macOS: the menu bar window (MenuBarExtra, window style): today's tasks
 // (tick to finish, click to open the task in the main window), a quick-add
-// line for today, and today's focus time. 设置 → 快速添加 turns it off.
+// line for today, and today's focus time (unless 专注 is off). 设置 →
+// 快速添加 turns it off.
 
 #if os(macOS)
 import AppKit
@@ -115,14 +116,16 @@ struct MenuBarContent: View {
 
     private var footer: some View {
         HStack(spacing: 10 * s) {
-            Button {
-                openURL(AppLink.focus.url())
-            } label: {
-                Label("今日专注 \(focusDurationText(seconds: focusSeconds))", systemImage: "timer")
-                    .uiFont(.callout)
-                    .foregroundStyle(.secondary)
+            if model.isOn(.focus) {
+                Button {
+                    openURL(AppLink.focus.url())
+                } label: {
+                    Label("今日专注 \(focusDurationText(seconds: focusSeconds))", systemImage: "timer")
+                        .uiFont(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .help("打开专注")
             }
-            .help("打开专注")
             Spacer()
             Button {
                 openURL(AppLink.today.url())

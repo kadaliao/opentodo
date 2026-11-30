@@ -146,6 +146,51 @@ struct CalendarDisplaySection: View {
     }
 }
 
+/// 功能模块: which of the modules that can be turned off are on.
+struct ModulesSection: View {
+    let settings: AppSettings
+    /// A focus or a break is underway, paused ones too: 专注 can't be
+    /// turned off under it.
+    let focusUnderway: Bool
+    var onChange: (FeatureModule, Bool) -> Void
+
+    var body: some View {
+        Section {
+            ForEach(AppModule.efficiencyModules) { m in
+                if let feature = m.feature { row(m, feature) }
+            }
+        } header: {
+            Text("功能模块").uiDefaultFont(.headline)
+        } footer: {
+            Text("关闭后入口和提醒会收起，数据保留。").uiDefaultFont(.subheadline)
+        }
+    }
+
+    private func row(_ module: AppModule, _ feature: FeatureModule) -> some View {
+        let on = settings.isOn(feature)
+        let locked = feature == .focus && on && focusUnderway
+        return Toggle(isOn: Binding(get: { on }, set: { onChange(feature, $0) })) {
+            Label {
+                Text(module.title)
+                Text(locked ? "专注进行中，结束后才能关闭" : Self.about(feature))
+                    .foregroundStyle(.secondary)
+            } icon: {
+                Image(systemName: module.symbol).foregroundStyle(module.tint)
+            }
+        }
+        .disabled(locked)
+    }
+
+    static func about(_ module: FeatureModule) -> String {
+        switch module {
+        case .matrix: "把任务按重要和紧急分成四块"
+        case .focus: "番茄计时和正计时，统计专注时长"
+        case .habits: "每天打卡，看坚持了多少天"
+        case .countdowns: "生日、纪念日、节日还有多少天"
+        }
+    }
+}
+
 /// 专注: the pomodoro and its breaks.
 struct FocusSettingsSection: View {
     let settings: FocusSettings

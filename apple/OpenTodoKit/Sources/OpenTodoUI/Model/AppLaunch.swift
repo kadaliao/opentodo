@@ -6,7 +6,8 @@
 // the database, so no system prompt shows. `forLaunch` makes a window's
 // `AppModel` on it; its `start()` starts the services (reminders, the
 // welcome list on a fresh install, sync) — or, for `-OTSeed demo`, fills
-// the demo instead of the welcome list.
+// the demo instead of the welcome list. `-OTSeed demo` also turns every
+// module on.
 //
 // If the database can't be opened the app still comes up, on an empty
 // in-memory one, and says so.
@@ -21,6 +22,16 @@ extension AppModel {
         #if os(macOS)
         if debug?.hiddenWindows == true { DebugHiddenWindows.install() }
         #endif
+        let services = openServices(debug)
+        // Before the first frame and once per launch: a route opens its
+        // screen right away, and on a phone the tabs would fold under it.
+        if debug?.seed == .demo {
+            for module in FeatureModule.allCases { services.settings.setModule(module, true) }
+        }
+        return services
+    }
+
+    private static func openServices(_ debug: DebugLaunch?) -> AppServices {
         do {
             if let url = debug?.databaseURL {
                 let db = try AppDatabase.open(at: url)

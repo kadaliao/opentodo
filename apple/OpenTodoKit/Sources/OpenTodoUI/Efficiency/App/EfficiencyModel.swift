@@ -33,7 +33,8 @@ public final class EfficiencyModel {
     /// The app's timer: `AppServices.focusTimer`, or (no services: tests)
     /// one of this model's own.
     public private(set) var focus: FocusTimerStore?
-    /// The efficiency module shown last: the iPhone's 效率 tab opens it.
+    /// The efficiency module shown last: the iPhone's 效率 tab opens it
+    /// (the first that's on, if this one isn't).
     public var lastModule: AppModule = .matrix
     /// How each countdown card counts (天数 / 年月天 / 周天), for this window.
     public var countdownFormats: [String: CountdownFormat] = [:]
@@ -92,8 +93,9 @@ public final class EfficiencyModel {
     }
 
     /// Shows one habit's or countdown's page (from its notification, from
-    /// 今天).
+    /// 今天). Nothing happens if the module is off (an old notification).
     public func open(_ module: AppModule, detail id: String, in app: AppModel) {
+        guard app.isOn(module) else { return }
         start(app)
         pendingStart[module] = "detail:\(id)"
         openToken += 1
@@ -160,9 +162,9 @@ public final class EfficiencyModel {
 
     /// 开始专注 from a task: starts a pomodoro (or the stopwatch, whichever
     /// the timer is set to) on it and shows the focus screen; if a focus is
-    /// already running, it moves to this task.
+    /// already running, it moves to this task. Not while 专注 is off.
     public func startFocus(on task: TodoTask) {
-        guard let app else { return }
+        guard let app, app.isOn(.focus) else { return }
         catchUp()
         var t = timer
         switch t.phase {

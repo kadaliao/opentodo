@@ -2,8 +2,9 @@
 // is selected there.
 //
 // The sidebar (`ViewsList`) never changes with what is on screen: 搜索 on
-// top; the smart lists; 日历, 四象限, 专注, 习惯, 倒数日 as rows of their
-// own, named, with a word of news at the end (习惯 2/5, 专注中); the lists,
+// top; the smart lists; 日历, 四象限, 专注, 习惯, 倒数日 (those that are on
+// in 设置) as rows of their own, named, with a word of news at the end
+// (习惯 2/5, 专注中); the lists,
 // filters and tags; the account at the foot. A view shows the tasks module
 // (list and detail), a module row shows that module. The only thing that
 // comes and goes is the small month above the account while the calendar
@@ -32,7 +33,7 @@ struct MacShell: View {
 
     var body: some View {
         NavigationSplitView {
-            ViewsList(mode: .sidebar, modules: AppModule.sidebarModules)
+            ViewsList(mode: .sidebar, modules: AppModule.sidebarModules(enabled: model.enabledModules))
                 .modifier(SidebarSearch())
                 .modifier(SidebarFooter())
                 // Only the ideal width grows with 界面大小: at the window's

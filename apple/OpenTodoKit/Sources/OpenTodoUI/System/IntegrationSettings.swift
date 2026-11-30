@@ -26,7 +26,7 @@ public struct IntegrationSettingsPane: View {
                 .uiDefaultFont(.headline)
             } footer: {
                 Group {
-                    Text("菜单栏里有今天的任务、快速添加和今天的专注时长。")
+                    Text("菜单栏里有今天的任务和快速添加；专注打开时还有今天的专注时长。")
                 }
                 .uiDefaultFont(.subheadline)
             }

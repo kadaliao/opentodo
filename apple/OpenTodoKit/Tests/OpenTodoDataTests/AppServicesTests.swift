@@ -37,17 +37,61 @@ import Testing
     func fresh() async throws {
         let services = AppServices(database: try AppDatabase.inMemory(), tokens: MemoryTokenStore(), reminderBackend: MemoryReminderBackend())
         await services.start()
-        #expect(try await services.database.observeTasks().first().count == 4)
+        #expect(try await services.database.observeTasks().first().count == 5)
         #expect(services.sync.status.phase == .signedOut)
         services.settings.setDefaults(TaskDefaults(timedReminders: [-5]))
         let id = try await services.repo.addTask(title: "新的")
         try await services.repo.setDue(id, Day(2026, 11, 20), 600)
         #expect(try await services.repo.getTask(id)?.reminders == [-5])
         await services.start() // once only
-        #expect(try await services.database.observeTasks().first().count == 5)
+        #expect(try await services.database.observeTasks().first().count == 6)
+        // Only 专注: the welcome list's tasks aren't an old user's.
+        #expect(services.settings.settings.modules.isEmpty && services.settings.settings.modulesResolved)
         services.appDidEnterBackground()
         services.appDidBecomeActive()
         services.reminders.stop()
+    }
+}
+
+@Suite @MainActor struct ModuleUseTests {
+    private func services(_ db: AppDatabase, _ system: MemoryReminderBackend = MemoryReminderBackend()) -> AppServices {
+        AppServices(database: db, tokens: MemoryTokenStore(), reminderBackend: system)
+    }
+
+    @Test("updating with tasks and an archived habit keeps 四象限 and 习惯; deleted records don't count")
+    func update() async throws {
+        let db = try AppDatabase.inMemory()
+        try await db.writer.write { db in
+            try TodoTask(id: "a", title: "旧任务").insert(db)
+            try Habit(id: "h", name: "早起", startDate: Day(2026, 1, 1), archivedAt: 1).insert(db)
+            try Countdown(id: "c", title: "考试", date: Day(2026, 12, 1), deletedAt: 1).insert(db)
+        }
+        let s = services(db)
+        await s.start()
+        defer { s.reminders.stop() }
+        #expect(s.settings.settings.modules == [.matrix: true, .habits: true])
+        #expect(LocalSettings(db).settings == s.settings.settings)
+    }
+
+    @Test("the first habits and countdowns to arrive turn their modules on and remind; turned off, they stay off")
+    func arriving() async throws {
+        let db = try AppDatabase.inMemory()
+        let system = MemoryReminderBackend()
+        let s = services(db, system)
+        await s.start()
+        defer { s.reminders.stop() }
+        #expect(!s.settings.settings.isOn(.habits) && !s.settings.settings.isOn(.countdowns))
+        s.settings.setModule(.countdowns, false)
+
+        let today = Day.today()
+        try await db.writer.write { db in
+            try Habit(id: "h", name: "早起", reminders: [7 * 60], startDate: today).insert(db)
+            try Countdown(id: "c", title: "考试", date: today + 5, reminders: [9 * 60]).insert(db)
+        }
+        #expect(await eventually { s.settings.settings.isOn(.habits) })
+        #expect(await eventually { !system.scheduled.isEmpty })
+        #expect(system.scheduled.allSatisfy { $0.title.contains("早起") })
+        #expect(!s.settings.settings.isOn(.countdowns) && !s.settings.settings.isOn(.matrix))
     }
 }
 

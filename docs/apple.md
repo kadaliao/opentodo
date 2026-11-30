@@ -131,14 +131,14 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 ### 窗口的结构
 
-- **模块**：任务、日历、四象限、专注、习惯、倒数日（`AppModule`，这个顺序）。
-- **macOS**（`Shell/MacShell.swift`）：整个窗口**只有一个侧栏**，不管右边显示什么它都不变：最上面是“搜索”（样子像搜索框，点了打开浮在窗口上的搜索，⌘F，任何模块都能用）；智能清单；日历、四象限、专注、习惯、倒数日各占一行，带图标和名字，行尾一个词说近况（习惯 `2/5`、`专注中`、有倒数日到了写“今天”；`moduleBadge`，鼠标停一下显示完整的一句和 ⌘ 数字）；然后是清单、过滤器、标签、已完成 / 垃圾桶；最底下是账号行。选中的是 `SidebarItem`（一个视图，或者一个模块）：`model.sidebarSelection` / `model.choose(_:)`。点视图就是任务模块，点模块行就是那个模块；“显示”菜单里每个模块一项 ⌘1–⌘6（⌘1 回到上次的视图）。唯一会出现和消失的是账号行上面的小月历：日历在屏幕上、窗口又够高（侧栏 620 点以上）时才有。
+- **模块**：任务、日历、四象限、专注、习惯、倒数日（`AppModule`，这个顺序）。后四个能在设置里单独关掉（第 8 节“模块开关”），下面说的侧栏、菜单、标签都只列打开的（`model.enabledModules`）。
+- **macOS**（`Shell/MacShell.swift`）：整个窗口**只有一个侧栏**，不管右边显示什么它都不变：最上面是“搜索”（样子像搜索框，点了打开浮在窗口上的搜索，⌘F，任何模块都能用）；智能清单；日历、四象限、专注、习惯、倒数日各占一行，带图标和名字，行尾一个词说近况（习惯 `2/5`、`专注中`、有倒数日到了写“今天”；`moduleBadge`，鼠标停一下显示完整的一句和 ⌘ 数字）；然后是清单、过滤器、标签、已完成 / 垃圾桶；最底下是账号行。选中的是 `SidebarItem`（一个视图，或者一个模块）：`model.sidebarSelection` / `model.choose(_:)`。点视图就是任务模块，点模块行就是那个模块；“显示”菜单里每个模块一项 ⌘1–⌘6（⌘1 回到上次的视图；数字是固定的，关掉别的模块也不变）。唯一会出现和消失的是账号行上面的小月历：日历在屏幕上、窗口又够高（侧栏 620 点以上）时才有。
   - 整个窗口是**一个** `NavigationSplitView`（侧栏 + 右边），换模块只换右边，所以侧栏的宽度、滚动位置、选中都留着。不要再给哪个模块单独套一层分栏。
   - 任务模块在右边自己分两半（`MacTasksSplit`）：`TaskListArea`，右边是详情（多选时是批量面板）。列表布局时详情一直在；看板和时间线要宽度，有任务打开（或多选）时才出现，标题行里有关闭按钮。中间的分隔线能拖（自己占 9 点宽，见第 10 节；详情 280–560，存在 `ot.taskDetailWidth`，双击回到 380，VoiceOver 里是一个可调的“详情宽度”），窗口窄时详情先让（`TaskSplitLogic.detailWidth`：列表至少 280，详情最少 220）。详情作为旁边的一栏时，“更多”菜单和关闭按钮在它自己的标题行里（环境值 `taskDetailChrome`，日历旁边的详情也是），窗口的工具栏只归列表：列表的按钮后面垫了一个和详情一样宽的空白项（`toolbarTrailingInset`），所以它们停在列表上方。
   - 日历在右边是 `CalendarPane`：日历，旁边是打开的任务或批量面板（放不下时改成 sheet / 底部操作栏）。要显示哪些清单、显示已完成 / 农历这些开关在工具栏的“更多”里。
   - 效率的四个模块各自占满右边（自己的 `NavigationStack`）。
   - 窗口最小 760×460，默认 1180×760。
-- **iOS / iPadOS**：`TabView`，宽屏每个模块一个标签（`Shell/ModuleScreen.swift`），iPhone 上四个效率模块合成一个“效率”标签（导航标题是切换菜单）；最后是“搜索”标签。每个标签自己占满：iPad 上任务是三栏 `NavigationSplitView`（`TasksSplitView`；看板和时间线时两栏加 `.inspector`），日历是两栏（`CalendarSidebar`：小月历、要显示的清单、显示开关），效率模块没有侧栏（标签已经是它们了）；iPhone 和窄窗口是导航栈。宽度由 `horizontalSizeClass` 决定（`AppModel.width`）。两种布局之间切换时打开的视图和任务保留。设置：iPhone 在任务首页右上角，iPad 在任务侧栏的工具栏。
+- **iOS / iPadOS**：`TabView`，宽屏每个模块一个标签（`Shell/ModuleScreen.swift`）；iPhone 上打开的效率模块有一两个时也各占一个标签，三个以上合成一个“效率”标签（导航标题是切换菜单，`AppModule.folds`）；最后是“搜索”标签。每个标签自己占满：iPad 上任务是三栏 `NavigationSplitView`（`TasksSplitView`；看板和时间线时两栏加 `.inspector`），日历是两栏（`CalendarSidebar`：小月历、要显示的清单、显示开关），效率模块没有侧栏（标签已经是它们了）；iPhone 和窄窗口是导航栈。宽度由 `horizontalSizeClass` 决定（`AppModel.width`）。两种布局之间切换时打开的视图和任务保留。设置：iPhone 在任务首页右上角，iPad 在任务侧栏的工具栏。
 - **衔接的规矩**：
   - 换视图、换模块时清空多选（`model.selection`）；换模块在宽屏上还关掉打开的任务（Flutter 版如此），手机上各标签的页面栈保留。日历打开的任务在 `model.calendar.openTaskId`，和任务模块的 `selectedTaskId` 分开。
   - 应用层面的对话框（确认、单行输入、清单编辑、从菜单打开的日期对话框、过滤器编辑器、设置、快速添加）都经 `model.present` 由 `DialogHost` 显示；组件内部指着自己控件的弹出框（日期对话框的 popover、批量面板的标签、看板分组的改名等）留在组件里。
@@ -209,7 +209,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 1. `Model/AppModule.swift` 加一个 case，写上 `title`、`symbol`、`tint`（Mac 侧栏里图标的颜色）。顺序就是侧栏、标签和 ⌘ 数字的顺序（现在六个，⌘1–⌘6，再加就到 ⌘7）。
 2. 写这个模块的界面：一个占满所给空间的视图，自己带 `NavigationStack`（标题、工具栏按钮都在里面），窄屏（`model.width == .compact`）也是它。状态放自己的子模型。不要自己套 `NavigationSplitView`，也不要自己的侧栏：Mac 上侧栏是整个窗口的。
-3. `Shell/MacShell.swift` 的 `detail` 里和 `Shell/ModuleScreen.swift`（iOS 的标签）的 `switch` 里各加一行返回它。Mac 的侧栏、“显示”菜单、iOS 的标签都会自动出现。想在侧栏那一行的行尾说点什么，在 `moduleBadge` 里加。
+3. `Shell/MacShell.swift` 的 `detail` 里和 `Shell/ModuleScreen.swift`（iOS 的标签）的 `switch` 里各加一行返回它。Mac 的侧栏、“显示”菜单、iOS 的标签都会自动出现。能关掉的模块还要在 `FeatureModule` 里加一个 case，由 `AppModule.feature` 对应上（第 8 节“模块开关”）。想在侧栏那一行的行尾说点什么，在 `moduleBadge` 里加。
 
 ### 加一个对话框
 
@@ -224,7 +224,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 ### 启动和演示数据
 
 - **AppServices**（数据层的启动器）：应用外壳（`App/OpenTodoApp.swift`）启动时用 `AppModel.launchServices(debug)`（`Model/AppLaunch.swift`）建一次，所有窗口和设置窗口共用。正式运行是真数据库（`AppServices.launch()`：系统通知、钥匙串）；调试启动带 `-OTDatabasePath` 时打开那个文件，通知放内存、令牌放库里，截图和界面测试不会弹系统对话框。打不开数据库时用内存库，窗口里提示一句。
-- 每个窗口的 `AppModel.forLaunch(debug, services:)` 从它取 `repo` / `settings`，`model.services` 里还有 `sync`、`reminders`、`efficiency`。`start()` 时先跑 `services.start()`（提醒、新装时的欢迎清单、同步；重复调用无害）；`-OTSeed demo` 时不放欢迎清单，改填演示数据。
+- 每个窗口的 `AppModel.forLaunch(debug, services:)` 从它取 `repo` / `settings`，`model.services` 里还有 `sync`、`reminders`、`efficiency`。`start()` 时先跑 `services.start()`（打开已经在用的模块、提醒、新装时的欢迎清单、同步；重复调用无害）；`-OTSeed demo` 时不放欢迎清单，改填演示数据，并打开全部模块。
 - `RootView` 把回前台 / 进后台告诉 services（`appDidBecomeActive` / `appDidEnterBackground`），从通知打开的东西交给 `model.handle(_:)`（任务用 `revealTask`，习惯和倒数日打开效率模块的那一项）。
 - 设置：macOS 的设置窗口和 iOS 的设置 sheet 都是 `Settings/` 的 `OpenTodoSettingsView`（通用、任务、通知、专注、快速添加、账号、关于；`Shell/SettingsView.swift` 包了一层）；Mac 侧栏底部是账号行（`AccountSidebarItem`），点它打开设置。
 - 演示数据（`Model/DemoData.swift`）经 `TaskRepo` 写进打开的那个库（库里已有任务就不写），和真实数据走同一条路；`DemoData.make(today:now:)` 给只要画东西的调试页一份同样的纯内存数据。五个清单（`work` 工作（分组“进行中 / 待安排”）、`life`、`shopping`、`reading`、`fitness`），二十几个任务，日期相对“今天”，各种情况都有，一个过滤器 `important-week`。ID 固定：`-OTOpen list:work`、`-OTOpen task:report`。
@@ -305,13 +305,23 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 ### 接入应用
 
-- 四个模块是 `AppModule` 的 `matrix`、`focus`、`habits`、`countdowns`（⌘3–⌘6），`MacShell` 和 `ModuleScreen` 都交给 `EfficiencyScreen`（`Efficiency/App/`），它只管把模块自己的界面接到数据上，不带侧栏：Mac 上四个模块是窗口侧栏里的四行（行尾的近况是 `moduleBadge`，鼠标停一下的那句是 `efficiencySummary`：今天的打卡、今天的专注、最近的倒数日、紧急的任务数），iPad 上是四个标签。iPhone 上四个模块合成一个“效率”标签（任务 / 日历 / 效率 / 搜索），显示上次用的那个，导航栏标题是切换模块的菜单（`toolbarTitleMenu`）。
+- 四个模块是 `AppModule` 的 `matrix`、`focus`、`habits`、`countdowns`（⌘3–⌘6），`MacShell` 和 `ModuleScreen` 都交给 `EfficiencyScreen`（`Efficiency/App/`），它只管把模块自己的界面接到数据上，不带侧栏：Mac 上四个模块是窗口侧栏里的四行（行尾的近况是 `moduleBadge`，鼠标停一下的那句是 `efficiencySummary`：今天的打卡、今天的专注、最近的倒数日、紧急的任务数），iPad 上每个打开的模块一个标签。iPhone 上打开了一两个时也各占一个标签；三个以上合成一个“效率”标签（任务 / 日历 / 效率 / 搜索），显示上次用的那个，导航栏标题是切换模块的菜单（`toolbarTitleMenu`，只列打开的）。
 - 状态在 `model.efficiency`（`EfficiencyModel`）：四个观察（第一次需要时启动，`RootView` 上的 `EfficiencyDebugPresenter` 在窗口出现时启动）、写操作（界面交出来的整条记录转成 `EfficiencyRepo` 调用；删除倒数日和专注记录带撤销）、专注计时器（每次变化存 `LocalSettings.setFocusTimer`，启动时读回并补算；别的模块在前台时每 5 秒看一次钟，走完的番茄照样记录）。
 - 专注结束的通知由 `FocusEndNotifier` 用固定 ID `opentodo.focus.end` 排（提醒调度只管数字 ID，不会动它），每次计时器变化重排或取消。
 - 任务的右键菜单 / 详情的“更多”里有“开始专注”（`StartFocusButton`）：空闲时开始一个番茄并关联这个任务，已经在专注就改关联，然后切到专注模块。
 - “今天”智能清单顶上一行显示勾了“显示在今天”、今天正好是那天的倒数日（`TodayCountdownsRow`，在 `TaskListView` 里挂一行），点了打开倒数日详情。
 - 四象限：任务来自 `model.data`，勾选走 `model.setDone`，点开走 `revealTask`，拖到别的象限写 `TaskRepo.updateTask`，块里的快速添加走 `model.quickAdd`（会识别日期等），象限的名字和规则用过滤器编辑器（`FilterEditor`）改，`MatrixPrefs` 存本机。
 - `-OTSeed demo` 时 `EfficiencyDemo.seed` 经 `EfficiencyRepo` 写演示数据（六个习惯和几个月的打卡、最近十周的专注记录、七个倒数日），库里已有习惯就不写。
+
+### 模块开关
+
+设置里的“功能模块”（`ModulesSection`；Mac 在“通用”页，iOS 在账号下面、第一屏就能看到），四个效率模块各一个开关。
+
+- **存在哪**：`FeatureModule`（`OpenTodoDomain/Modules.swift`）→ `AppSettings.modules`，即 `key_values` 的 `settings` 里的 `"modules":{"matrix":false,"habits":true}`。只在本机，不同步。只记选过的；没选过的只有专注算打开（`AppSettings.isOn`），读不出来的当没选过。有没有 `modules` 这个键（`modulesResolved`）表示自动打开的判断做过没有，还没做过时存别的设置不会写出这个键。
+- **自动打开**（`adoptModules`，只开不关，选过的不动）：习惯、倒数日只要有没删除的记录就打开（归档的习惯也算）；四象限没有自己的数据，只在第一次判断时看库里有没有任务（从旧版本升级的有，新装的没有）。`AppServices.start()` 一开头用一个观察盯着，第一次在返回前就判断完，早于提醒和欢迎清单（欢迎清单里的任务不能算数）；以后同步拉回第一条习惯或倒数日时再判断一次。没有变化就不写库：退出登录会清空 `key_values`，下次启动要重新判断。
+- **关掉以后**：入口都按 `model.enabledModules` 列；`switchTo` 不切到关着的模块，所以链接、窗口恢复都留在原处，旧通知由 `EfficiencyModel.open` 挡住。开关变了，`RootView` 调 `modulesChanged()`，正在看的模块被关掉就回到任务。别处的东西用 `model.isOn(_:)` 判断（“开始专注”、“今天”顶上的倒数日、菜单栏小窗的“今日专注”），设置里的专注看 `settings.isOn(.focus)`。桌面小组件不受影响。
+- **提醒**：`reminderEvents(_:settings:…)` 先去掉关着的模块的习惯和倒数日。改了开关要调 `ReminderController.settingsChanged()` 重排，设置界面已经调了。专注结束的通知不归它管，所以计时没结束时（暂停、休息也算）专注的开关点不动。
+- **调试入口**：`-OTOpen habits|focus|countdowns|matrix` 会先打开那个模块，`-OTSeed demo` 每次启动都打开全部四个。要看关掉以后的样子，不带 `-OTSeed` 启动：空库就是新装的样子（只有专注）；要有数据，先用 `-OTSeed demo` 填好一个库，再不带它打开同一个库，在设置里关。
 
 ## 9. 系统集成
 
@@ -339,7 +349,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 ### 链接
 
-`opentodo://task/<id>`、`list/<id>`、`today`、`quickadd`、`habits`、`countdowns`、`focus`（`AppLink`）。小组件点任务、Spotlight 结果、“打开清单”快捷指令、菜单栏小窗点任务都走它，由根视图的 `SystemIntegration` 打开；习惯、倒数日、专注切到对应的效率模块（习惯小组件、倒数日小组件、菜单栏的“今日专注”）。
+`opentodo://task/<id>`、`list/<id>`、`today`、`quickadd`、`habits`、`countdowns`、`focus`（`AppLink`）。小组件点任务、Spotlight 结果、“打开清单”快捷指令、菜单栏小窗点任务都走它，由根视图的 `SystemIntegration` 打开；习惯、倒数日、专注切到对应的效率模块（习惯小组件、倒数日小组件、菜单栏的“今日专注”），模块关着时留在原处。
 
 ### App Intents
 
@@ -347,7 +357,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 ### macOS：菜单栏和快捷键
 
-- 菜单栏小窗（`MenuBarExtra`，窗口样式）：今天的任务（勾选完成、点一下在主窗口打开）、一行快速添加（加到今天）、今天的专注时长。
+- 菜单栏小窗（`MenuBarExtra`，窗口样式）：今天的任务（勾选完成、点一下在主窗口打开）、一行快速添加（加到今天）、今天的专注时长（专注关着时没有）。
 - 全局快捷键默认 ⌃⇧A，用 Carbon 的 `RegisterEventHotKey`（沙盒里能用，不要辅助功能权限）。按下后屏幕上方浮出一行快速添加（非激活的 `NSPanel`，像 Spotlight），就是任务模块的快速添加输入框，带解析高亮；回车添加到收集箱（写了日期就按日期）并消失，Esc 或点别处取消。快捷键被别的应用占用时设置里会提示。
 - 设置 → 快速添加：菜单栏开关、快捷键开关和录制。存在本机 UserDefaults（`IntegrationPrefs`），不同步。
 - 脚本启动的调试版（带 `-OTDatabasePath`）不注册全局快捷键，免得抢走用户的键。截图用 `-OTOpen system:menubar|quickpanel|settings` 把它们摆进主窗口。

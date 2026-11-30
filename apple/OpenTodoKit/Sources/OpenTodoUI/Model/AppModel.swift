@@ -248,6 +248,23 @@ public final class AppModel {
         }
     }
 
+    // MARK: Modules
+
+    /// Whether a module is on (设置 → 功能模块); 任务 and 日历 always are.
+    public func isOn(_ module: AppModule) -> Bool { module.isOn(settings.settings) }
+
+    /// The modules that are on, in order: what the tabs, the Mac sidebar
+    /// and the 显示 menu list.
+    public var enabledModules: [AppModule] { AppModule.enabled(settings.settings) }
+
+    /// After modules were turned on or off: leaves one that's off now.
+    public func modulesChanged() {
+        if !isOn(module) { switchTo(.tasks) }
+        if !isOn(efficiency.lastModule), let first = enabledModules.first(where: \.isEfficiency) {
+            efficiency.lastModule = first
+        }
+    }
+
     // MARK: Navigation
 
     /// Shows `view` (what the sidebar does). Picking another view closes the
@@ -310,8 +327,10 @@ public final class AppModel {
 
     /// Changes module. As in the Flutter version this drops the picked
     /// tasks and closes the open one — on a wide window; a phone keeps each
-    /// tab's own pages.
+    /// tab's own pages. One that's off isn't shown: a link, a restored
+    /// window or an old notification leaves things as they are.
     public func switchTo(_ module: AppModule) {
+        guard isOn(module) else { return }
         if module != self.module {
             selection.clear()
             if width == .regular { selectedTaskId = nil }
