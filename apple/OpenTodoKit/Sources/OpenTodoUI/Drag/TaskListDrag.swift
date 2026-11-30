@@ -45,7 +45,7 @@ extension EnvironmentValues {
 /// The rows of `sections` in the order shown (folded groups' rows aren't
 /// there), for scrolling.
 func shownRowIds(_ sections: [TaskSection], folded: (TaskSection) -> Bool) -> [String] {
-    sections.flatMap { s in s.title != nil && folded(s) ? [] : s.tasks.map(\.id) }
+    sections.flatMap { section in section.title != nil && folded(section) ? [] : section.tasks.map(\.id) }
 }
 
 /// The picked open tasks, in the order `sections` show them; those in
@@ -63,13 +63,20 @@ private struct TaskListDragSpace: ViewModifier {
     @State private var drag = DragController()
 
     func body(content: Content) -> some View {
-        let folded = { (s: TaskSection) in model.taskList.isFolded(s, in: model.view) }
+        let folded = { (section: TaskSection) in model.taskList.isFolded(section, in: model.view) }
         let rows = shownRowIds(sections, folded: folded)
         content
             // While a row is lifted by its handle the list doesn't scroll
             // with the finger (iOS would, and the row would land elsewhere);
             // near the ends it still scrolls on its own.
-            .scrollDisabled(drag.lift != nil)
+            .scrollDisabled(drag.lifting)
+            #if os(macOS)
+            // Out of the list: no row's ≡ shows (`pointerRow`).
+            .onHover { inside in if !inside { drag.pointer(overRow: nil) } }
+            #endif
+            // The lifted row is let go and the list has the new order: the
+            // list's own rows show again.
+            .onChange(of: rows) { drag.settle() }
             .environment(\.dragPicked, pickedTasks(sections, model.selection.ids, folded: folded))
             .dragAutoScroll("task-list", rows: rows)
             .dragSpace(drag)
@@ -91,14 +98,17 @@ private struct TaskListDragRow: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(DragController.self) private var drag: DragController?
     @Environment(\.dragPicked) private var picked
-    @State private var hovering = false
 
     func body(content: Content) -> some View {
         let group = GroupDrop(section)
         let lit = group.map { drag?.highlights($0.target) == true } ?? false
         let sortGroup = task.trashedAt == nil ? handleGroup(section, in: model.view) : nil
         #if os(macOS)
-        let showsHandle = sortGroup != nil && (hovering || drag?.lift != nil && drag?.isDragged(task.id) == true)
+        // The row the pointer was last over keeps its ≡ while the pointer
+        // crosses the gap to the next row (`DragController.pointerRow`).
+        // The lifted row's stays (unseen, under its copy): the drag is its.
+        let showsHandle = sortGroup != nil
+            && (drag?.lift == nil && drag?.pointerRow == task.id || drag?.isLifted("row-\(task.id)") == true)
         #else
         let showsHandle = sortGroup != nil && model.taskList.isSorting(model.view)
         #endif
@@ -118,13 +128,17 @@ private struct TaskListDragRow: ViewModifier {
                 }
             }
             #if os(macOS)
-            .onHover { hovering = $0 }
+            .onHover { inside in if inside { drag?.pointer(overRow: task.id) } }
             #endif
-            .opacity(drag?.isDragged(task.id) == true ? 0.3 : 1)
+            // While a row of this group is lifted by its handle, the drag
+            // space draws the group's rows (a list row moved out of its cell
+            // is cut off); the list's own stay where they were, unseen, and
+            // go on measuring the places.
+            .opacity(drag?.hidesForLift("row-\(task.id)") == true ? 0 : drag?.isDragged(task.id) == true ? 0.3 : 1)
             .listRowBackground(lit ? Color.accentColor.opacity(0.1) : nil)
             .modifier(OptionalDropSlot(
                 id: "row-\(task.id)",
-                kind: group.map { g in .taskRow(g, index: section.tasks.firstIndex { $0.id == task.id } ?? 0) }
+                kind: group.map { drop in .taskRow(drop, index: section.tasks.firstIndex { $0.id == task.id } ?? 0) }
             ))
     }
 }
@@ -145,6 +159,9 @@ private struct TaskListDragHeader: ViewModifier {
                     RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.accentColor.opacity(0.12))
                 }
             }
+            #if os(macOS)
+            .onHover { inside in if inside { drag?.pointer(overRow: nil) } }
+            #endif
             .modifier(OptionalDropSlot(id: "head-\(section.id)", kind: group.map { .taskArea($0, index: 0) }))
             .modifier(SectionHeaderDrag(section: section.listSection,
                                         among: section.listSection.map { model.sectionsByList[$0.listId] ?? [] } ?? []))
@@ -317,7 +334,8 @@ private struct OptionalDropSlot: ViewModifier {
 /// The ≡ at a row's right end (macOS: while the pointer is over the row;
 /// iOS: while sorting): pressing it lifts the task (the picked ones with
 /// it) and it goes straight up and down with the pointer, never sideways,
-/// landing only in its own group, where the line shows. The rest of the row
+/// kept within its own group, the rows it passes sliding out of its way
+/// (`DragController.liftShift`), as the subtasks do. The rest of the row
 /// still drags freely (macOS), into other groups and onto the sidebar.
 private struct SortHandle: View {
     @Environment(\.uiScale) private var s
@@ -359,31 +377,27 @@ private struct SortHandle: View {
             model.run { await model.sortByHand(view) }
         }
         let target = group.target
-        let preview = LiftedRowPreview(task: task, now: model.now, list: model.listsById[task.listId],
-                                       checklist: model.checklistProgress(of: task.id))
+        let showList = model.showsList(in: model.view)
+        func row(_ t: TodoTask) -> some View {
+            TaskRow(t, now: model.now, list: model.listsById[t.listId], showList: showList,
+                    checklist: model.checklistProgress(of: t.id)) {}
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        var rows: [String: AnyView] = [:]
+        for other in group.tasks where other.id != task.id { rows["row-\(other.id)"] = AnyView(row(other)) }
+        let preview = row(task).background {
+            RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
+                .fill(BoardStyle.cardFill)
+                .padding(.horizontal, -8 * s)
+                .padding(.vertical, -2 * s)
+        }
         drag.beginLift(.tasks(DraggedTasks(task, picked: picked)), slotId: "row-\(task.id)",
-                       preview: AnyView(preview)) { slot in
+                       preview: AnyView(preview), rows: rows) { slot in
             switch slot.kind {
-            case .taskRow(let g, _), .taskArea(let g, _): g.target == target
+            case .taskRow(let other, _), .taskArea(let other, _): other.target == target
             default: false
             }
         }
-    }
-}
-
-/// The lifted copy of a row, drawn over the list at the row's size.
-private struct LiftedRowPreview: View {
-    @Environment(\.uiScale) private var s
-    let task: TodoTask
-    let now: LocalDateTime
-    let list: TaskList?
-    let checklist: (done: Int, total: Int)
-
-    var body: some View {
-        TaskRow(task, now: now, list: list, showList: false, checklist: checklist) {}
-            .padding(.horizontal, 12 * s)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(BoardStyle.cardFill, in: .rect(cornerRadius: 8 * s))
     }
 }
 

@@ -107,39 +107,61 @@ private struct DragSpace: ViewModifier {
             }
             .overlay(alignment: .topLeading) {
                 if let lift = controller.lift {
-                    lift.preview
-                        .frame(width: lift.frame.width, height: lift.frame.height)
-                        .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
-                        .offset(x: lift.frame.minX - controller.origin.x, y: lift.frame.minY + lift.dy - controller.origin.y)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    LiftedRows(lift: lift, places: controller.liftPlaces, origin: controller.origin)
                 }
             }
             .coordinateSpace(.named(DragController.space))
-            #if os(iOS)
-            // Places are measured on the screen here (`dragFrame`); this is
-            // where the space is on it.
+            // Places are measured in the window (`dragFrame`); this is
+            // where the space is in it.
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { controller.origin = $0 }
-            #endif
             .onDrop(of: [.text], delegate: SpaceDropDelegate(controller: controller))
             .environment(controller)
     }
 }
 
-/// Where a place is, in the terms the drag space works in: the space's own
-/// coordinates on macOS; on iOS the screen's, because inside a list row
-/// (`UICollectionView` cells) the space's name isn't found and SwiftUI
-/// quietly measures on the screen instead — the list itself, outside the
-/// rows, would come out in the space's coordinates, and nothing below
-/// the list's height would take a drop. `DragController.origin` turns
-/// these into the space's coordinates for drawing, and the other way for
-/// a drop's location.
+/// A row lifted by its handle and the rows of its group, drawn over the
+/// list while it moves: the others slide out of its way, and once let go it
+/// slides into its gap (`DragController.Lift`).
+private struct LiftedRows: View {
+    let lift: DragController.Lift
+    let places: [DragController.LiftPlace]
+    let origin: CGPoint
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(places) { place in
+                if place.id != lift.slotId, let row = lift.rows[place.id] {
+                    row
+                        .frame(width: place.frame.width, height: place.frame.height)
+                        .offset(x: place.frame.minX - origin.x, y: place.frame.minY + place.shift - origin.y)
+                        .animation(.snappy(duration: 0.18), value: place.shift)
+                }
+            }
+            lift.preview
+                .frame(width: lift.frame.width, height: lift.frame.height)
+                .shadow(color: .black.opacity(lift.settling ? 0 : 0.18), radius: 6, y: 2)
+                .offset(x: lift.frame.minX - origin.x, y: lift.frame.minY + lift.dy - origin.y)
+                .animation(lift.settling ? .snappy(duration: 0.18) : nil, value: lift.dy)
+                .animation(.snappy(duration: 0.18), value: lift.settling)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Where a place is, in the terms the drag space works in: the window's
+/// (the screen's on iOS), not the space's own, because inside a list row
+/// (`UICollectionView` cells on iOS, `NSTableView` cells on macOS) the
+/// space's name isn't found and SwiftUI quietly measures in the window
+/// instead — the list itself, outside the rows, would come out in the
+/// space's coordinates, and the two wouldn't match (on macOS the row lifted
+/// by its handle was drawn off by the sidebar's width and the toolbar's
+/// height; on iOS nothing below the list's height took a drop).
+/// `DragController.origin` turns these into the space's coordinates for
+/// drawing, and the other way for a drop's location.
 nonisolated func dragFrame(_ proxy: GeometryProxy) -> CGRect {
-    #if os(iOS)
     proxy.frame(in: .global)
-    #else
-    proxy.frame(in: .named(DragController.space))
-    #endif
 }
 
 private struct SpaceDropDelegate: DropDelegate {

@@ -59,6 +59,11 @@ struct ReorderStack<Item: Identifiable, Row: View>: View where Item.ID == String
                                 .opacity(handles == .always || hovered == item.id || lifted ? 1 : 0)
                         }
                     }
+                    // The whole row, the handle's place and the gap before
+                    // it too, keeps the pointer: a hidden handle isn't hit
+                    // tested, and the pointer going over it left the row,
+                    // hiding the handle it was going for.
+                    .contentShape(Rectangle())
                 }
                 .background {
                     if lifted {

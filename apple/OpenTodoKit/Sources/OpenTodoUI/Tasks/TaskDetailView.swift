@@ -540,6 +540,16 @@ struct StackDrag: Equatable {
         return p == from ? nil : p > from ? p + 1 : p
     }
 
+    /// How far from its place the row ends up when let go now: the tops of
+    /// the rows it passed move up (or down) by its height, and it takes the
+    /// room they leave.
+    var landing: CGFloat {
+        let p = position
+        if p > from { return heights[(from + 1)...p].reduce(0, +) }
+        if p < from { return -heights[p..<from].reduce(0, +) }
+        return 0
+    }
+
     /// `dy` kept about within the stack: at most half the row past the
     /// first row's top or the last row's bottom (enough to get past their
     /// middles and take their places).

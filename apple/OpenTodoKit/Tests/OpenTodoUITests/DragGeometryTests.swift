@@ -180,6 +180,64 @@ private func rows(_ group: GroupDrop) -> [DropSlot] {
     #expect(drag.item == nil && drag.hover == nil)
 }
 
+@Test func aRowLiftedByItsHandleStaysInItsGroupAndTheOthersMakeRoom() async {
+    var dropped: [DropOutcome] = []
+    let drag = DragController { dropped.append($0) }
+    let other = GroupDrop(.section(listId: L, sectionId: "o"), tasks: [t("y", 0, section: "o")], manual: true)
+    for slot in rows(manual) { drag.setSlot("row-\(slot.id)", frame: slot.frame, kind: slot.kind, clips: []) }
+    drag.setSlot("row-y", frame: CGRect(x: 0, y: 160, width: 200, height: 40), kind: .taskRow(other, index: 0), clips: [])
+    drag.beginLift(.tasks(DraggedTasks(a)), slotId: "row-a", preview: AnyView(EmptyView())) { _ in true }
+    #expect(drag.isLifted("row-a") && !drag.isLifted("row-b") && drag.lifting)
+    // The group's rows are drawn by the space; the other group's aren't.
+    #expect(drag.hidesForLift("row-b") && drag.hidesForLift("row-c") && !drag.hidesForLift("row-y"))
+    // Just past b's middle: b moves up into a's place, no line.
+    drag.moveLift(by: 45)
+    #expect(drag.lift?.dy == 45)
+    #expect(drag.liftShift("row-b") == -40 && drag.liftShift("row-c") == 0)
+    #expect(drag.hover?.indicator == DropIndicator.none)
+    // Far down, past the group and over another one: kept on c's middle and
+    // a half, never into the other group.
+    drag.moveLift(by: 400)
+    #expect(drag.lift?.dy == 100)
+    #expect(drag.liftShift("row-b") == -40 && drag.liftShift("row-c") == -40 && drag.liftShift("row-y") == 0)
+    // Let go: it only changes place (a task shown on a day it spans keeps
+    // its dates), and slides into the gap, staying drawn until the list
+    // has the new order.
+    drag.dropLift()
+    #expect(dropped == [.tasks(TaskDropPlan(ids: ["a"], target: .order, orders: ["a": 3072]))])
+    #expect(drag.lift?.settling == true && drag.lift?.dy == 80 && !drag.lifting)
+    drag.settle()
+    for _ in 0..<50 where drag.lift != nil { try? await Task.sleep(for: .milliseconds(20)) }
+    #expect(drag.lift == nil && drag.liftShift("row-b") == 0 && !drag.hidesForLift("row-b"))
+    // Back where it was: nothing written, the rows go back.
+    drag.beginLift(.tasks(DraggedTasks(b)), slotId: "row-b", preview: AnyView(EmptyView())) { _ in true }
+    drag.moveLift(by: 15)
+    #expect(drag.liftShift("row-a") == 0 && drag.liftShift("row-c") == 0)
+    drag.dropLift()
+    #expect(dropped.count == 1)
+    #expect(drag.lift?.dy == 0)
+}
+
+@Test func theHandleShowsOnTheRowThePointerWasLastOver() {
+    let drag = DragController()
+    // Leaving a row for the gap below it says nothing: it stays until the
+    // pointer is over the next row, a header, or out of the list.
+    drag.pointer(overRow: "a")
+    #expect(drag.pointerRow == "a")
+    drag.pointer(overRow: "b")
+    #expect(drag.pointerRow == "b")
+    drag.pointer(overRow: nil)
+    #expect(drag.pointerRow == nil)
+}
+
+@Test func aSubtaskLandsWhereTheRowsItPassedLeaveRoom() {
+    let down = StackDrag(from: 0, dy: 45, heights: [40, 30, 50])
+    #expect(down.position == 1 && down.landing == 30)
+    let up = StackDrag(from: 2, dy: -100, heights: [40, 30, 50])
+    #expect(up.position == 0 && up.landing == -70)
+    #expect(StackDrag(from: 1, dy: 5, heights: [40, 30, 50]).landing == 0)
+}
+
 @Test func placesAreCutToTheirScrollViews() {
     let drag = DragController()
     drag.setRegion("column", frame: CGRect(x: 0, y: 40, width: 200, height: 100), axis: .vertical, clips: []) { _ in }
