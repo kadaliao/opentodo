@@ -231,6 +231,7 @@ private struct DropSlotModifier: ViewModifier {
     let kind: DropSlotKind
     let outset: EdgeInsets
     @State private var owner = UUID()
+    @State private var measured = Measured()
     @Environment(DragController.self) private var controller: DragController?
     @Environment(\.dragClips) private var clips
 
@@ -244,20 +245,38 @@ private struct DropSlotModifier: ViewModifier {
                 Color.clear.onGeometryChange(for: CGRect.self) { proxy in
                     dragFrame(proxy)
                 } action: { frame in
-                    let f = CGRect(
-                        x: frame.minX - outset.leading,
-                        y: frame.minY - outset.top,
-                        width: frame.width + outset.leading + outset.trailing,
-                        height: frame.height + outset.top + outset.bottom
-                    )
-                    controller?.setSlot(id, frame: f, kind: kind, clips: clips, owner: owner)
+                    measured.frame = frame
+                    register()
                 }
             }
-            .onChange(of: kind, initial: true) { _, kind in
-                controller?.setSlot(id, kind: kind, clips: clips, owner: owner)
-            }
+            .onChange(of: kind, initial: true) { register() }
+            .onChange(of: outset) { register() }
+            // A list keeps a row it has shown: coming back to a view, the
+            // row appears again as the same view, and where nothing moved
+            // its frame isn't reported a second time.
+            .onAppear { register() }
             .onDisappear { controller?.removeSlot(id, owner: owner) }
     }
+
+    /// Says where the place is, as last measured, and what it takes.
+    private func register() {
+        let frame = measured.frame.map { frame in
+            CGRect(
+                x: frame.minX - outset.leading,
+                y: frame.minY - outset.top,
+                width: frame.width + outset.leading + outset.trailing,
+                height: frame.height + outset.top + outset.bottom
+            )
+        }
+        controller?.setSlot(id, frame: frame, kind: kind, clips: clips, owner: owner)
+    }
+}
+
+/// Where a view was last measured (`dragFrame`). A view that disappears and
+/// comes back where it was isn't measured again, and has to say where it is
+/// from this.
+private final class Measured {
+    var frame: CGRect?
 }
 
 private struct DragSource<Preview: View>: ViewModifier {
@@ -320,6 +339,7 @@ private struct DragAutoScroll: ViewModifier {
     let axis: Axis
     @State private var position = ScrollPosition()
     @State private var state = ScrollState()
+    @State private var measured = Measured()
     @Environment(DragController.self) private var controller: DragController?
     @Environment(\.dragClips) private var clips
 
@@ -346,7 +366,13 @@ private struct DragAutoScroll: ViewModifier {
             .onGeometryChange(for: CGRect.self) { proxy in
                 dragFrame(proxy)
             } action: { frame in
+                measured.frame = frame
                 controller?.setRegion(id, frame: frame, axis: axis, clips: clips, scroll: scroll)
+            }
+            .onAppear {
+                if let frame = measured.frame {
+                    controller?.setRegion(id, frame: frame, axis: axis, clips: clips, scroll: scroll)
+                }
             }
             .onDisappear { controller?.removeRegion(id) }
     }
@@ -357,6 +383,7 @@ private struct ListAutoScroll: ViewModifier {
     let id: String
     let rows: [String]
     @State private var travel = Travel()
+    @State private var measured = Measured()
     @Environment(DragController.self) private var controller: DragController?
     @Environment(\.dragClips) private var clips
 
@@ -375,8 +402,16 @@ private struct ListAutoScroll: ViewModifier {
                 .onGeometryChange(for: CGRect.self) { proxy in
                     dragFrame(proxy)
                 } action: { frame in
+                    measured.frame = frame
                     controller?.setRegion(id, frame: frame, axis: .vertical, clips: clips) { step in
                         scroll(step, proxy)
+                    }
+                }
+                .onAppear {
+                    if let frame = measured.frame {
+                        controller?.setRegion(id, frame: frame, axis: .vertical, clips: clips) { step in
+                            scroll(step, proxy)
+                        }
                     }
                 }
                 .onDisappear { controller?.removeRegion(id) }

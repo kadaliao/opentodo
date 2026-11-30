@@ -129,7 +129,7 @@ public final class DragController {
     /// gesture can't read the space's coordinates.
     public func beginLift(_ item: DragItem, slotId: String, preview: AnyView, rows: [String: AnyView] = [:],
                           allows: @escaping (DropSlot) -> Bool) {
-        guard let entry = slots[slotId] else { return }
+        guard let entry = slots[slotId], !entry.frame.isEmpty else { return }
         if lift?.settling == true { end() }
         lift = Lift(frame: entry.frame, dy: 0, startY: entry.frame.midY, slotId: slotId, allows: allows,
                     preview: preview, rows: rows)
@@ -185,6 +185,13 @@ public final class DragController {
 
     /// A row is being moved by its handle (not just settling after).
     public var lifting: Bool { lift.map { !$0.settling } ?? false }
+
+    /// The place among its group's rows the lifted row would take if let go
+    /// now; nil when none is held (`reorderFeedback`).
+    public var liftPosition: Int? {
+        guard let lift, !lift.settling else { return nil }
+        return lift.stack?.position
+    }
 
     /// The list shows the order the lifted row was let go in: its own rows
     /// can show again.
@@ -281,13 +288,13 @@ public final class DragController {
         }
     }
 
-    func setSlot(_ id: String, frame: CGRect? = nil, kind: DropSlotKind? = nil, clips: [String], owner: UUID? = nil) {
-        var entry = slots[id] ?? SlotEntry(frame: .zero, kind: kind ?? .taskArea(GroupDrop(.order), index: 0), clips: clips)
-        if let frame { entry.frame = frame }
-        if let kind { entry.kind = kind }
-        entry.clips = clips
-        if let owner { entry.owner = owner }
-        slots[id] = entry
+    /// The place `id` is at `frame` and takes what `kind` says. Without a
+    /// `frame` it stays where it was measured last — and isn't there at all
+    /// until it has been measured once: a place nobody knows the whereabouts
+    /// of takes no drop, and a row lifted from one would be drawn nowhere.
+    func setSlot(_ id: String, frame: CGRect? = nil, kind: DropSlotKind, clips: [String], owner: UUID? = nil) {
+        guard let frame = frame ?? slots[id]?.frame else { return }
+        slots[id] = SlotEntry(frame: frame, kind: kind, clips: clips, owner: owner ?? slots[id]?.owner)
     }
 
     /// Forgets the place `id` — unless another view has taken it over since
@@ -418,3 +425,4 @@ func liftPitches(_ frames: [CGRect]) -> [CGFloat] {
         i + 1 < frames.count ? frames[i + 1].minY - frames[i].minY : frames[i].height + gap
     }
 }
+

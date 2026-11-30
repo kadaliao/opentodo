@@ -78,6 +78,12 @@ final class TaskListDragUITests: XCTestCase {
         let late = row("写第四季度工作总结")   // 15:00
         XCTAssertTrue(early.waitForExistence(timeout: 15))
         XCTAssertLessThan(early.frame.minY, late.frame.minY)
+        // How many rows are above it depends on the day and the hour (what's
+        // overdue): under the tab bar the press would land on 搜索.
+        let tabs = app.tabBars.firstMatch
+        for _ in 0..<3 where tabs.exists && late.frame.maxY > tabs.frame.minY - 8 {
+            app.swipeUp(velocity: .slow)
+        }
         rightEnd(of: late).press(forDuration: 0.8)
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         XCTAssertTrue(handle("report").waitForExistence(timeout: 5))

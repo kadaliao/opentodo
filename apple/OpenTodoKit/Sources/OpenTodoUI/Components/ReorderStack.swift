@@ -83,6 +83,7 @@ struct ReorderStack<Item: Identifiable, Row: View>: View where Item.ID == String
         }
         .onChange(of: items.map(\.id)) { pending = nil }
         .preference(key: ReorderingKey.self, value: dragging != nil)
+        .reorderFeedback(drag?.position)
     }
 
     private var ordered: [Item] {
@@ -132,6 +133,42 @@ struct ReorderStack<Item: Identifiable, Row: View>: View where Item.ID == String
         ids.move(fromOffsets: [state.from], toOffset: p > state.from ? p + 1 : p)
         pending = ids
         onMove(item, p)
+    }
+}
+
+/// What the hand feels as a row's place changes from `old` to `new` while
+/// it's moved by its handle (nil: not held): picked up, past a row, put
+/// down.
+enum ReorderFeel: Equatable { case lift, step, drop }
+
+func reorderFeel(from old: Int?, to new: Int?) -> ReorderFeel? {
+    switch (old, new) {
+    case (nil, .some): .lift
+    case (.some, nil): .drop
+    case let (a?, b?) where a != b: .step
+    default: nil
+    }
+}
+
+extension View {
+    /// On an iPhone or iPad, moving a row by its handle is felt: a tap when
+    /// it's picked up, a tick each time it passes a row (so the hand knows
+    /// where it would land without looking under the finger), a lighter tap
+    /// when it's put down. `position` is the place it would take now, nil
+    /// while none is held.
+    @ViewBuilder func reorderFeedback(_ position: Int?) -> some View {
+        #if os(iOS)
+        sensoryFeedback(trigger: position) { old, new in
+            switch reorderFeel(from: old, to: new) {
+            case .lift: .impact(weight: .medium)
+            case .step: .selection
+            case .drop: .impact(weight: .light)
+            case nil: nil
+            }
+        }
+        #else
+        self
+        #endif
     }
 }
 

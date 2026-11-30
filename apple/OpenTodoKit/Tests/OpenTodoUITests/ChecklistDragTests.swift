@@ -3,6 +3,8 @@
 
 import CoreGraphics
 import Foundation
+import OpenTodoDomain
+import SwiftUI
 import Testing
 @testable import OpenTodoUI
 
@@ -94,5 +96,26 @@ struct DropSlotOwnerTests {
         #expect(c.visibleSlots.map(\.id) == ["row-a"])
         c.removeSlot("row-a", owner: new)
         #expect(c.visibleSlots.isEmpty)
+    }
+
+    /// A list keeps a row it has shown and shows it again as the same view:
+    /// what it takes is said again, where it is only if it moved. A place
+    /// made from the first alone was nowhere (an empty frame): pressing its
+    /// ≡ hid the row and drew its copy nowhere, and the rows next to it
+    /// didn't find it, so they could only be moved half a row.
+    @Test("a place is there once it's been measured, and keeps where it is when only what it takes is said again")
+    func measured() {
+        let c = DragController()
+        let owner = UUID()
+        let group = GroupDrop(.order, manual: true)
+        c.setSlot("row-a", kind: .taskRow(group, index: 0), clips: [], owner: owner)
+        #expect(c.visibleSlots.isEmpty)
+        c.beginLift(.tasks(DraggedTasks(TodoTask(id: "a", listId: "l", title: "a"))), slotId: "row-a", preview: AnyView(EmptyView())) { _ in true }
+        #expect(c.lift == nil)
+
+        let frame = CGRect(x: 0, y: 40, width: 100, height: 40)
+        c.setSlot("row-a", frame: frame, kind: .taskRow(group, index: 0), clips: [], owner: owner)
+        c.setSlot("row-a", kind: .taskRow(group, index: 1), clips: [], owner: owner)
+        #expect(c.visibleSlots == [DropSlot(id: "row-a", frame: frame, kind: .taskRow(group, index: 1))])
     }
 }

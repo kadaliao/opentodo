@@ -186,8 +186,10 @@ private func rows(_ group: GroupDrop) -> [DropSlot] {
     let other = GroupDrop(.section(listId: L, sectionId: "o"), tasks: [t("y", 0, section: "o")], manual: true)
     for slot in rows(manual) { drag.setSlot("row-\(slot.id)", frame: slot.frame, kind: slot.kind, clips: []) }
     drag.setSlot("row-y", frame: CGRect(x: 0, y: 160, width: 200, height: 40), kind: .taskRow(other, index: 0), clips: [])
+    #expect(drag.liftPosition == nil)
     drag.beginLift(.tasks(DraggedTasks(a)), slotId: "row-a", preview: AnyView(EmptyView())) { _ in true }
     #expect(drag.isLifted("row-a") && !drag.isLifted("row-b") && drag.lifting)
+    #expect(drag.liftPosition == 0)
     // The group's rows are drawn by the space; the other group's aren't.
     #expect(drag.hidesForLift("row-b") && drag.hidesForLift("row-c") && !drag.hidesForLift("row-y"))
     // Just past b's middle: b moves up into a's place, no line.
@@ -195,6 +197,7 @@ private func rows(_ group: GroupDrop) -> [DropSlot] {
     #expect(drag.lift?.dy == 45)
     #expect(drag.liftShift("row-b") == -40 && drag.liftShift("row-c") == 0)
     #expect(drag.hover?.indicator == DropIndicator.none)
+    #expect(drag.liftPosition == 1)
     // Far down, past the group and over another one: kept on c's middle and
     // a half, never into the other group.
     drag.moveLift(by: 400)
@@ -206,6 +209,8 @@ private func rows(_ group: GroupDrop) -> [DropSlot] {
     drag.dropLift()
     #expect(dropped == [.tasks(TaskDropPlan(ids: ["a"], target: .order, orders: ["a": 3072]))])
     #expect(drag.lift?.settling == true && drag.lift?.dy == 80 && !drag.lifting)
+    // Put down: no place held any more (what the hand feels goes by this).
+    #expect(drag.liftPosition == nil)
     drag.settle()
     for _ in 0..<50 where drag.lift != nil { try? await Task.sleep(for: .milliseconds(20)) }
     #expect(drag.lift == nil && drag.liftShift("row-b") == 0 && !drag.hidesForLift("row-b"))
@@ -216,6 +221,14 @@ private func rows(_ group: GroupDrop) -> [DropSlot] {
     drag.dropLift()
     #expect(dropped.count == 1)
     #expect(drag.lift?.dy == 0)
+}
+
+@Test func movingARowByItsHandleIsFeltWhenPickedUpPassingARowAndPutDown() {
+    #expect(reorderFeel(from: nil, to: 2) == .lift)
+    #expect(reorderFeel(from: 2, to: 3) == .step)
+    #expect(reorderFeel(from: 3, to: 3) == nil)
+    #expect(reorderFeel(from: 3, to: nil) == .drop)
+    #expect(reorderFeel(from: nil, to: nil) == nil)
 }
 
 @Test func theHandleShowsOnTheRowThePointerWasLastOver() {

@@ -77,6 +77,7 @@ private struct TaskListDragSpace: ViewModifier {
             // The lifted row is let go and the list has the new order: the
             // list's own rows show again.
             .onChange(of: rows) { drag.settle() }
+            .reorderFeedback(drag.liftPosition)
             .environment(\.dragPicked, pickedTasks(sections, model.selection.ids, folded: folded))
             .dragAutoScroll("task-list", rows: rows)
             .dragSpace(drag)
@@ -346,14 +347,7 @@ private struct SortHandle: View {
     let picked: [TodoTask]
 
     var body: some View {
-        Image(systemName: "line.3.horizontal")
-            .uiFont(.body, weight: .medium)
-            .foregroundStyle(.secondary)
-            #if os(macOS)
-            .frame(width: 28 * s, height: 28 * s)
-            #else
-            .frame(width: 44 * s, height: 44 * s)
-            #endif
+        SortHandleGlyph()
             .contentShape(Rectangle())
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -382,6 +376,11 @@ private struct SortHandle: View {
             TaskRow(t, now: model.now, list: model.listsById[t.listId], showList: showList,
                     checklist: model.checklistProgress(of: t.id)) {}
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                #if os(iOS)
+                // While sorting every row shows its ≡; the copies keep it,
+                // or the handles would all blink off for the drag.
+                .overlay(alignment: .trailing) { SortHandleGlyph() }
+                #endif
         }
         var rows: [String: AnyView] = [:]
         for other in group.tasks where other.id != task.id { rows["row-\(other.id)"] = AnyView(row(other)) }
@@ -398,6 +397,22 @@ private struct SortHandle: View {
             default: false
             }
         }
+    }
+}
+
+/// What a row's ≡ looks like, at the size it's pressed.
+private struct SortHandleGlyph: View {
+    @Environment(\.uiScale) private var s
+
+    var body: some View {
+        Image(systemName: "line.3.horizontal")
+            .uiFont(.body, weight: .medium)
+            .foregroundStyle(.secondary)
+            #if os(macOS)
+            .frame(width: 28 * s, height: 28 * s)
+            #else
+            .frame(width: 44 * s, height: 44 * s)
+            #endif
     }
 }
 
