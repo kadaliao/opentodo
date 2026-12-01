@@ -210,6 +210,36 @@ struct FocusScreenTests {
         #expect(focusBarLabel(Day(2026, 11, 1), .month) == "11月")
     }
 
+    @Test func thePickerSearchesAndNamesANewTask() {
+        let now = LocalDateTime(2026, 11, 26, 9, 41)
+        let tasks = [
+            TodoTask(id: "a", title: "写周报"), TodoTask(id: "b", title: "写第四季度工作总结"),
+            TodoTask(id: "c", title: "Review PR"), TodoTask(id: "done", title: "写周报的模板", status: .done),
+            TodoTask(id: "gone", title: "写信", trashedAt: 1),
+        ]
+        // Nothing typed: the open tasks, nothing to add.
+        let all = focusPickList(tasks, query: "  ", now: now)
+        #expect(all.tasks.map(\.id) == ["a", "b", "c"] && all.newTitle == nil && all.exact == nil)
+        // Typed: the matches, and a new task of that name.
+        let some = focusPickList(tasks, query: "写", now: now)
+        #expect(some.tasks.map(\.id) == ["a", "b"] && some.newTitle == "写" && some.newDetail.isEmpty && some.exact == nil)
+        let none = focusPickList(tasks, query: " 订机票 ", now: now)
+        #expect(none.tasks.isEmpty && none.newTitle == "订机票")
+        // A task is called just that: Return picks it, no second one.
+        let same = focusPickList(tasks, query: "review pr", now: now)
+        #expect(same.exact?.id == "c" && same.newTitle == nil && same.tasks.map(\.id) == ["c"])
+        // Finished and trashed tasks don't count.
+        #expect(focusPickList(tasks, query: "写信", now: now).newTitle == "写信")
+        // Read like quick add: the date and tags aren't part of the title.
+        let dated = focusPickList(tasks, query: "订机票 明天 #出行", now: now)
+        #expect(dated.newTitle == "订机票" && dated.newDetail == "明天 #出行" && dated.tasks.isEmpty)
+        let known = focusPickList(tasks, query: "写周报 明天", now: now)
+        #expect(known.exact?.id == "a" && known.newTitle == nil && known.newDetail.isEmpty)
+        // Only a date: no title, nothing to add.
+        let bare = focusPickList(tasks, query: "明天", now: now)
+        #expect(bare.newTitle == nil && bare.exact == nil && bare.tasks.isEmpty)
+    }
+
     @Test func slicesGroupTheRest() {
         let shares = (1...7).map { FocusShare(id: "t\($0)", seconds: 800 - $0 * 100) } + [FocusShare(id: nil, seconds: 10)]
         let s = focusSlices(shares) { $0 ?? "无" }

@@ -303,10 +303,16 @@ struct MatrixTaskRow: View {
                 Text(task.title.isEmpty ? "无标题" : task.title)
                     .font(compact ? Font.ui(.footnote, scale: s) : Font.ui(.body, scale: s))
                     .lineLimit(compact ? 1 : 2)
-                if !compact, let line = detailLine {
-                    Text(line.text)
-                        .uiFont(.caption)
-                        .foregroundStyle(line.overdue ? Color.red : .secondary)
+                if !compact, detailLine != nil || !task.tags.isEmpty {
+                    // As many of the tags as fit whole after the date and
+                    // the list: a narrow block drops them one by one rather
+                    // than cut one short.
+                    ViewThatFits(in: .horizontal) {
+                        ForEach((0...min(task.tags.count, Self.tagLimit)).reversed(), id: \.self) { n in
+                            details(tags: n)
+                        }
+                    }
+                    .uiFont(.caption)
                 }
             }
             Spacer(minLength: 0)
@@ -315,6 +321,22 @@ struct MatrixTaskRow: View {
             }
         }
         .padding(.vertical, (compact ? 3 : 6) * s)
+    }
+
+    /// As in the task lists (`TaskRow`).
+    private static let tagLimit = 3
+
+    /// The line under the title: the date and the list, then the first `n`
+    /// tags.
+    private func details(tags n: Int) -> some View {
+        HStack(spacing: 6 * s) {
+            if let line = detailLine {
+                Text(line.text)
+                    .foregroundStyle(line.overdue ? Color.red : .secondary)
+                    .lineLimit(1)
+            }
+            ForEach(task.tags.prefix(n), id: \.self) { TagLabel($0) }
+        }
     }
 
     private var detailLine: (text: String, overdue: Bool)? {

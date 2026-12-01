@@ -1,6 +1,6 @@
 // The focus screens' logic, apart from the views so it can be tested: which
-// buttons the timer shows, what the ring says, records by day, a record
-// typed in by hand, and the ranges of the charts.
+// buttons the timer shows, what the ring says, what the task picker lists,
+// records by day, a record typed in by hand, and the ranges of the charts.
 
 import Foundation
 import OpenTodoDomain
@@ -85,6 +85,43 @@ func focusClockSeconds(_ t: FocusTimer, at now: Int) -> Int {
 func focusCycleDots(_ t: FocusTimer) -> (done: Int, total: Int) {
     let total = max(t.settings.longBreakEvery, 1)
     return (min(t.cycleCount, total), total)
+}
+
+// MARK: - Picking a task
+
+/// What the task picker shows for what's typed in its field, which both
+/// searches the open tasks and names a new one.
+struct FocusPickList: Equatable {
+    /// The open tasks with the text in their title; all of them when
+    /// nothing is typed.
+    var tasks: [TodoTask]
+    /// The title of the task Return adds, read the way quick add reads it
+    /// (写周报 明天 #工作 is 写周报). Nil when that leaves no title, or when
+    /// an open task is called just that: Return picks `exact` instead.
+    var newTitle: String?
+    /// What else the text says about the new task: 明天 #工作. Empty when
+    /// it's only a title.
+    var newDetail = ""
+    var exact: TodoTask?
+}
+
+func focusPickList(_ tasks: [TodoTask], query: String, now: LocalDateTime) -> FocusPickList {
+    let open = tasks.filter { isOpen($0) && $0.deletedAt == nil }
+    let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { return FocusPickList(tasks: open) }
+    let parsed = parseQuickAdd(text, now: now)
+    let title = parsed.title
+    func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: [.caseInsensitive, .widthInsensitive]) == .orderedSame }
+    let exact = open.first { same($0.title, text) } ?? (title.isEmpty ? nil : open.first { same($0.title, title) })
+    let creates = exact == nil && !title.isEmpty
+    let detail = [parsed.date.map { dueLabel($0, parsed.time, today: now.day, duration: parsed.time == nil ? nil : parsed.duration) }]
+        .compactMap(\.self) + parsed.tags.map { "#\($0)" }
+    return FocusPickList(
+        tasks: open.filter { $0.title.localizedCaseInsensitiveContains(text) },
+        newTitle: creates ? title : nil,
+        newDetail: creates ? detail.joined(separator: " ") : "",
+        exact: exact
+    )
 }
 
 // MARK: - Records

@@ -8,7 +8,7 @@
 //     habits:new        habits:all
 //     focus             the timer             focus:running  focus:paused
 //     focus:break       focus:stopwatch       focus:stats    focus:records
-//     focus:settings
+//     focus:settings    focus:pick[:<text>]   the task picker, <text> typed
 //     countdowns        the cards             countdowns:detail[:<id>]
 //     countdowns:edit   countdowns:new
 //     matrix            the four quadrants    matrix:quadrant  matrix:edit

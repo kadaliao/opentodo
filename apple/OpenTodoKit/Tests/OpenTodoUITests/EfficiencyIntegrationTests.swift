@@ -270,6 +270,61 @@ private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSinc
         #expect(m.notices.current?.text.contains("准备下周例会的幻灯片") == true || m.notices.current != nil)
     }
 
+    @Test func aDeletedTaskIsNoLongerTheTimers() async throws {
+        let h = try await makeHarness()
+        let m = h.model, eff = h.eff
+        // Running: the focus goes on, with no task.
+        eff.startFocus(on: try #require(m.task("report")))
+        #expect(eff.timer.taskId == "report")
+        try await m.repo.trashTask("report")
+        try await waitUntil { eff.timer.taskId == nil }
+        #expect(eff.timer.phase == .focusing && eff.timer.startedAt == ms(0))
+        #expect(LocalSettings(m.database).focusTimer?.taskId == nil)
+        // Back from the trash, it isn't picked again by itself.
+        try await m.repo.restoreTask("report")
+        try await waitUntil { m.task("report")?.trashedAt == nil }
+        #expect(eff.timer.taskId == nil)
+
+        // Idle, on a task picked for the next focus; deleted for good.
+        var t = eff.timer
+        _ = t.abandon(at: ms(1))
+        t.taskId = "okr"
+        eff.timerChanged(t)
+        #expect(eff.timer.phase == .idle && eff.timer.taskId == "okr")
+        try await m.repo.purgeTask("okr")
+        try await waitUntil { eff.timer.taskId == nil }
+
+        // A finished task stays: the focus was for it.
+        t = eff.timer
+        t.taskId = "slides"
+        eff.timerChanged(t)
+        await m.setDone(try #require(m.task("slides")), true)
+        try await waitUntil { m.task("slides")?.status == .done }
+        #expect(eff.timer.taskId == "slides")
+
+        // A task that isn't there at all (the data was cleared).
+        t.taskId = "nothing"
+        eff.timerChanged(t)
+        #expect(eff.timer.taskId == nil)
+    }
+
+    @Test func aTaskTypedIntoThePickerIsForToday() async throws {
+        let h = try await makeHarness()
+        let m = h.model, eff = h.eff
+        let view = m.view, selected = m.selectedTaskId
+        let t = try #require(await eff.addFocusTask("写周报 #工作"))
+        #expect(t.title == "写周报" && t.tags == ["工作"] && t.listId == inboxListId && t.dueDate == m.today && t.status == .open)
+        try await waitUntil { m.task(t.id) != nil }
+        // The window stays where it was: nothing opens, nothing is said.
+        #expect(m.view == view && m.selectedTaskId == selected && m.notices.current == nil)
+        // Another day when the text names one.
+        let later = try #require(await eff.addFocusTask("订机票 明天"))
+        #expect(later.title == "订机票" && later.dueDate == m.today + 1)
+        // No title, no task.
+        #expect(await eff.addFocusTask("明天") == nil)
+        #expect(await eff.addFocusTask("  ") == nil)
+    }
+
     @Test func aPomodoroThatRanOutIsRecordedAndTheTimerSurvivesARelaunch() async throws {
         let h = try await makeHarness()
         let m = h.model, eff = h.eff

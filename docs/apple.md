@@ -286,6 +286,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 - `MatrixPrefs` 存 `key_values` 的 `matrix.prefs`：四个象限，每个是名字加过滤规则（规则是和 `TaskFilter.rule` 一样的 JSON 文字）。默认按优先级：高 / 中 / 低 / 无。缺的象限用默认值补齐，多的丢掉。
 - 分象限：未完成、没进垃圾桶、没删除的任务，放进第一个符合的象限，都不符合的不显示；象限内排序和列表按时间排一样（置顶在前，然后日期、时间、优先级）。
+- 任务行（`MatrixTaskRow`）：标题下面一行是日期、清单，后面跟标签（和任务列表一样写成 `#工作`，最多三个）。象限块的宽度跟着窗口变，这一行用 `ViewThatFits` 从三个标签试到零个，放不下的标签整个不显示，不截断。iPhone 的四个小块每个任务只有一行标题，没有这一行；进了象限页有。
 - 拖进某个象限：用过滤器快速添加的那套提示（规则是“且”、某个字段只指定了一个值时才用）改清单（换清单时清掉分组）、日期（保留时间和时间段）、标签（加上）、优先级。改完不一定满足象限的全部条件。
 
 ### 四象限的排序
@@ -297,7 +298,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 `OpenTodoUI/Efficiency/` 里每个模块一个根视图，都是自包含的：输入是值，改动以“整条要写的记录”经回调交出去（删除、取消打卡就是带 `deletedAt` 的记录），自己不碰数据库。导航怎么挂由调用方决定。
 
 - `HabitsRootView(habits:checkins:today:onSaveHabit:onSaveCheckin:newId:)`：周条（最近 7 天，点一天可补打卡）、按时段分组的打卡列表（打卡一次的点一下切换，计数的点一下加一步，右键 / 长按输入数量、放弃这天、取消打卡）、详情（统计、月历、热力图、归档、删除）、全部习惯、编辑器。
-- `FocusRootView(timer:settings:sessions:tasks:lists:timeZone:onTimerChange:onSaveSession:onSettingsChange:onPickTask:onEndScheduled:)`：计时器状态每次变化都经 `onTimerChange` 交出去保存，下次启动传回来就接着算；`onEndScheduled` 给出这一段结束的时刻（nil 表示没有在跑），调用方用它排通知；`onPickTask` 为 nil 时用内置的简单任务列表。
+- `FocusRootView(timer:settings:sessions:tasks:lists:timeZone:onTimerChange:onSaveSession:onSettingsChange:onPickTask:onCreateTask:onEndScheduled:)`：计时器状态每次变化都经 `onTimerChange` 交出去保存，下次启动传回来就接着算；`onEndScheduled` 给出这一段结束的时刻（nil 表示没有在跑），调用方用它排通知；`onPickTask` 为 nil 时用内置的简单任务列表。内置的选任务框（`FocusTaskPicker`）上面一个输入框，既搜索也给新任务起名：给了 `onCreateTask`（调用方按快速添加的文字建任务、把建好的交回来）时，输入的名称没有同名的未完成任务就在列表第一行显示“新建任务”，回车或点它就建好并选中；有同名的，回车选中那个。列什么、回车做什么在 `focusPickList`（`FocusModel.swift`，有测试）。Mac 上打开就让输入框获得焦点，iPhone 上不（键盘会盖住半个列表）。
 - `CountdownsRootView(countdowns:today:onSave:formats:onFormatChange:newId:)`：卡片的显示格式点数字切换，想记住就接 `onFormatChange`。
 - `MatrixRootView(tasks:prefs:now:lists:onToggleDone:onOpenTask:onMoveTask:onQuickAdd:onPrefsChange:ruleEditor:)`：`onMoveTask(旧, 新)` 给出拖进别的象限后该保存的任务；`onQuickAdd(标题, QuickAddDefaults)`；`ruleEditor` 是规则编辑器的插槽，不给时用只选优先级的简单版。
 
@@ -307,8 +308,10 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 - 四个模块是 `AppModule` 的 `matrix`、`focus`、`habits`、`countdowns`（⌘3–⌘6），`MacShell` 和 `ModuleScreen` 都交给 `EfficiencyScreen`（`Efficiency/App/`），它只管把模块自己的界面接到数据上，不带侧栏：Mac 上四个模块是窗口侧栏里的四行（行尾的近况是 `moduleBadge`，鼠标停一下的那句是 `efficiencySummary`：今天的打卡、今天的专注、最近的倒数日、紧急的任务数），iPad 上每个打开的模块一个标签。iPhone 上打开了一两个时也各占一个标签；三个以上合成一个“效率”标签（任务 / 日历 / 效率 / 搜索），显示上次用的那个，导航栏标题是切换模块的菜单（`toolbarTitleMenu`，只列打开的）。
 - 状态在 `model.efficiency`（`EfficiencyModel`）：四个观察（第一次需要时启动，`RootView` 上的 `EfficiencyDebugPresenter` 在窗口出现时启动）、写操作（界面交出来的整条记录转成 `EfficiencyRepo` 调用；删除倒数日和专注记录带撤销）、专注计时器（每次变化存 `LocalSettings.setFocusTimer`，启动时读回并补算；别的模块在前台时每 5 秒看一次钟，走完的番茄照样记录）。
+- 计时器关联的任务被删掉（进垃圾桶、永久删除，或者整行没了）时，`FocusTimerStore` 把 `taskId` 清掉（`watchTask`：按这个任务的 ID 观察数据库，换了任务就换着看），正在跑的照常跑、记下来的记录不带任务，下一次专注也不会落在已经删掉的任务上；从垃圾桶恢复不会自动关联回来。已完成的任务不清。放在数据层是因为计时器整个应用只有一份，没有窗口开着时也要成立；界面这边圆环只认 `tasks` 里有的任务，找不到就显示“选择任务”（刚在选任务框里新建、快照还没到的那一下用 `added` 垫着，快照到了就丢掉，否则删了以后还会一直显示它的标题）。
 - 专注结束的通知由 `FocusEndNotifier` 用固定 ID `opentodo.focus.end` 排（提醒调度只管数字 ID，不会动它），每次计时器变化重排或取消。
 - 任务的右键菜单 / 详情的“更多”里有“开始专注”（`StartFocusButton`）：空闲时开始一个番茄并关联这个任务，已经在专注就改关联，然后切到专注模块。
+- 专注里选任务时新建的任务走 `EfficiencyModel.addFocusTask`：`model.quickAdd` 带一个目标（收集箱、今天；文字里写了别的日期用文字的），所以不换视图、不打开任务、不出提示。
 - “今天”智能清单顶上一行显示勾了“显示在今天”、今天正好是那天的倒数日（`TodayCountdownsRow`，在 `TaskListView` 里挂一行），点了打开倒数日详情。
 - 四象限：任务来自 `model.data`，勾选走 `model.setDone`，点开走 `revealTask`，拖到别的象限写 `TaskRepo.updateTask`，块里的快速添加走 `model.quickAdd`（会识别日期等），象限的名字和规则用过滤器编辑器（`FilterEditor`）改，`MatrixPrefs` 存本机。
 - `-OTSeed demo` 时 `EfficiencyDemo.seed` 经 `EfficiencyRepo` 写演示数据（六个习惯和几个月的打卡、最近十周的专注记录、七个倒数日），库里已有习惯就不写。
@@ -503,6 +506,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 - 测试文件顶层的 `private let now` 和别的测试文件里的同名 `internal` 常量冲突，报 “invalid redeclaration”（`private` 挡不住）。测试共用的造数据名字起得独特一些。
 - 用 `sed` / `perl` 批量改测试里的变量名时会连字符串里的同一个词一起改（JSON 里的 `"today"` 变成了别的），改完搜一下引号里的。
 - `UNUserNotificationCenter.current()` 在 `swift test`（没有应用包）里会崩。排通知的代码先看 `Bundle.main.bundleIdentifier`，或者把“排通知”做成可替换的闭包，测试里换掉。
+- 模拟器刚开机或机器负载很高时，系统的通知服务可能不回话：`FocusEndNotifier.schedule` 里同步取消通知（`removePendingNotificationRequests`）就把主线程卡住，界面测试在改计时器的那一步之后报 “Timed out while evaluating UI query”（2026-11-30 专注选任务的三条测试连着这样失败过，`sample` 模拟器里的应用进程能看到主线程停在 `UNUserNotificationServiceConnection` 的同步 XPC 上）。不是应用的问题：等模拟器热了重跑就过；调试启动现在仍然用真的通知中心排专注结束的通知。
 - 提醒调度（`ReminderScheduler`）用数字 ID 排通知、只管数字 ID；自己另排的通知（比如专注结束）用固定的非数字 ID，重排前先按这个 ID 取消。
 - 一次操作分两次写库（先添加、再置顶 / 归档）时，观察会先收到中间状态；测试要等最终状态（`waitUntil { 置顶了 }`），不能等“多了一条”。
 

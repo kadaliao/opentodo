@@ -97,8 +97,9 @@ struct EfficiencyScreen: View {
                 timer: eff.timer, settings: model.settings.focusSettings, sessions: eff.sessions,
                 tasks: model.data.tasks.filter { $0.trashedAt == nil }, lists: model.lists, timeZone: model.timeZone,
                 onTimerChange: eff.timerChanged, onSaveSession: eff.saveSession, onSettingsChange: eff.setFocusSettings,
-                onPickTask: nil, onEndScheduled: { _ in }, clock: { eff.nowMillis }, start: focusStart(start),
-                selfTicking: false
+                onPickTask: nil, onCreateTask: eff.addFocusTask,
+                onEndScheduled: { _ in }, clock: { eff.nowMillis }, start: focusStart(start),
+                picking: focusPicking(start), selfTicking: false
             )
             .id(id)
         case .countdowns:
@@ -173,6 +174,12 @@ struct EfficiencyScreen: View {
         case "settings": .settings
         default: nil
         }
+    }
+
+    /// `pick` / `pick:<text>`: the task picker, with the text typed.
+    private func focusPicking(_ s: String?) -> String? {
+        guard let s, s == "pick" || s.hasPrefix("pick:") else { return nil }
+        return String(s.dropFirst("pick:".count))
     }
 
     private func countdownsStart(_ s: String?) -> CountdownsRootView.Start {

@@ -9,11 +9,17 @@
 // .saveFocusSession`), once, whichever windows are open. The screens only
 // show `timer` and hand changes in with `update(_:)`.
 //
+// It also watches the task the timer is on. Deleted (moved to the trash,
+// deleted for good, or gone with the data), the timer lets go of it: what
+// runs goes on with no task, and the next focus doesn't start on a task
+// that isn't there. (A finished task stays: the focus was for it.)
+//
 //     services.focusTimer.update(t)        // after start / pause / abandon …
 //     services.focusTimer.timer            // what to show
 //     services.focusTimer.onStretchEnded   // the UI's end sound
 
 import Foundation
+import GRDB
 import Observation
 import OpenTodoDomain
 
@@ -34,6 +40,9 @@ public final class FocusTimerStore {
     @ObservationIgnored public var onError: (@MainActor (any Error) -> Void)?
     /// How often a running timer is looked at.
     @ObservationIgnored private let interval: Duration
+    /// The watch on the timer's task, and which task that is.
+    @ObservationIgnored private var taskWatch: ObservationHandle?
+    @ObservationIgnored private var watchedTask: String?
 
     public init(settings: LocalSettings, repo: EfficiencyRepo, clock: @escaping @Sendable () -> Date = { Date() },
                 interval: Duration = .seconds(1)) {
@@ -46,6 +55,7 @@ public final class FocusTimerStore {
         timer = t
         catchUp()
         runTicker()
+        watchTask()
     }
 
     public var nowMillis: Int { Int((clock().timeIntervalSince1970 * 1000).rounded()) }
@@ -59,6 +69,7 @@ public final class FocusTimerStore {
         settings.setFocusTimer(t)
         bookEnd()
         runTicker()
+        watchTask()
     }
 
     /// New lengths: saved, and taken by the timer at once if it's idle
@@ -96,6 +107,27 @@ public final class FocusTimerStore {
     public func bookEnd() {
         let end = timer.endsAt(at: nowMillis).map { Date(timeIntervalSince1970: Double($0) / 1000) }
         scheduleEnd(end, focusEndMessage(timer))
+    }
+
+    /// Watches the task the timer is on (again when it's another): once it
+    /// is in the trash or deleted, the timer has no task.
+    private func watchTask() {
+        let id = timer.taskId
+        guard id != watchedTask else { return }
+        watchedTask = id
+        taskWatch = nil
+        guard let id else { return }
+        let handle = repo.database.observe { db in
+            try Bool.fetchOne(db, sql: "SELECT trashed_at IS NULL AND deleted_at IS NULL FROM tasks WHERE id = ?", arguments: [id]) ?? false
+        }.start { [weak self] there in
+            guard let self, !there, self.timer.taskId == id else { return }
+            var t = self.timer
+            t.taskId = nil
+            self.update(t)
+        }
+        // The first answer comes before `start` returns: if the task was
+        // gone already there's nothing left to watch.
+        if timer.taskId == id { taskWatch = handle }
     }
 
     private func runTicker() {

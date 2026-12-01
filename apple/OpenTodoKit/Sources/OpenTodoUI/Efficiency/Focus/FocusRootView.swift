@@ -10,7 +10,9 @@
 // `onEndScheduled` gives the moment the running pomodoro or break will end
 // (nil: nothing running) for the caller to schedule a notification.
 // `onPickTask` lets the caller present its own task picker and call back
-// with the choice; without it a simple list of `tasks` is offered.
+// with the choice; without it a simple list of `tasks` is offered, and with
+// `onCreateTask` (the caller adds a task from the text and gives it back)
+// the list's field also makes a new task to focus on.
 //
 //     FocusRootView(timer: saved, settings: settings, sessions: sessions,
 //                   tasks: openTasks, lists: lists,
@@ -33,6 +35,10 @@ public struct FocusRootView: View {
     public var onSaveSession: (FocusSession) -> Void
     public var onSettingsChange: (FocusSettings) -> Void
     public var onPickTask: ((@escaping (TodoTask?) -> Void) -> Void)?
+    /// Adds a task from what was typed in the picker (quick-add text) and
+    /// returns it; nil when nothing was added. Without it the picker only
+    /// picks.
+    public var onCreateTask: ((String) async -> TodoTask?)?
     public var onEndScheduled: (Date?) -> Void
     var clock: () -> Int
     /// Whether this view runs the clock itself (records what runs out).
@@ -43,7 +49,13 @@ public struct FocusRootView: View {
     @State private var current: FocusTimer
     @State private var path: [FocusPage]
     @State private var confirmingAbandon = false
-    @State private var pickingTask = false
+    @State private var pickingTask: Bool
+    /// What the picker's field starts with (a debug route's text).
+    private var pickText: String
+    /// The task just added from the picker, until `tasks` has it: its title
+    /// for the ring. (Only until then, or it would go on naming the task
+    /// after it's deleted.)
+    @State private var added: TodoTask?
 
     public init(
         timer: FocusTimer,
@@ -56,19 +68,22 @@ public struct FocusRootView: View {
         onSaveSession: @escaping (FocusSession) -> Void,
         onSettingsChange: @escaping (FocusSettings) -> Void,
         onPickTask: ((@escaping (TodoTask?) -> Void) -> Void)? = nil,
+        onCreateTask: ((String) async -> TodoTask?)? = nil,
         onEndScheduled: @escaping (Date?) -> Void = { _ in }
     ) {
         self.init(timer: timer, settings: settings, sessions: sessions, tasks: tasks, lists: lists, timeZone: timeZone,
                   onTimerChange: onTimerChange, onSaveSession: onSaveSession, onSettingsChange: onSettingsChange,
-                  onPickTask: onPickTask, onEndScheduled: onEndScheduled, clock: millisNow, start: nil)
+                  onPickTask: onPickTask, onCreateTask: onCreateTask, onEndScheduled: onEndScheduled, clock: millisNow,
+                  start: nil)
     }
 
     init(
         timer: FocusTimer, settings: FocusSettings, sessions: [FocusSession], tasks: [TodoTask], lists: [TaskList],
         timeZone: TimeZone, onTimerChange: @escaping (FocusTimer) -> Void, onSaveSession: @escaping (FocusSession) -> Void,
         onSettingsChange: @escaping (FocusSettings) -> Void, onPickTask: ((@escaping (TodoTask?) -> Void) -> Void)?,
+        onCreateTask: ((String) async -> TodoTask?)? = nil,
         onEndScheduled: @escaping (Date?) -> Void, clock: @escaping () -> Int, start: FocusPage?,
-        selfTicking: Bool = true
+        picking: String? = nil, selfTicking: Bool = true
     ) {
         self.selfTicking = selfTicking
         self.timer = timer
@@ -81,8 +96,11 @@ public struct FocusRootView: View {
         self.onSaveSession = onSaveSession
         self.onSettingsChange = onSettingsChange
         self.onPickTask = onPickTask
+        self.onCreateTask = onCreateTask
         self.onEndScheduled = onEndScheduled
         self.clock = clock
+        self.pickText = picking ?? ""
+        _pickingTask = State(initialValue: picking != nil)
         var t = timer
         // A running timer keeps the settings it started with.
         if t.phase == .idle { t.settings = settings }
@@ -154,7 +172,11 @@ public struct FocusRootView: View {
                 : "不足\(focusMinimumSeconds / 60)分钟，不会记录。")
         }
         .sheet(isPresented: $pickingTask) {
-            FocusTaskPicker(tasks: tasks, lists: lists, selected: current.taskId) { t in
+            FocusTaskPicker(
+                tasks: tasks, lists: lists, selected: current.taskId,
+                now: LocalDateTime.now(in: timeZone, now: Date(timeIntervalSince1970: Double(clock()) / 1000)),
+                text: pickText, onCreate: onCreateTask
+            ) { t in
                 setTask(t)
             }
         }
@@ -165,6 +187,9 @@ public struct FocusRootView: View {
                 try? await Task.sleep(for: .seconds(1))
                 catchUp()
             }
+        }
+        .onChange(of: added.map { a in tasks.contains { $0.id == a.id } } ?? false) { _, arrived in
+            if arrived { added = nil }
         }
         .onChange(of: timer) { _, new in
             var t = new
@@ -259,7 +284,11 @@ public struct FocusRootView: View {
     }
 
     private var taskTitle: String? {
-        current.taskId.flatMap { id in tasks.first { $0.id == id }?.title ?? "已删除的任务" }
+        // A task that isn't among `tasks` (deleted) is no task: the ring
+        // offers 选择任务 again.
+        current.taskId.flatMap { id in
+            tasks.first { $0.id == id }?.title ?? (added?.id == id ? added?.title : nil)
+        }
     }
 
     // MARK: Actions
@@ -295,6 +324,7 @@ public struct FocusRootView: View {
     }
 
     private func setTask(_ t: TodoTask?) {
+        added = t.flatMap { t in tasks.contains { $0.id == t.id } ? nil : t }
         current.taskId = t?.id
         onTimerChange(current)
     }
@@ -396,53 +426,110 @@ struct FocusSessionRow: View {
 
 // MARK: - Task picker
 
-/// The built-in task picker, used when the caller doesn't give its own:
-/// the open tasks, searchable.
+/// The built-in task picker, used when the caller doesn't give its own: the
+/// open tasks under one field. Typing narrows them; with `onCreate` it also
+/// names a new task, offered in the row right under the field, and Return
+/// adds it and picks it (or picks the task already called that).
 struct FocusTaskPicker: View {
     @Environment(\.uiScale) private var s
     var tasks: [TodoTask]
     var lists: [TaskList]
     var selected: String?
+    var now: LocalDateTime
+    var onCreate: ((String) async -> TodoTask?)?
     var onPick: (TodoTask?) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
+    @State private var query: String
+    @State private var adding = false
+    @FocusState private var typing: Bool
 
-    private var shown: [TodoTask] {
-        tasks.filter { isOpen($0) && $0.deletedAt == nil && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)) }
+    init(tasks: [TodoTask], lists: [TaskList], selected: String?, now: LocalDateTime, text: String = "",
+         onCreate: ((String) async -> TodoTask?)? = nil, onPick: @escaping (TodoTask?) -> Void) {
+        self.tasks = tasks
+        self.lists = lists
+        self.selected = selected
+        self.now = now
+        self.onCreate = onCreate
+        self.onPick = onPick
+        _query = State(initialValue: text)
+    }
+
+    private var shown: FocusPickList {
+        var l = focusPickList(tasks, query: query, now: now)
+        if onCreate == nil { l.newTitle = nil }
+        return l
     }
 
     var body: some View {
+        let shown = shown
         NavigationStack {
-            List {
-                if selected != nil {
-                    Button("不关联任务", systemImage: "minus.circle") {
-                        onPick(nil)
-                        dismiss()
-                    }
-                }
-                ForEach(shown) { t in
-                    Button {
-                        onPick(t)
-                        dismiss()
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2 * s) {
-                                Text(t.title).foregroundStyle(.primary)
-                                Text(lists.first { $0.id == t.listId }?.name ?? "收集箱").uiFont(.footnote).foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                // Above the list, so it stays put while the tasks scroll.
+                field
+                    .padding(.horizontal, 10 * s)
+                    .padding(.vertical, 8 * s)
+                    .background(Color.secondary.opacity(0.12), in: .rect(cornerRadius: 10 * s))
+                    .padding(.horizontal, 16 * s)
+                    .padding(.top, 4 * s)
+                    .padding(.bottom, 10 * s)
+                List {
+                    if let title = shown.newTitle {
+                        Section {
+                            Button(action: add) {
+                                HStack(spacing: 8 * s) {
+                                    Image(systemName: "plus.circle.fill")
+                                    Text("新建任务“\(title)”").lineLimit(1)
+                                    if !shown.newDetail.isEmpty {
+                                        Text(shown.newDetail).foregroundStyle(.secondary).lineLimit(1).layoutPriority(-1)
+                                    }
+                                    Spacer(minLength: 8 * s)
+                                    #if os(macOS)
+                                    Image(systemName: "return").uiFont(.footnote).foregroundStyle(.tertiary)
+                                        .accessibilityHidden(true)
+                                    #endif
+                                }
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.vertical, Self.rowPadding * s)
+                                .contentShape(.rect)
                             }
-                            Spacer()
-                            if t.id == selected { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                            .buttonStyle(.plain)
+                            .disabled(adding)
+                            .accessibilityIdentifier("focus.pick.new")
                         }
-                        .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    Section {
+                        if selected != nil, query.isEmpty {
+                            Button("不关联任务", systemImage: "minus.circle") { pick(nil) }
+                                .padding(.vertical, Self.rowPadding * s)
+                        }
+                        ForEach(shown.tasks) { t in
+                            Button {
+                                pick(t)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2 * s) {
+                                        Text(t.title.isEmpty ? "无标题" : t.title).foregroundStyle(.primary)
+                                        Text(lists.first { $0.id == t.listId }?.name ?? "收集箱").uiFont(.footnote).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if t.id == selected { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                                }
+                                .padding(.vertical, Self.rowPadding * s)
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    } footer: {
+                        if let hint = hint(shown) { Text(hint).uiDefaultFont(.subheadline) }
+                    }
                 }
             }
-            .overlay {
-                if shown.isEmpty { ContentUnavailableView.search(text: query) }
-            }
-            .searchable(text: $query, prompt: "搜索任务")
+            #if os(iOS)
+            // The list's own top margin is for a list that starts the page.
+            .contentMargins(.top, 6, for: .scrollContent)
+            .background(Color.groupedBackground)
+            #endif
             .navigationTitle("专注于")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -453,6 +540,63 @@ struct FocusTaskPicker: View {
         }
         #if os(macOS)
         .frame(minWidth: 360 * s, minHeight: 420 * s)
+        // On a Mac the keyboard is at hand: type straight away. (A phone
+        // would cover half the tasks with its keyboard.)
+        .onAppear { typing = true }
         #endif
+    }
+
+    /// The Mac's list rows are tight for two lines of text.
+    #if os(macOS)
+    private static let rowPadding: CGFloat = 3
+    #else
+    private static let rowPadding: CGFloat = 0
+    #endif
+
+    private var field: some View {
+        HStack(spacing: 8 * s) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(onCreate == nil ? "搜索任务" : "搜索或新建任务", text: $query)
+                .textFieldStyle(.plain)
+                .focused($typing)
+                .submitLabel(.done)
+                .onSubmit(submit)
+                .accessibilityIdentifier("focus.pick.field")
+            if !query.isEmpty {
+                Button("清除", systemImage: "xmark.circle.fill") { query = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    /// Under the list when it has nothing to pick.
+    private func hint(_ l: FocusPickList) -> String? {
+        guard l.tasks.isEmpty, l.newTitle == nil else { return nil }
+        if query.trimmingCharacters(in: .whitespaces).isEmpty {
+            return onCreate == nil ? "没有未完成的任务。" : "没有未完成的任务，输入名称新建一个。"
+        }
+        return "没有找到任务。"
+    }
+
+    /// Return: the task called just this, else a new one.
+    private func submit() {
+        let l = shown
+        if let t = l.exact { pick(t) } else if l.newTitle != nil { add() }
+    }
+
+    private func pick(_ t: TodoTask?) {
+        onPick(t)
+        dismiss()
+    }
+
+    private func add() {
+        guard let onCreate, !adding else { return }
+        adding = true
+        let text = query
+        Task {
+            if let t = await onCreate(text) { pick(t) } else { adding = false }
+        }
     }
 }

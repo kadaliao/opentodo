@@ -160,6 +160,14 @@ public final class EfficiencyModel {
         focus?.update(t)
     }
 
+    /// A task typed into the focus screen's task picker (quick-add text:
+    /// 写周报 #工作): something to do now, so it's for today, in 收集箱,
+    /// unless the text names another day. Nil when the text has no title.
+    public func addFocusTask(_ text: String) async -> TodoTask? {
+        guard let app, let id = await app.quickAdd(text, target: QuickAddTarget(date: app.today)) else { return nil }
+        return try? await app.repo.getTask(id)
+    }
+
     /// 开始专注 from a task: starts a pomodoro (or the stopwatch, whichever
     /// the timer is set to) on it and shows the focus screen; if a focus is
     /// already running, it moves to this task. Not while 专注 is off.
