@@ -52,6 +52,28 @@ private func task(_ id: String, _ title: String = "", due: Day? = nil, time: Int
         #expect(AppLink.tag("工作").url(scheme: "opentodo").absoluteString == "opentodo://tag/%E5%B7%A5%E4%BD%9C")
     }
 
+    /// The control-centre control and the widget's mic (`listen=1`), and
+    /// Siri's “在应用里接着说” (`text=`).
+    @Test(arguments: [AppLink.assistant(), .assistant(listen: true), .assistant(text: "把工作清单挪到下周五"),
+                      .assistant(text: "a&b=c+d #工作 ?/100%"), .assistant(listen: true, text: "x")])
+    func assistantRoundTrip(_ link: AppLink) {
+        #expect(AppLink(link.url(scheme: "opentodo")) == link)
+        #expect(AppLink(link.url(scheme: "opentodo-dev")) == link)
+    }
+
+    @Test func assistantLinksAsWritten() {
+        #expect(AppLink.assistant(listen: true).url(scheme: "opentodo").absoluteString == "opentodo://assistant?listen=1")
+        #expect(AppLink.assistant().url(scheme: "opentodo").absoluteString == "opentodo://assistant")
+        #expect(AppLink.assistant(text: "").url(scheme: "opentodo").absoluteString == "opentodo://assistant")
+        #expect(AppLink.assistant(text: "a&b").url(scheme: "opentodo").absoluteString == "opentodo://assistant?text=a%26b")
+        #expect(AppLink(URL(string: "opentodo://assistant?listen=1")!) == .assistant(listen: true))
+        #expect(AppLink(URL(string: "opentodo-dev://assistant?listen=true")!) == .assistant(listen: true))
+        #expect(AppLink(URL(string: "opentodo://assistant?listen=0")!) == .assistant())
+        #expect(AppLink(URL(string: "opentodo://assistant/")!) == .assistant())
+        #expect(AppLink(URL(string: "opentodo://assistant?text=%E5%BC%80%E4%BC%9A")!) == .assistant(text: "开会"))
+        #expect(AppLink(URL(string: "opentodo://assistant/x")!) == nil)
+    }
+
     @Test func idsAreEscaped() {
         let link = AppLink.task("a b/c#d")
         let url = link.url(scheme: "opentodo")

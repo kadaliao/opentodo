@@ -47,6 +47,9 @@ targets:
         product: OpenTodoUI
       - package: OpenTodoKit
         product: OpenTodoSystem
+      # “用 OpenTodo 记一下” (App/AssistantIntent.swift).
+      - package: OpenTodoKit
+        product: OpenTodoAssistant
       - target: OpenTodoWidgets
       - target: OpenTodoShare
     info:

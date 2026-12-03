@@ -17,6 +17,8 @@ struct OpenTodoApp: App {
         _services = State(initialValue: services)
         // Outside writes, widgets and Spotlight, for the whole process.
         SystemSync.shared.start(database: services.database)
+        // “用 OpenTodo 记一下” (Siri, Shortcuts) runs in this process on these.
+        BackgroundAssistant.register(services)
         #if os(macOS)
         // The global quick-add shortcut, and the model the menu bar window
         // and the quick-add panel share.

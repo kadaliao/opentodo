@@ -173,7 +173,18 @@ public final class ReminderController {
         let now = clock()
         do {
             try await applyReminderAction(repo, Snoozes(database), r, now: now, snoozeMinutes: settings().snoozeMinutes)
-            let since = Day(now, in: timeZone).startOfWeek - 7
+        } catch {
+            lastError = error
+        }
+        await scheduleNow()
+    }
+
+    /// Hands reminders over from what is stored now, started or not and
+    /// without the debounce: for a write the app may be suspended right
+    /// after (a notification button, Siri's command in the background).
+    public func scheduleNow() async {
+        do {
+            let since = Day(clock(), in: timeZone).startOfWeek - 7
             sources = try await database.writer.read { try ReminderSources.fetch($0, since: since) }
         } catch {
             lastError = error
