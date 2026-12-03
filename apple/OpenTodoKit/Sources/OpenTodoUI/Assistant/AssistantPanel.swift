@@ -460,6 +460,9 @@ struct TurnView: View {
             if !turn.changes.isEmpty {
                 ChangeSetCard(turn: turn, openTask: onOpenTask)
             }
+            if let focus = turn.focus {
+                FocusStartedCard(focus: focus)
+            }
             ForEach(turn.suggestions.filter { !turn.suggestionsDone.contains($0.id) }) { card in
                 SuggestionsCard(turn: turn, card: card)
             }
@@ -490,6 +493,7 @@ struct TurnView: View {
 
     private var nothingShown: Bool {
         turn.changes.isEmpty && answer.characters.isEmpty && turn.error == nil && turn.suggestions.isEmpty && !turn.navigated
+            && turn.focus == nil
     }
 
     /// The model's answer, its inline Markdown (bold, code) honoured.

@@ -64,13 +64,30 @@ struct ChangeSetCard: View {
             }
             .opacity(undone ? 0.45 : 1)
             .contentShape(Rectangle())
-            .onTapGesture { if change.subject == .task, !undone || model.task(change.targetId) != nil { openTask(change.targetId) } }
-            .accessibilityAddTraits(change.subject == .task ? .isButton : [])
-            .accessibilityHint(change.subject == .task ? "打开这个任务" : "")
+            .onTapGesture {
+                if change.subject == .task {
+                    if !undone || model.task(change.targetId) != nil { openTask(change.targetId) }
+                } else if !undone {
+                    model.assistant.openRecord(change)
+                }
+            }
+            .accessibilityAddTraits(change.subject == .section ? [] : .isButton)
+            .accessibilityHint(Self.openHint(change.subject))
             keepToggle(change, undone: undone)
         }
         .padding(.horizontal, 12 * s)
         .padding(.top, 2 * s)
+    }
+
+    private static func openHint(_ subject: RecordedChange.Subject) -> String {
+        switch subject {
+        case .task: "打开这个任务"
+        case .list: "打开这个清单"
+        case .filter: "打开这个过滤器"
+        case .habit: "打开习惯"
+        case .countdown: "打开倒数日"
+        case .section: ""
+        }
     }
 
     private static func symbol(_ subject: RecordedChange.Subject) -> String {
@@ -197,13 +214,7 @@ struct ConfirmationCard: View {
                 Button("取消", role: .cancel) { model.assistant.decline() }
                     .keyboardShortcut(.cancelAction)
                 Button("执行 \(picked.count) 项") { model.assistant.confirm() }
-                    #if os(macOS)
-                    // Filled even when the panel isn't the key window (a
-                    // bordered-prominent button goes grey there).
-                    .buttonStyle(AssistantPrimaryButtonStyle())
-                    #else
-                    .buttonStyle(.borderedProminent)
-                    #endif
+                    .modifier(PrimaryButton())
                     .keyboardShortcut(.defaultAction)
                     .disabled(picked.isEmpty)
             }
@@ -240,6 +251,19 @@ struct ConfirmationCard: View {
 #if os(macOS)
 /// The card's main button on the Mac: accent fill, white text, whether or
 /// not the window is key.
+/// A card's main button: filled with the accent colour. On the Mac in its
+/// own style, filled even when the panel isn't the key window (a
+/// bordered-prominent button goes grey there).
+struct PrimaryButton: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.buttonStyle(AssistantPrimaryButtonStyle())
+        #else
+        content.buttonStyle(.borderedProminent)
+        #endif
+    }
+}
+
 struct AssistantPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.uiScale) private var s
@@ -326,8 +350,14 @@ struct SuggestionsCard: View {
     /// Up to this many are one-click follow-ups; more are a list to tick.
     static let quickLimit = 3
 
+    /// A few follow-ups without reasons are one-click buttons; a plan, or
+    /// anything with reasons, is a list to tick (all ticked to start).
+    private var quick: Bool {
+        card.items.count <= Self.quickLimit && card.items.allSatisfy { ($0.reason ?? "").isEmpty }
+    }
+
     var body: some View {
-        if card.items.count <= Self.quickLimit {
+        if quick {
             VStack(alignment: .leading, spacing: 6 * s) {
                 Text("接着做").uiFont(.caption, weight: .semibold).foregroundStyle(.secondary)
                 FlowLayout(spacing: 8 * s, lineSpacing: 8 * s) {
@@ -381,16 +411,66 @@ struct SuggestionsCard: View {
             }
             Divider()
             HStack {
+                Button(picked.count == card.items.count ? "全不选" : "全选") {
+                    model.assistant.pickAllSuggestions(card.id, picked.count != card.items.count)
+                }
+                .buttonStyle(.borderless)
                 Spacer()
                 Button("不用了") { model.assistant.dismissSuggestion(card.id) }
-                Button("采纳 \(picked.count) 条") { model.assistant.applySuggestion(card.id) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(picked.isEmpty || model.assistant.isRunning)
+                Button(picked.count == card.items.count ? "全部采纳" : "采纳 \(picked.count) 条") {
+                    model.assistant.applySuggestion(card.id)
+                }
+                .modifier(PrimaryButton())
+                .disabled(picked.isEmpty || model.assistant.isRunning)
             }
             .padding(.horizontal, 12 * s)
             .padding(.vertical, 9 * s)
         }
         .card()
+    }
+}
+
+// MARK: - Focus
+
+/// The focus a command started: 停止专注 (and 打开专注) while it runs.
+struct FocusStartedCard: View {
+    @Environment(\.uiScale) private var s
+    @Environment(AppModel.self) private var model
+    let focus: FocusRequest
+
+    var body: some View {
+        let running = model.assistant.isFocusing
+        HStack(spacing: 10 * s) {
+            Image(systemName: "timer")
+                .foregroundStyle(running ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            VStack(alignment: .leading, spacing: 2 * s) {
+                Text(running ? "正在专注" : "专注已结束").uiFont(.callout, weight: .semibold)
+                if let detail { Text(detail).uiFont(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 8 * s)
+            if running {
+                Button("打开专注") { model.assistant.openFocus() }
+                    .buttonStyle(.borderless)
+                Button("停止专注") { model.assistant.stopFocusFromCard() }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .uiFont(.callout)
+        .padding(.horizontal, 12 * s)
+        .padding(.vertical, 9 * s)
+        .card()
+    }
+
+    /// 写周报 · 25 分钟 / 正计时.
+    private var detail: String? {
+        var parts: [String] = []
+        if let title = focus.taskTitle, !title.isEmpty { parts.append(title) }
+        if focus.stopwatch {
+            parts.append("正计时")
+        } else {
+            parts.append("\(focus.minutes ?? model.settings.focusSettings.pomodoroMinutes) 分钟")
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
