@@ -5,6 +5,8 @@
 //   menu bar window, the AI assistant's panel) and Spotlight results open
 //   the task / list / view / tag / filter / module, or the calendar on a
 //   day and in a mode; a module that's turned off leaves things as they are;
+//   `assistant` opens the AI assistant's panel, listening or with words in
+//   its field (the control-centre control, the widget's mic, Siri);
 // - the window's model is registered with `SystemSync`, which keeps it up
 //   to date with other processes' writes. Widgets and Spotlight follow the
 //   database there too, for the whole process, windows or not.
@@ -51,6 +53,23 @@ extension AppModel {
         case .tag(let name): applyWhenLoaded(.tag(name))
         case .filter(let id): applyWhenLoaded(.filter(id))
         case .calendar(let day, let mode): openCalendar(on: day, mode: mode)
+        case .assistant(let listen, let text): openAssistant(listen: listen, text: text)
+        }
+    }
+
+    /// `opentodo://assistant`: the control-centre control and the 今天
+    /// widget's mic open the panel listening, as a tap on the mic does
+    /// (it stops after 1.5 s of quiet and sends); Siri's “在应用里接着说”
+    /// puts the words in the field for the person to send. Listening goes
+    /// ahead with the assistant turned off too: the words then go to 收集箱,
+    /// as the panel does.
+    func openAssistant(listen: Bool, text: String?) {
+        if listen {
+            presentAssistant(typing: false)
+            assistant.startListening(endsBySilence: true)
+        } else {
+            if let text, !text.isEmpty, !assistant.isRunning { assistant.input = text }
+            presentAssistant(typing: true)
         }
     }
 }

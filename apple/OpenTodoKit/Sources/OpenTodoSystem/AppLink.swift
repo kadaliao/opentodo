@@ -21,6 +21,15 @@
 //                                 multiWeek (`CalendarMode`'s names;
 //                                 `threeDay` is read as threeDays). Either part
 //                                 may be left out: `calendar?mode=week`.
+//     opentodo://assistant?listen=1
+//                                 the AI assistant's panel, listening at once
+//                                 (stops by itself after 1.5 s of quiet and
+//                                 sends): the control-centre control and the
+//                                 今天 widget's mic
+//     opentodo://assistant?text=<words>
+//                                 the panel with the words in its field, not
+//                                 sent (Siri's “在应用里接着说”)
+//     opentodo://assistant        the panel, ready for typing
 //
 // The view, tag, filter and calendar links are what the AI assistant's
 // `navigate` opens from the Mac's floating panel, whose model has no window.
@@ -44,6 +53,9 @@ public enum AppLink: Hashable, Sendable {
     case filter(String)
     /// The calendar, on a day and in a mode; nil keeps what it shows.
     case calendar(Day?, CalendarMode?)
+    /// The AI assistant's panel: listening (`listen`), or with `text` in
+    /// the field.
+    case assistant(listen: Bool = false, text: String? = nil)
 
     public static let releaseScheme = "opentodo"
     public static let debugScheme = "opentodo-dev"
@@ -89,6 +101,10 @@ public enum AppLink: Hashable, Sendable {
         case ("habits", 0): self = .habits
         case ("countdowns", 0): self = .countdowns
         case ("focus", 0): self = .focus
+        case ("assistant", 0):
+            let listen = query.first(where: { $0.name == "listen" })?.value.map { ["1", "true", "yes"].contains($0.lowercased()) }
+            let text = query.first(where: { $0.name == "text" })?.value.flatMap { $0.isEmpty ? nil : $0 }
+            self = .assistant(listen: listen ?? false, text: text)
         default: return nil
         }
     }
@@ -110,8 +126,20 @@ public enum AppLink: Hashable, Sendable {
         case .filter(let id): "filter/\(encoded(id))"
         case .calendar(let day, let mode):
             "calendar" + (day.map { "/\($0.key)" } ?? "") + (mode.map { "?mode=\($0.rawValue)" } ?? "")
+        case .assistant(let listen, let text):
+            "assistant" + Self.query([("listen", listen ? "1" : nil), ("text", text.flatMap { $0.isEmpty ? nil : $0 })])
         }
         return URL(string: "\(scheme)://\(rest)")!
+    }
+
+    /// `?a=1&b=…` from the pairs that have a value ("" for none); `&`, `=`,
+    /// `+` in a value are encoded too.
+    private static func query(_ pairs: [(String, String?)]) -> String {
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#?/"))
+        let parts = pairs.compactMap { name, value in
+            value.map { "\(name)=\($0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0)" }
+        }
+        return parts.isEmpty ? "" : "?" + parts.joined(separator: "&")
     }
 
     /// A calendar mode by name: `CalendarMode`'s, plus `threeDay`.
