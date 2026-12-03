@@ -40,6 +40,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>按住说话时用麦克风听你交代的事，声音只在本机识别。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>把你说的话在本机转成文字，交给 AI 助手。</string>
 	<key>OTAppGroup</key>
 	<string>$(OT_APP_GROUP)</string>
 	<key>OTURLScheme</key>

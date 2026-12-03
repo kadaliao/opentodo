@@ -20,6 +20,9 @@
 //     -OTSnapshot <file.png>   macOS: once the window is up, draw it into a
 //                              PNG and quit (screenshots without the screen
 //                              recording permission; see scripts/shot.sh)
+//     -OTFakeSpeech <text>     listening "hears" this text, a character at a
+//                              time, instead of using the microphone
+//                              (`VoiceCapture.forLaunch`, FakeVoiceSource)
 //
 // File paths may be absolute or relative. A relative one is inside the
 // app's temporary directory (`resolve(_:)`): on macOS the app is
@@ -80,6 +83,8 @@ public struct DebugLaunch: Sendable, Hashable {
     public var snapshotPath: String?
     public var appearance: DebugAppearance?
     public var quickAddText: String?
+    /// `-OTFakeSpeech <text>`: what listening hears.
+    public var fakeSpeech: String?
     public var windowSize: DebugWindowSize?
     public var interfaceSize: InterfaceSize?
     public var hiddenWindows = false
@@ -114,6 +119,7 @@ public struct DebugLaunch: Sendable, Hashable {
                 if let r = DebugRoute(value) { open = r } else { problems.append("unknown route: \(value)") }
             case "-OTSnapshot": snapshotPath = value
             case "-OTQuickAdd": quickAddText = value
+            case "-OTFakeSpeech": fakeSpeech = value
             case "-OTWindowSize":
                 if let s = DebugWindowSize(value) { windowSize = s } else { problems.append("bad window size: \(value)") }
             case "-OTInterfaceSize":

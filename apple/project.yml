@@ -61,6 +61,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # Hold to talk (the AI assistant): on-device recognition only.
+        NSMicrophoneUsageDescription: 按住说话时用麦克风听你交代的事，声音只在本机识别。
+        NSSpeechRecognitionUsageDescription: 把你说的话在本机转成文字，交给 AI 助手。
         UILaunchScreen: {}
         OTAppGroup: $(OT_APP_GROUP)
         OTURLScheme: $(OT_URL_SCHEME)
