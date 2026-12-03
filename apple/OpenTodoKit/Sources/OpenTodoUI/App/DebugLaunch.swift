@@ -68,6 +68,10 @@
 //     prefs:<state>            设置 in a given state, on demo objects
 //     account:<state>          登录 / 账号 in a given state
 //                              (both: Settings/SettingsDebug.swift)
+//     assistant[:<state>]      the AI assistant's panel on a scripted model:
+//                              idle, listening, thinking, result, confirm,
+//                              question, error; iOS also bar, hold; settings
+//                              (Assistant/AssistantDebug.swift)
 //     selftest:<name>          runs a check on the real services and quits
 //                              (Settings/ServicesSelfTest.swift)
 //
@@ -205,6 +209,8 @@ public enum DebugRoute: Sendable, Hashable {
     case efficiency(String)
     case prefs(String)
     case account(String)
+    /// The AI assistant in a state (`AssistantDebugState`).
+    case assistant(String)
     case selftest(String)
 
     /// The Settings window's tab a `settings:<tab>` route asks for.
@@ -249,6 +255,8 @@ public enum DebugRoute: Sendable, Hashable {
         case ("habits", _), ("focus", _), ("countdowns", _), ("matrix", _): self = .efficiency(text)
         case ("prefs", let a?) where !a.isEmpty: self = .prefs(a)
         case ("account", let a?) where !a.isEmpty: self = .account(a)
+        case ("assistant", nil): self = .assistant(AssistantDebugState.idle.rawValue)
+        case ("assistant", let a?) where AssistantDebugState(rawValue: a) != nil: self = .assistant(a)
         case ("selftest", let a?) where !a.isEmpty: self = .selftest(a)
         default: return nil
         }
@@ -279,6 +287,7 @@ public enum DebugRoute: Sendable, Hashable {
         case .efficiency(let text): text
         case .prefs(let s): "prefs:\(s)"
         case .account(let s): "account:\(s)"
+        case .assistant(let s): "assistant:\(s)"
         case .selftest(let s): "selftest:\(s)"
         }
     }

@@ -86,6 +86,15 @@ public struct FilterEditorRequest: Identifiable {
     public init(filter: TaskFilter? = nil) { self.filter = filter }
 }
 
+/// iOS: the AI assistant's sheet. `typing`: opened to type (keyboard up,
+/// full height); else to show what listening sent (half height).
+public struct AssistantSheetRequest: Identifiable {
+    public let id = UUID()
+    public var typing: Bool
+
+    public init(typing: Bool) { self.typing = typing }
+}
+
 @Observable
 public final class Presentation {
     public var confirm: ConfirmRequest?
@@ -97,6 +106,8 @@ public final class Presentation {
     public var settings = false
     /// iPhone: the quick-add sheet.
     public var quickAdd = false
+    /// iOS: the AI assistant's sheet (macOS floats it over the window).
+    public var assistant: AssistantSheetRequest?
 
     public init() {}
 }

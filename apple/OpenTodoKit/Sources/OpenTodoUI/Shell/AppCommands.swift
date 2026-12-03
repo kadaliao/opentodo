@@ -4,7 +4,7 @@
 //
 //     文件   新建任务 ⌘N · 新建清单 ⇧⌘N
 //     编辑   搜索 ⌘F            (in place of the text Find menu; ⌘A and Esc
-//                               are the list's own)
+//                               are the list's own) · AI 助手 ⌘K (while it's on)
 //     显示   one per module that's on (任务 ⌘1 … 倒数日 ⌘6, each always
 //            its own number) · tasks: 列表 / 看板 / 时间线 ⌃⌘1–3,
 //            显示已完成 ⇧⌘H · calendar: 日 / 3天 / 周 / 月 / 日程 ⌃⌘1–5, 年,
@@ -28,6 +28,7 @@
 import AppKit
 #endif
 import OpenTodoDomain
+import OpenTodoAssistant
 import OpenTodoData
 import SwiftUI
 
@@ -38,6 +39,7 @@ extension FocusedValues {
 public struct AppCommands: Commands {
     @FocusedValue(\.appModel) private var model
     @AppStorage(InterfacePrefs.sizeKey) private var interfaceSize: String?
+    @AppStorage(AIPrefs.enabled) private var assistantOn = true
     /// The app's, for which modules are on: also with no window in front.
     private let settings: LocalSettings
 
@@ -61,6 +63,9 @@ public struct AppCommands: Commands {
             Button("搜索") { model?.requestSearch() }
                 .keyboardShortcut("f")
                 .disabled(model == nil)
+            Button("AI 助手") { model?.toggleAssistant() }
+                .keyboardShortcut("k")
+                .disabled(model == nil || !assistantOn)
         }
         CommandGroup(before: .sidebar) {
             ForEach(AppModule.enabled(settings.settings)) { m in

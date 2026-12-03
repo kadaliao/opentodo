@@ -32,6 +32,7 @@ public struct RootView: View {
             .modifier(WindowRestoration(enabled: debug?.open == nil))
             .modifier(DialogHost())
             .modifier(SearchHost())
+            .modifier(AssistantHost())
             .modifier(NoticeBanner())
             .modifier(UndoManagerHook())
             .modifier(ServicesHook())
@@ -45,6 +46,7 @@ public struct RootView: View {
             .modifier(TimelineDebugPresenter(route: debug?.open))
             .modifier(EfficiencyDebugPresenter(route: debug?.open))
             .modifier(SystemIntegration(route: debug?.open))
+            .modifier(AssistantDebugPresenter(route: debug?.open))
             .modifier(SnapshotOnAppear(url: debug?.snapshotURL))
             #if os(macOS)
             .focusedSceneValue(\.appModel, model)
@@ -144,6 +146,7 @@ private struct Shell: View {
                 SearchScreen()
             }
         }
+        .modifier(AssistantAccessoryHost())
         .onChange(of: sizeClass, initial: true) { _, c in
             model.setWidth(c == .compact ? .compact : .regular)
         }
