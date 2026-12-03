@@ -174,7 +174,7 @@ extension AppModel {
                 tags: tags,
                 priority: parsed.priority ?? defaults.priority ?? .none,
                 // Out of the box, a task with a time gets a reminder at that time.
-                reminders: dueDate == nil ? [] : settings.settings.defaults.remindersFor(allDay: dueTime == nil),
+                reminders: newTaskReminders(dueDate: dueDate, dueTime: dueTime, defaults: settings.settings.defaults),
                 repeatRule: parsed.repeat?.description)
         }
         guard let id, target == nil else { return id }

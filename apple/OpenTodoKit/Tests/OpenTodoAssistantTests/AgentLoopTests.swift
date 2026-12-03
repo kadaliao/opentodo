@@ -106,6 +106,34 @@ import OpenTodoDomain
         #expect(client.requests[2].lastToolResults.first?["declined"]?.arrayValue?.count == 3)
     }
 
+    @Test("the threshold counts the whole turn: 12 tasks in three calls of 4 still ask at the third")
+    func thresholdPerTurn() async throws {
+        let f = try await Fixture()
+        for i in 1...4 { try await f.repo.addTask(id: "T-extra-\(i)", title: "杂事\(i)") }
+        let ids = f.workTasks + [f.daily, f.milk] + (1...4).map { "T-extra-\($0)" }
+        func batch(_ part: ArraySlice<String>) -> ScriptedClient.Step {
+            let updates = part.map { #"{"task":"\#($0)","priority":"high"}"# }.joined(separator: ",")
+            return call("update_tasks", #"{"updates":[\#(updates)]}"#)
+        }
+        let client = ScriptedClient([batch(ids[0..<4]), batch(ids[4..<8]), batch(ids[8..<12]), say("好了。")])
+        let session = f.session(client, threshold: 10)
+        let events = await run(session, "这些都设成高优先级", try await f.context()) { e in
+            if case .needsConfirmation(let r) = e { await session.confirm(id: r.id, accepted: Set(r.items.map(\.id))) }
+        }
+        let asked = events.compactMap { if case .needsConfirmation(let r) = $0 { r } else { nil } }
+        #expect(asked.count == 1)
+        #expect(asked.first?.items.compactMap(\.targetId) == Array(ids[8..<12]))
+        // It was the third call that waited: the first two had finished by then.
+        let firstAsk = try #require(events.firstIndex { if case .needsConfirmation = $0 { true } else { false } })
+        #expect(Array(events[..<firstAsk]).changes.count == 8)
+        for id in ids { #expect(try await f.task(id).priority == .high) }
+
+        // A new turn starts counting again.
+        let again = ScriptedClient([batch(ids[0..<4]), say("好。")])
+        let next = await run(f.session(again, threshold: 10), "再来", try await f.context())
+        #expect(!next.contains { if case .needsConfirmation = $0 { true } else { false } })
+    }
+
     @Test("finishing a repeating task, then undoing the turn")
     func repeatUndo() async throws {
         let f = try await Fixture()

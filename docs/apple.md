@@ -505,7 +505,7 @@ await session.setConfirmThreshold(config.confirmThreshold)
 | `find_tasks` | 按关键词、清单、标签、日期范围、优先级、状态、垃圾桶查；`scope` 可以是当前视图、选中的、打开的 | 不用 |
 | `get_task` | 一个任务的全部：备注、子任务、提醒 | 不用 |
 | `create_tasks` | 一次建多个：标题、备注、清单、分组、标签、子任务、置顶、日期字段 | 不用 |
-| `update_tasks` | 改多个：上面那些，加 `add_tags` / `remove_tags`、`clear_date`、`clear_repeat` | 超过阈值个任务 |
+| `update_tasks` | 改多个：上面那些，加 `add_tags` / `remove_tags`、`clear_date`、`clear_repeat` | 这一轮累计超过阈值个已有任务 |
 | `complete_tasks` | 完成 / 取消完成 / 重复任务跳过此次 | 超过阈值 |
 | `trash_tasks` / `restore_tasks` | 进垃圾桶 / 恢复 | 超过阈值 |
 | `edit_subtasks` | 加、改（标题、勾选）、删子任务 | 不用 |
@@ -514,9 +514,9 @@ await session.setConfirmThreshold(config.confirmThreshold)
 | `ask_user` | 追问（可带选项） | — |
 | `suggest_changes` | 给建议卡片，每条是一个写工具调用，采纳了才执行 | — |
 
-日期字段（建和改共用）：`when`（“明天下午3点”“下周一到周三”，交给快速添加解析）、`repeat`（“每周一三五”）、显式的 `date` / `time` / `end_date` / `end_time` / `duration_minutes` / `all_day`、`reminders`（“准时”“提前30分钟”“前一天晚上8点”或分钟数）、`priority`。`when` 读不完（比如“明天下午”没说几点）就报错，提示里让模型改用显式字段。
+日期字段（建和改共用）：`when`（“明天下午3点”“下周一到周三”，交给快速添加解析）、`repeat`（“每周一三五”）、显式的 `date` / `time` / `end_date` / `end_time` / `duration_minutes` / `all_day`、`reminders`（“准时”“提前30分钟”“前一天晚上8点”或分钟数）、`priority`。`when` 读不完（比如“明天下午”没说几点）就报错，提示里让模型改用显式字段；只说了上午、下午、晚上的，提示让模型只设日期，不为这个追问（小事不打扰用户）。
 
-阈值 0 表示每个写操作都确认；阈值按一次工具调用里涉及的已有任务数算。
+阈值按**这一轮累计**算：这一轮里没经确认就已经改过（改、完成、删除、恢复）的已有任务，加上这次要动的（同一个任务只算一次），超过阈值就先确认，模型把 12 个拆成三次 4 个也绕不过去；用户确认过的那批不再计入。新的一轮从零算。阈值 0 表示每个写操作都确认。
 
 ### 撤销的规矩
 
@@ -540,7 +540,7 @@ await session.setConfirmThreshold(config.confirmThreshold)
 
 - `swift test --filter OpenTodoAssistantTests`：
   - `LLMClientTests`：URLProtocol 返回预先写好的字节，SSE 任意切块、工具调用碎片、没有 `[DONE]`、按错误码映射、两种 endpoint 的请求体、`reasoning_content` 带回、取消。
-  - `AgentLoopTests`：按剧本回答的假模型（`ScriptedClient`）对内存数据库（固定时钟 2026-12-03 周四 10:00）：建任务、口述五条、超过阈值确认三条、完成重复任务再撤销、删除再撤销、删清单确认再撤销、清单名有歧义、`when` 读不懂改用显式字段、8 步上限、取消、`ai_quota` 等。
+  - `AgentLoopTests`：按剧本回答的假模型（`ScriptedClient`）对内存数据库（固定时钟 2026-12-03 周四 10:00）：建任务、口述五条、超过阈值确认三条、分三次各改 4 个到第三次要确认、完成重复任务再撤销、删除再撤销、删清单确认再撤销、清单名有歧义、`when` 读不懂改用显式字段、8 步上限、取消、`ai_quota` 等。
   - `PartsTests`：上下文文字稳定、工具定义是合法 JSON、`AIConfig` 存取、短号、确认策略。
 - 领域函数的测试在 `OpenTodoDomainTests/Assistant/`，带记录的写入和撤销在 `OpenTodoDataTests/RecordedWriteTests.swift`。
 - 改了提示或工具描述，把 `AssistantPrompt.version` 改一下，再跑一次评测比较通过率。

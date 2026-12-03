@@ -280,6 +280,7 @@ public actor AssistantSession {
         if let last = lastActivity, now.timeIntervalSince(last) > idleTimeout { reset() }
         lastActivity = now
         executor.context = context
+        executor.changedWithoutConfirmation = []
         let (contextText, refs) = await ContextBuilder.build(context, refs: executor.refs)
         executor.refs = refs
 

@@ -50,9 +50,10 @@ public final class SharedWriter: Sendable {
         let defaults = (try? AppSettings.load(database))?.defaults ?? .standard
         let lists = try await self.lists()
         let list = listId == inboxListId || lists.contains(where: { $0.id == listId }) ? listId : inboxListId
+        let dueTime = date == nil ? nil : time
         let id = try await repo.addTask(
-            title: title, listId: list, dueDate: date, dueTime: date == nil ? nil : time,
-            reminders: date == nil ? [] : defaults.remindersFor(allDay: time == nil))
+            title: title, listId: list, dueDate: date, dueTime: dueTime,
+            reminders: newTaskReminders(dueDate: date, dueTime: dueTime, defaults: defaults))
         if !content.isEmpty { try await repo.setContent(id, content) }
         ChangeSignal.post()
         return id

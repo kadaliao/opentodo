@@ -748,3 +748,11 @@ public final class TaskRepo: Sendable {
 private func args(_ first: [any DatabaseValueConvertible], _ list: [String]) -> StatementArguments {
     StatementArguments(first + list.map { $0 as any DatabaseValueConvertible })
 }
+
+/// The reminders a new task gets when nobody chose any: the person's
+/// defaults for a timed or an all-day task, none without a date. Every way
+/// of adding a task (the app's quick add, Siri and the share extension
+/// through `SharedWriter`, the assistant) goes through here.
+public func newTaskReminders(dueDate: Day?, dueTime: Int?, defaults: TaskDefaults) -> [Int] {
+    dueDate == nil ? [] : defaults.remindersFor(allDay: dueTime == nil)
+}

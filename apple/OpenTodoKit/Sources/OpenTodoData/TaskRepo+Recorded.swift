@@ -192,7 +192,7 @@ extension TaskRepo {
                 sectionId = s
             }
             let reminders = new.reminders.map(sortedReminders)
-                ?? (new.dueDate == nil ? [] : self.defaults().remindersFor(allDay: new.dueTime == nil))
+                ?? newTaskReminders(dueDate: new.dueDate, dueTime: new.dueTime, defaults: self.defaults())
             var task = self.makeTask(
                 id: id, title: new.title, listId: listId, sectionId: sectionId, dueDate: new.dueDate, dueTime: new.dueTime,
                 duration: new.duration, tags: dedupe(new.tags), priority: new.priority, reminders: reminders,

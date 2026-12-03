@@ -136,6 +136,11 @@ final class ToolExecutor {
     var refs = RefTable()
     var context: AssistantContext?
     var policy: Policy
+    /// Existing tasks this turn changed, trashed, completed or restored
+    /// without asking. The threshold counts them with the next batch, so
+    /// 12 tasks split into three calls of 4 still get confirmed. The session
+    /// empties it at the start of each turn.
+    var changedWithoutConfirmation: Set<String> = []
 
     /// The latest data, read at the start of each call.
     private var data = TaskData()
@@ -387,7 +392,7 @@ final class ToolExecutor {
             }
         }
         return WriteBatch(tool: .updateTasks, label: "修改 · \(out.count) 个任务", items: out, errors: errors,
-                          needsConfirmation: policy.needsConfirmation(.updateTasks, existingTasks: Set(out.compactMap(\.targetId)).count))
+                          needsConfirmation: policy.needsConfirmation(.updateTasks, existingTasks: turnCount(out)))
     }
 
     private func taskEdit(_ a: JSONValue, _ t: TodoTask) throws -> TaskEdit {
@@ -483,7 +488,7 @@ final class ToolExecutor {
         }
         let label = action == "skip" ? "跳过" : (action == "undone" ? "取消完成" : "完成")
         return WriteBatch(tool: .completeTasks, label: "\(label) · \(out.count) 个任务", items: out, errors: errors,
-                          needsConfirmation: policy.needsConfirmation(.completeTasks, existingTasks: out.count))
+                          needsConfirmation: policy.needsConfirmation(.completeTasks, existingTasks: turnCount(out)))
     }
 
     private func trashOrRestore(_ a: JSONValue, trash: Bool) throws -> WriteBatch {
@@ -503,7 +508,7 @@ final class ToolExecutor {
         }
         let tool: ToolName = trash ? .trashTasks : .restoreTasks
         return WriteBatch(tool: tool, label: "\(trash ? "删除" : "恢复") · \(out.count) 个任务", items: out, errors: errors,
-                          needsConfirmation: policy.needsConfirmation(tool, existingTasks: out.count))
+                          needsConfirmation: policy.needsConfirmation(tool, existingTasks: turnCount(out)))
     }
 
     private func editSubtasks(_ a: JSONValue) throws -> WriteBatch {
@@ -706,6 +711,12 @@ final class ToolExecutor {
         return .suggest(title: a["title"]?.stringValue ?? "建议", items: drafts)
     }
 
+    /// The existing tasks this turn would have touched without asking once
+    /// `items` run: those already changed plus these.
+    private func turnCount(_ items: [WriteItem]) -> Int {
+        changedWithoutConfirmation.union(items.compactMap(\.targetId)).count
+    }
+
     // MARK: Running writes
 
     /// Runs the items of `batch` (only `accepted` ones, when given), and
@@ -724,6 +735,9 @@ final class ToolExecutor {
             }
         }
         if !results.isEmpty { ChangeSignal.post() }
+        if accepted == nil, [.updateTasks, .completeTasks, .trashTasks, .restoreTasks].contains(batch.tool) {
+            changedWithoutConfirmation.formUnion(results.compactMap(\.item.targetId))
+        }
 
         // Describe with the data as it is now (new lists have names).
         data = (try? await repo.database.readTaskData()) ?? data
