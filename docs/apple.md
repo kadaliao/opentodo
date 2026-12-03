@@ -9,7 +9,7 @@
 ```
 apple/
   project.yml               XcodeGen 的工程描述；OpenTodo.xcodeproj 是生成的，不进仓库
-  App/                      应用外壳：@main、Info.plist、图标、entitlements、App Shortcuts（很薄，逻辑都在包里）
+  App/                      应用外壳：@main、Info.plist、图标、entitlements、App Shortcuts、Siri 的“记一下”（很薄，逻辑都在包里）
   Widgets/  ShareExtension/ 小组件扩展、分享扩展（第 9 节）
   Intents/                  App Intents，应用和小组件扩展都编进去
   Extensions/               扩展的 entitlements
@@ -105,7 +105,7 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 | 数据和同步 | 完成 | 数据库（schema 8）、迁移、TaskRepo、EfficiencyRepo、本机设置、同步、钥匙串、提醒调度、AppServices；同步集成测试对着真实 Go 服务跑 |
 | 界面 | 完成 | 任务模块（侧栏、列表、快速添加、详情、菜单、多选和批量）、日期对话框、看板、时间线、日历、搜索和过滤器、效率模块、设置和账号，都接在真实数据上（第 7、8 节） |
 | 系统集成 | 完成 | App Group、小组件、菜单栏小窗、全局快捷键快速添加、分享扩展、快捷指令、Spotlight（第 9 节） |
-| AI 助手 | 第 1 期已发（0.6.0），第 2 期核心完成 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。第 2 期（统计和计划）：领域层 `Insights/`（完成统计、今日候选、空档、过期摊开、我有 N 分钟、本地猜清单），助手加了统计、日程、排今天、习惯打卡、习惯和倒数日的增改删、专注、改设置 8 个工具，评测 62 条。还没接的：专注、设置两个 `UIBridge` 方法，今日计划卡片、回顾页、快速添加猜清单，Siri 入口 |
+| AI 助手 | 第 1 期已发（0.6.0），第 2 期核心完成 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。第 2 期（统计和计划）：领域层 `Insights/`（完成统计、今日候选、空档、过期摊开、我有 N 分钟、本地猜清单），助手加了统计、日程、排今天、习惯打卡、习惯和倒数日的增改删、专注、改设置 8 个工具，评测 62 条。还没接的：专注、设置两个 `UIBridge` 方法，今日计划卡片、回顾页、快速添加猜清单。系统入口：Siri / 快捷指令“用 OpenTodo 记一下”（后台跑完整的一轮）、控制中心 / 锁屏控件“和 OpenTodo 说”、今天小组件（中号、大号）的麦克风（第 9 节“AI 助手的系统入口”），真机还没试 |
 | 验收 | 模拟器和 Mac 真窗口都逐屏看过，真机还没看 | 和 Flutter 版逐项对照的结果在 [apple-parity.md](apple-parity.md)（“还没补的”“待确认”）。2026-11-26 在 iPhone 17 和 iPad Air 13 寸模拟器上，用演示数据和 `-OTOpen` 路由把主要界面逐屏截了浅色、深色（iPhone 另抽查了最大的动态字体），修了这几类问题：启动路由丢失（种子数据没写完就交出空快照）、内容被导航栏压住（时间线）、标题被别的视图的标题顶掉（日历）、窄屏挤在一起（周视图日期头；窄屏不再提供周和多周）、功能入口看不见（效率模块的切换菜单）、看起来像不能点（过滤器的菜单和选中状态）、popover 太矮（iPad 日期对话框）。同一天收尾时在 Mac 上用 `screencapture -l` 截了集成后的真窗口（任务三栏、清单分组、详情、多选和批量面板、看板、时间线、搜索、过滤器、日期对话框、日历七种视图和卡片、效率四个模块、设置各页、账号、菜单栏小窗和快速添加面板；浅色、深色，1180 宽为主、760 宽抽查），又修了：侧栏的账号行和列表叠在一起、搜索按钮位置、没开详情也显示“关闭详情”、选中行绿底绿字、效率模块的次要按钮挤在工具栏中间、时间线常常打开在十年前、窗口 760 宽时三栏互相压住、窄窗口日历的工具栏全收进 »、批量面板的图标风格；iPad 深色过了一遍。iOS 界面冒烟测试（[development.md](development.md) 第 7 节）跑通。还没做的：真机（通知按钮、手势）和 apple-parity.md 的 8 行待确认 |
 
 ## 7. 界面结构和共用组件
@@ -338,8 +338,8 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
 
 | 目标 | 包名（调试版 / 正式版） | 内容 |
 |---|---|---|
-| `OpenTodo` | `com.liaoxingyi.opentodo.dev` / `com.liaoxingyi.opentodo` | 应用；`Intents/` 和 `App/AppShortcuts.swift` |
-| `OpenTodoWidgets` | `….widgets` | 小组件：今天（小 / 中 / 大）、快速添加、倒数日（可选哪个）、习惯；`Intents/` |
+| `OpenTodo` | `com.liaoxingyi.opentodo.dev` / `com.liaoxingyi.opentodo` | 应用；`Intents/`、`App/AppShortcuts.swift` 和 `App/AssistantIntent.swift`（Siri 的“记一下”，只在应用里） |
+| `OpenTodoWidgets` | `….widgets` | 小组件：今天（小 / 中 / 大，中大号带麦克风）、快速添加、倒数日（可选哪个）、习惯；控件“和 OpenTodo 说”；`Intents/` |
 | `OpenTodoShare` | `….share` | 分享扩展：文字 / 链接存成任务 |
 
 - 三个目标都有 App Group entitlement，组名是构建设置 `OT_APP_GROUP`（`project.yml` 顶上）：iOS 是 `group.com.liaoxingyi.opentodo`，调试版加 `.dev`；macOS 带团队前缀 `$(TeamIdentifierPrefix)group.com.liaoxingyi.opentodo(.dev)`。组名也写进各自 Info.plist 的 `OTAppGroup`，数据层的 `AppDatabase.defaultURL()` 读它。
@@ -364,11 +364,34 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
 - `opentodo://tag/<名字>`、`opentodo://filter/<id>`：标签、过滤器。名字和 ID 做百分号编码。
 - `opentodo://calendar`：日历，停在上次的日子和模式；`opentodo://calendar/<YYYY-MM-DD>?mode=<模式>` 设锚点和模式（`CalendarMode` 的名字：day / threeDays / week / month / agenda / year / multiWeek，`threeDay` 也认），两个都可以单给（`calendar?mode=week`）。日期或模式不认识时整条链接不认。
 
+AI 助手的面板（`opentodo://assistant`，由 `AppModel.openAssistant(listen:text:)` 打开）：
+
+- `opentodo://assistant?listen=1`：打开面板并马上开始听，轻按模式，安静 1.5 秒自动发送（和点面板上的麦克风一样，`assistant.startListening(endsBySilence: true)`）。控制中心控件和今天小组件的麦克风用它。AI 助手关着也照样听，发出去后照规矩存进收集箱。
+- `opentodo://assistant?text=<原话>`：打开面板，原话放在输入框里、不发送（Siri 说“需要在应用里确认 / 接着说”之后打开应用用它），用户看一眼再发。正在处理一句时不改输入框。
+- `opentodo://assistant`：打开面板，准备打字。`listen` 认 `1` / `true` / `yes`；原话里的 `&`、`=`、`+` 也编码。
+
 生成链接用 `AppLink.….url()`，别自己拼。
 
 ### App Intents
 
-“添加任务”（标题、可选日期、可选时间、可选清单，不打开应用；只给时间就是今天，`intentDue`）、“打开清单”、“完成任务”（只给小组件按钮用）。应用自带 App Shortcuts 短语（“用 OpenTodo 添加任务”）。倒数日小组件的“选择倒数日”也是一个 intent。
+“添加任务”（标题、可选日期、可选时间、可选清单，不打开应用；只给时间就是今天，`intentDue`）、“打开清单”、“完成任务”（只给小组件按钮用）。应用自带 App Shortcuts 短语（“用 OpenTodo 添加任务”）。倒数日小组件的“选择倒数日”也是一个 intent。AI 助手的两个（“用 OpenTodo 记一下”、“和 OpenTodo 说”）见下面。
+
+### AI 助手的系统入口
+
+**Siri / 快捷指令“用 OpenTodo 记一下”**（`App/AssistantIntent.swift` 的 `AssistantCommandIntent`）：
+
+- 参数是一段文字。对 Siri 说“用 OpenTodo 记一下”，它追问“要记什么？”；快捷指令里可以直接传文字。App Shortcuts 短语（`App/AppShortcuts.swift`，排第一个）：“用 OpenTodo 记一下 / 记个事”“OpenTodo 记一下”“让 OpenTodo 帮我（记一下）”“告诉 OpenTodo”“和 OpenTodo 说”。短语里放不了任意文字，所以都是 Siri 追问内容。系统上限是 10 个 App Shortcuts、共 1000 条短语，现在 3 个。
+- 放在 `App/`，**不放 `Intents/`**：`Intents/` 也编进小组件扩展，扩展读不到钥匙串里的登录令牌和自定义密钥。所以它总在应用的进程里跑（应用没开时系统在后台启动它，`OpenTodoApp.init` 照常执行），用的是应用自己的 `AppServices`：`OpenTodoApp.init` 里 `BackgroundAssistant.register(services)`，intent 调 `BackgroundAssistant.run(text)`（`OpenTodoUI/System/BackgroundAssistant.swift`）。
+- `supportedModes = [.background, .foreground(.dynamic)]`：在后台跑，不打开应用（iOS 26 起代替 `openAppWhenRun = false`）。
+- 一轮的规矩在 `BackgroundCommand`（`OpenTodoAssistant`，有测试），见第 10 节“Siri 里跑一句”。结果是 `BackgroundOutcome`：`.done`（念模型最后的回答）、`.needsApp`（要确认、追问、建议）、`.savedToInbox`（念“AI 暂时用不了，已经存进收集箱”）、`.failed`。
+- `.needsApp` 时 Siri 念出原因（“‘…’需要在应用里确认。”或者追问的问题和选项，加“请在应用里接着说”），再问“要打开 OpenTodo 吗？”（`continueInForeground`，用户说不就到此为止）；同意就打开 `opentodo://assistant?text=<原话>`，面板里放着原话，用户自己再发一次，确认卡片或追问在应用里照常出。不能转到前台的场合（`canContinueInForeground` 为假）只念原因。
+- **提醒**：intent 和窗口用同一个连接池，写完窗口、小组件、Spotlight 马上看得到（`SystemSync`）。iOS 上应用在后台时数据库是挂起的，所以整句在 `lifecycle.awake("用 OpenTodo 记一下")` 里跑（和通知按钮一样：恢复数据库、拿一个后台任务，完了再挂起）；最后 `reminders.scheduleNow()` 不等防抖、不管提醒有没有 `start` 过，按库里现在的数据把提醒交给系统，所以新任务的提醒当场就排上，不用等应用下次运行。（分享扩展、小组件写的还是要等应用下次运行，它们在别的进程里。）
+- 写完调 `WidgetCenter.shared.reloadAllTimelines()`，不等 `SystemSync` 的 1 秒防抖（进程可能马上被挂起）。
+- Mac 上同一个 intent，快捷指令和 Siri 都能用（应用目标两个平台共用）。
+
+**控制中心 / 锁屏控件“和 OpenTodo 说”**（`Widgets/AssistantControl.swift`，iOS 18+ / macOS 26 的 `ControlWidget`，kind `assistant`）：一个按钮，动作是 `ListenToAssistantIntent`（`Intents/AssistantIntents.swift`，`supportedModes = .foreground(.immediate)`：先把应用调到前台，在应用的进程里跑），它打开 `opentodo://assistant?listen=1`。iPhone 上可以放控制中心、锁屏底部、操作按钮；Mac 上放控制中心或菜单栏。
+
+**今天小组件的麦克风**：中号、大号的标题行右边一个麦克风（`Link` 到 `opentodo://assistant?listen=1`）；小号放不下，不加。
 
 ### macOS：菜单栏和快捷键
 
@@ -428,8 +451,10 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 
 ### 测试和截图
 
-- `OpenTodoSystemTests`：链接解析、今天小组件显示哪些任务和刷新时刻、习惯 / 倒数日 / 专注的内容、分享内容转任务、扩展写库、快捷键的显示和存储、两个快捷键重复时的判断（`HotKeyPlan`）、按住说话的判定（`PushToTalk`）、Spotlight 的内容。
-- `OpenTodoUITests`：`AppLinkOpenTests`（链接打开哪个视图、日历的锚点和模式）、`VoiceTests`（语音）。
+- `OpenTodoSystemTests`：链接解析（包括 `assistant` 的往返和编码）、今天小组件显示哪些任务和刷新时刻、习惯 / 倒数日 / 专注的内容、分享内容转任务、扩展写库、快捷键的显示和存储、两个快捷键重复时的判断（`HotKeyPlan`）、按住说话的判定（`PushToTalk`）、Spotlight 的内容。
+- `OpenTodoUITests`：`AppLinkOpenTests`（链接打开哪个视图、日历的锚点和模式）、`VoiceTests`（语音）、`BackgroundAssistantTests`（Siri 那句在应用的服务上跑、提醒当场排上、后台时唤醒数据库再挂起、没登录存收集箱；`assistant` 链接打开面板开始听 / 放原话）。
+- `OpenTodoAssistantTests/BackgroundCommandTests`：Siri 一轮的各种结果（见第 10 节）。
+- Siri、控制中心控件、小组件的麦克风要在真机上试：模拟器里 Siri 不能用，控件和小组件只能手动摆上去看。
 - 小组件的样子和分享扩展要在模拟器或真机上看（小组件预览截不了图）；macOS 的菜单栏小窗、快速添加面板、设置用上面的调试路由截图。
 
 ## 10. AI 助手（OpenTodoAssistant 和界面）
@@ -507,6 +532,23 @@ await session.setConfirmThreshold(config.confirmThreshold)
 | `setTaskDefaults(_ defaults: TaskDefaults)` | `change_settings`（用户确认后） | `LocalSettings.setDefaults`；传来的是改完的整份默认设置 |
 
 后四个在 `OpenTodoAssistant` 里有默认实现（协议扩展），返回 `UIBridgeDefaults.unavailable`（“这里做不了：应用的这个部分还没接上助手”），所以只写了 `navigate` 的界面照样能编，工具会如实告诉模型做不了。会话只弱引用 bridge；Siri 那样没界面的地方不传，这几个工具都回“这里做不了”。
+
+### Siri 里跑一句（`BackgroundCommand`）
+
+“用 OpenTodo 记一下”（第 9 节“AI 助手的系统入口”）没有窗口，在 `OpenTodoAssistant/BackgroundCommand.swift` 里跑一轮完整的 `AssistantSession`：
+
+```swift
+let outcome = await BackgroundCommand.run(text, makeClient: { try makeLLMClient(config: config, account: account, keys: keys) },
+                                          repo: repo, config: config, context: context, defaults: settings.defaults)
+outcome.reply   // Siri 念的
+```
+
+- fast 档；没有 `UIBridge`（`navigate`、专注、改设置都回“这里做不了”，模型照样回答）；上下文只有数据快照、`now` 和打开的模块，没有视图、打开和选中的任务。应用里的 `BackgroundAssistant.run` 负责拿这些（`AppServices` 上的库、设置、账号）。
+- **要确认的**（`.needsConfirmation`）和**追问**（`.question`）在这里一律不做：收到就 `cancel()` 这一轮，结果是 `.needsApp`，回答里是“‘<确认卡片的标题>’需要在应用里确认。”或者“<问题>（选项、选项）请在应用里接着说。”。这一轮在那之前已经写了的留着，回答前面加“已经新建 1 个任务。”这样的一句（`ChangeSet.summary`）。**建议卡片**也是 `.needsApp`（回答后面加“建议要在应用里采纳。”），什么都不写。
+- **用不了时不丢话**：取客户端时就抛错（没开 / 没填全 → `notConfigured`，没登录 → `signedOut`），或者这一轮以 `quota`、`busy`、`disabled`、`upstream`、`network`、`badResponse`、`badRequest`、`tooLarge` 结束且一个改动都没做成，原话照快速添加的规则存进收集箱（`saveToInbox`：读出日期、时间、#标签、优先级、重复，有日期的加默认提醒；全是日期的话（“明天”）原样当标题），结果 `.savedToInbox`，念“AI 暂时用不了，已经存进收集箱”。哪些错误算用不了照 `AssistantModel.fallsBack`（`BackgroundCommand.fallsBack` 是同一张表）。超过步数、取消不存。
+- **时限**：Siri 等一个 intent 大约半分钟，一轮超过 25 秒（`defaultTimeout`）就 `cancel()`；那时还什么都没写就当断网、存收集箱，写了一部分就说“已经…。AI 太慢了，剩下的没做完。”
+- 念的文字（`spoken`）：去掉 Markdown 的 `**`、`#`、列表符号和空行，几行连起来，中间没有标点的补句号。模型没说话时念改了什么（“已经新建 2 个任务。”），什么都没改就“好的。”
+- 测试在 `OpenTodoAssistantTests/BackgroundCommandTests.swift`（假的模型对内存数据库）：完成、没文字时念改动、导航做不了、超过阈值要确认（什么都没动、不再发请求）、确认前已经写了的、追问、建议、没登录 / 没配置 / 额度 / 断网 / 服务关了 / 上游出错存收集箱、全是日期的原话、写了一部分以后出错、超过步数、超时、空话。
 
 和第 1 期相比界面要知道的：
 
