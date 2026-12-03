@@ -14,7 +14,10 @@ set -euo pipefail
 APPLE="$(cd "$(dirname "$0")/.." && pwd)"
 
 missing=()
-for v in OT_AI_BASE_URL OT_AI_KEY OT_AI_MODEL; do
+# Through an OpenTodo server instead: OT_AI_BASE_URL=<its address> OT_AI_SERVER_TOKEN=<session token>.
+need="OT_AI_BASE_URL OT_AI_KEY OT_AI_MODEL"
+[ -n "${OT_AI_SERVER_TOKEN:-}" ] && need="OT_AI_BASE_URL"
+for v in $need; do
     [ -n "${!v:-}" ] || missing+=("$v")
 done
 if [ ${#missing[@]} -gt 0 ]; then
@@ -29,7 +32,7 @@ export OT_AI_EVAL_REPORT="${OT_AI_EVAL_REPORT:-$APPLE/.derived/ai-eval.json}"
 case "$OT_AI_EVAL_REPORT" in /*) ;; *) OT_AI_EVAL_REPORT="$PWD/$OT_AI_EVAL_REPORT" ;; esac  # the tests run from OpenTodoKit
 
 rm -f "$OT_AI_EVAL_REPORT"
-echo "模型 ${OT_AI_MODEL} @ ${OT_AI_BASE_URL}；报告写到 ${OT_AI_EVAL_REPORT}"
+echo "模型 ${OT_AI_MODEL:-服务器} @ ${OT_AI_BASE_URL}；报告写到 ${OT_AI_EVAL_REPORT}"
 cd "$APPLE/OpenTodoKit"
 # Only the eval's lines: ✓ / ✗ per case, the reasons, the summary.
 swift test --filter 'EvalTests/live' 2>&1 | grep -E '^(✓|✗|评测：)|^    [^[:cntrl:]]|error:|✘' || true

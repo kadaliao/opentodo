@@ -23,6 +23,12 @@
 // made gets a tombstone, unless it was changed since — and a list the write
 // made stays when it holds other tasks. Every row put back is stamped and
 // marked dirty, so the undo syncs like any other write.
+//
+// The efficiency module's writes are recorded the same way
+// (`EfficiencyRepo+Recorded.swift`: habits, check-ins, countdowns), into
+// the same `RowDiff`, and `restore` puts them back with the tasks: a
+// check-in the write made gets a tombstone (what `undoCheckin` does), one
+// it took back gets its fields again or, gone, is inserted again.
 
 import Foundation
 import GRDB
@@ -53,28 +59,38 @@ public struct RowDiff: Sendable, Hashable {
     public var sections: [RowChange<ListSection>]
     public var filters: [RowChange<TaskFilter>]
     public var checklist: [RowChange<ChecklistItem>]
+    public var habits: [RowChange<Habit>]
+    public var checkins: [RowChange<HabitCheckin>]
+    public var countdowns: [RowChange<Countdown>]
     /// When the write finished one occurrence of a repeating task; undone
     /// with `undoRepeatCompletion`.
     public var repeatCompletion: RepeatCompletion?
 
     public init(tasks: [RowChange<TodoTask>] = [], lists: [RowChange<TaskList>] = [], sections: [RowChange<ListSection>] = [],
                 filters: [RowChange<TaskFilter>] = [], checklist: [RowChange<ChecklistItem>] = [],
-                repeatCompletion: RepeatCompletion? = nil) {
+                habits: [RowChange<Habit>] = [], checkins: [RowChange<HabitCheckin>] = [],
+                countdowns: [RowChange<Countdown>] = [], repeatCompletion: RepeatCompletion? = nil) {
         self.tasks = tasks
         self.lists = lists
         self.sections = sections
         self.filters = filters
         self.checklist = checklist
+        self.habits = habits
+        self.checkins = checkins
+        self.countdowns = countdowns
         self.repeatCompletion = repeatCompletion
     }
 
     public var isEmpty: Bool {
-        tasks.isEmpty && lists.isEmpty && sections.isEmpty && filters.isEmpty && checklist.isEmpty && repeatCompletion == nil
+        tasks.isEmpty && lists.isEmpty && sections.isEmpty && filters.isEmpty && checklist.isEmpty && habits.isEmpty
+            && checkins.isEmpty && countdowns.isEmpty && repeatCompletion == nil
     }
 
     /// The change to task `id`, if any.
     public func task(_ id: String) -> RowChange<TodoTask>? { tasks.first { ($0.after ?? $0.before)?.id == id } }
     public func list(_ id: String) -> RowChange<TaskList>? { lists.first { ($0.after ?? $0.before)?.id == id } }
+    public func habit(_ id: String) -> RowChange<Habit>? { habits.first { ($0.after ?? $0.before)?.id == id } }
+    public func countdown(_ id: String) -> RowChange<Countdown>? { countdowns.first { ($0.after ?? $0.before)?.id == id } }
 }
 
 /// A task to add (`addTaskRecorded`). Without `reminders`, a task with a
@@ -443,7 +459,19 @@ extension TaskRepo {
         _ touch: @escaping @Sendable (Database) throws -> Touch,
         _ body: @escaping @Sendable (Database) throws -> (T, Touch)
     ) async throws -> (T, RowDiff) {
-        try await database.writer.write { db in
+        try await database.recordedValue(touch, body)
+    }
+}
+
+extension AppDatabase {
+    /// Reads the rows `touch` names, runs `body` (which names the rows it
+    /// made), reads them all again, in one write transaction; the
+    /// difference. Shared by `TaskRepo` and `EfficiencyRepo`.
+    func recordedValue<T: Sendable>(
+        _ touch: @escaping @Sendable (Database) throws -> Touch,
+        _ body: @escaping @Sendable (Database) throws -> (T, Touch)
+    ) async throws -> (T, RowDiff) {
+        try await writer.write { db in
             let first = try touch(db)
             let before = try Rows(db, first)
             var all = first
@@ -455,7 +483,10 @@ extension TaskRepo {
                 lists: changes(all.lists, before.lists, after.lists),
                 sections: changes(all.sections, before.sections, after.sections),
                 filters: changes(all.filters, before.filters, after.filters),
-                checklist: changes(all.checklist, before.checklist, after.checklist)
+                checklist: changes(all.checklist, before.checklist, after.checklist),
+                habits: changes(all.habits, before.habits, after.habits),
+                checkins: changes(all.checkins, before.checkins, after.checkins),
+                countdowns: changes(all.countdowns, before.countdowns, after.countdowns)
             ))
         }
     }
@@ -468,6 +499,9 @@ struct Touch: Sendable {
     var sections: [String] = []
     var filters: [String] = []
     var checklist: [String] = []
+    var habits: [String] = []
+    var checkins: [String] = []
+    var countdowns: [String] = []
 
     /// A task and its subtasks.
     static func task(_ id: String, _ db: Database) throws -> Touch {
@@ -481,6 +515,9 @@ struct Touch: Sendable {
         add(&sections, other.sections)
         add(&filters, other.filters)
         add(&checklist, other.checklist)
+        add(&habits, other.habits)
+        add(&checkins, other.checkins)
+        add(&countdowns, other.countdowns)
     }
 }
 
@@ -491,6 +528,9 @@ private struct Rows {
     var sections: [String: ListSection] = [:]
     var filters: [String: TaskFilter] = [:]
     var checklist: [String: ChecklistItem] = [:]
+    var habits: [String: Habit] = [:]
+    var checkins: [String: HabitCheckin] = [:]
+    var countdowns: [String: Countdown] = [:]
 
     init(_ db: Database, _ t: Touch) throws {
         tasks = try fetch(db, t.tasks)
@@ -498,6 +538,9 @@ private struct Rows {
         sections = try fetch(db, t.sections)
         filters = try fetch(db, t.filters)
         checklist = try fetch(db, t.checklist)
+        habits = try fetch(db, t.habits)
+        checkins = try fetch(db, t.checkins)
+        countdowns = try fetch(db, t.countdowns)
     }
 }
 
@@ -566,7 +609,7 @@ public struct RestoreReport: Sendable, Hashable {
 
 /// A row `restore` left alone, and why.
 public struct SkippedRow: Sendable, Hashable {
-    public enum Kind: String, Sendable, Hashable { case task, list, section, filter, subtask }
+    public enum Kind: String, Sendable, Hashable { case task, list, section, filter, subtask, habit, checkin, countdown }
     public var kind: Kind
     public var id: String
     /// Its title or name.
@@ -632,6 +675,15 @@ extension TaskRepo {
         }
         for change in diff.filters {
             report = report + (try restoreRow(db, change, kind: .filter))
+        }
+        for change in diff.habits {
+            report = report + (try restoreRow(db, change, kind: .habit))
+        }
+        for change in diff.checkins {
+            report = report + (try restoreRow(db, change, kind: .checkin))
+        }
+        for change in diff.countdowns {
+            report = report + (try restoreRow(db, change, kind: .countdown))
         }
         for change in diff.lists {
             if change.isCreated, let list = change.after {
@@ -781,6 +833,40 @@ extension ChecklistItem: RestorableRow {
     static var fields: [RowField<ChecklistItem>] {
         [RowField("任务", \.taskId), RowField("标题", \.title), RowField("勾选", \.done), RowField("顺序", \.sortOrder),
          RowField(deletedLabel, \.deletedAt)]
+    }
+
+    var displayName: String { title }
+}
+
+extension Habit: RestorableRow {
+    static var fields: [RowField<Habit>] {
+        [
+            RowField("名字", \.name), RowField("图标", \.emoji), RowField("颜色", \.color), RowField("目标类型", \.goalKind),
+            RowField("目标", \.goal), RowField("每次", \.step), RowField("单位", \.unit), RowField("频率", \.frequency),
+            RowField("提醒", \.reminders), RowField("开始日期", \.startDate), RowField("时段", \.section),
+            RowField("归档", \.archivedAt), RowField("顺序", \.sortOrder), RowField(deletedLabel, \.deletedAt),
+        ]
+    }
+
+    var displayName: String { name }
+}
+
+extension HabitCheckin: RestorableRow {
+    static var fields: [RowField<HabitCheckin>] {
+        [RowField("习惯", \.habitId), RowField("日期", \.day), RowField("数量", \.value), RowField("状态", \.status),
+         RowField(deletedLabel, \.deletedAt)]
+    }
+
+    var displayName: String { day.key }
+}
+
+extension Countdown: RestorableRow {
+    static var fields: [RowField<Countdown>] {
+        [
+            RowField("标题", \.title), RowField("类型", \.kind), RowField("日期", \.date), RowField("农历", \.lunar),
+            RowField("重复", \.repeats), RowField("图标", \.emoji), RowField("颜色", \.color), RowField("显示在今天", \.showInToday),
+            RowField("提醒", \.reminders), RowField("置顶", \.pinnedAt), RowField("顺序", \.sortOrder), RowField(deletedLabel, \.deletedAt),
+        ]
     }
 
     var displayName: String { title }

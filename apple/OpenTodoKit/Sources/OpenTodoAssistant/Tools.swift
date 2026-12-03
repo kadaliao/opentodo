@@ -4,8 +4,11 @@
 // prefix stays cacheable.
 //
 // Adding a tool: a case in `ToolName`, a `ToolSpec` in `AssistantTools.all`
-// (in the group it belongs to), its execution in `ToolExecutor`. The
-// efficiency and settings tools of the next phase go in their own groups.
+// (in the group it belongs to), its execution in `ToolExecutor` (the task
+// tools in `ToolExecutor.swift`, statistics and planning in
+// `ToolExecutor+Insights.swift`, the efficiency module and settings in
+// `ToolExecutor+Efficiency.swift`), whether it asks first in `Policy`, and
+// a line in the prompt if the model needs telling when to use it.
 
 import OpenTodoDomain
 
@@ -22,11 +25,30 @@ public enum ToolName: String, Sendable, Hashable, CaseIterable {
     case navigate
     case askUser = "ask_user"
     case suggestChanges = "suggest_changes"
+    case getStats = "get_stats"
+    case getSchedule = "get_schedule"
+    case planDay = "plan_day"
+    case listHabitsCountdowns = "list_habits_countdowns"
+    case habitCheckin = "habit_checkin"
+    case manageHabitsCountdowns = "manage_habits_countdowns"
+    case focus
+    case changeSettings = "change_settings"
 
-    /// Writes the database.
+    /// Changes something (the database, or the settings): runs as a batch
+    /// that `Policy` may hold for the person to confirm. `focus` goes
+    /// straight to the screens and isn't one.
     public var writes: Bool {
         switch self {
-        case .createTasks, .updateTasks, .completeTasks, .trashTasks, .restoreTasks, .editSubtasks, .manageLists: true
+        case .createTasks, .updateTasks, .completeTasks, .trashTasks, .restoreTasks, .editSubtasks, .manageLists,
+             .habitCheckin, .manageHabitsCountdowns, .changeSettings: true
+        default: false
+        }
+    }
+
+    /// What a suggestion card (`suggest_changes`) may carry.
+    public var suggestable: Bool {
+        switch self {
+        case .createTasks, .updateTasks, .completeTasks, .trashTasks, .editSubtasks, .manageLists: true
         default: false
         }
     }
@@ -52,7 +74,7 @@ public struct ToolSpec: Sendable, Hashable {
 
 public enum AssistantTools {
     /// Every tool, in the order they are sent.
-    public static let all: [ToolSpec] = queries + taskWrites + organizing + interface
+    public static let all: [ToolSpec] = queries + taskWrites + organizing + interface + insights + efficiency
 
     /// The `tools` array of every request.
     public static let definitions: JSONValue = .array(all.map(\.json))
@@ -177,7 +199,7 @@ public enum AssistantTools {
             "options": {"type": "array", "items": {"type": "string"}, "description": "2 到 5 个选项"}
         }, "required": ["question"]}
         """#),
-        ToolSpec(name: .suggestChanges, description: "给出建议，先不改：显示成建议卡片，用户勾选采纳后才执行。每条建议带一次写工具的调用。", parameters: #"""
+        ToolSpec(name: .suggestChanges, description: "给出建议，先不改：显示成建议卡片，用户勾选采纳后才执行。每条建议带一次写工具的调用和一句理由。排今天、过期整理、拆子任务（edit_subtasks 的 add）都用它。", parameters: #"""
         {"type": "object", "properties": {
             "title": {"type": "string", "description": "卡片标题"},
             "items": {"type": "array", "items": {"type": "object", "properties": {
@@ -187,6 +209,92 @@ public enum AssistantTools {
                 "arguments": {"type": "object", "description": "传给这个工具的参数"}
             }, "required": ["summary", "tool", "arguments"]}}
         }, "required": ["items"]}
+        """#),
+    ]
+
+    static let insights: [ToolSpec] = [
+        ToolSpec(name: .getStats, description: "完成情况的统计（本机算好的汇总数字）：完成数、和前几个同样长的区间比、按时完成率、新增和完成的差（积压在变多还是变少）、过期的按清单数、一直拖着的；可以按天、清单、标签、钟点分；专注时长和习惯完成率（模块开着时）。问“完成了多少”“哪个清单拖得最多”“这周怎么样”时用。", parameters: #"""
+        {"type": "object", "properties": {
+            "period": {"type": "string", "enum": ["today", "this_week", "last_week", "this_month", "last_month", "last_7_days", "last_30_days"], "description": "默认 this_week；周从周一开始"},
+            "from": {"type": "string", "description": "自定义范围的第一天 YYYY-MM-DD（和 to 一起用，代替 period）"},
+            "to": {"type": "string", "description": "自定义范围的最后一天 YYYY-MM-DD"},
+            "group_by": {"type": "array", "items": {"type": "string", "enum": ["day", "list", "tag", "hour"]}, "description": "要哪些分布，默认 day、list"},
+            "compare": {"type": "integer", "description": "和前面几个同样长的区间比，默认 4，最多 12"}
+        }}
+        """#),
+        ToolSpec(name: .getSchedule, description: "某天或连续几天的日程：有具体时间的任务、全天任务数，和工作时段里的空档。", parameters: #"""
+        {"type": "object", "properties": {
+            "date": {"type": "string", "description": "第一天：today、tomorrow、YYYY-MM-DD，或用户的原话（下周一）；默认 today"},
+            "days": {"type": "integer", "description": "看几天，默认 1，最多 7"},
+            "work_start": {"type": "string", "description": "算空档的工作时段开始 HH:mm，默认 09:00"},
+            "work_end": {"type": "string", "description": "工作时段结束 HH:mm，默认 18:00"}
+        }}
+        """#),
+        ToolSpec(name: .planDay, description: "排今天用的素材（本机算好的）：平时一天完成几件、今天的候选任务和分数（带理由）、今天的空档、过期任务按以后几天的负荷摊开的改期方案（放了很久的标出来建议清掉日期或删除）；给了 minutes 时还有放得进这段时间的 1–3 件。只读，不改任何东西。", parameters: #"""
+        {"type": "object", "properties": {
+            "minutes": {"type": "integer", "description": "用户说“我有半小时”时给 30：挑放得进这段时间的"},
+            "spread_days": {"type": "integer", "description": "过期任务摊到以后几天（含今天），默认 5"},
+            "limit": {"type": "integer", "description": "最多几个候选，默认 10"}
+        }}
+        """#),
+    ]
+
+    static let efficiency: [ToolSpec] = [
+        ToolSpec(name: .listHabitsCountdowns, description: "列出习惯（今天该不该打、打了没有、连续几天）和倒数日（还有几天）。", parameters: #"""
+        {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": ["habits", "countdowns", "all"], "description": "默认 all"},
+            "include_archived": {"type": "boolean", "description": "也列出归档的习惯"}
+        }}
+        """#),
+        ToolSpec(name: .habitCheckin, description: "给习惯模块里的习惯打卡或取消打卡（任务的“打卡”是完成任务，用 complete_tasks）。计数的习惯（喝水 8 杯）打卡一次加一步，或用 amount 加多少、用 value 直接设成多少。", parameters: #"""
+        {"type": "object", "properties": {
+            "habits": {"type": "array", "items": {"type": "string"}, "description": "习惯短号（h1）或名字"},
+            "action": {"type": "string", "enum": ["done", "undo"], "description": "done 打卡（默认），undo 取消这天的打卡"},
+            "amount": {"type": "number", "description": "计数的习惯这次加多少"},
+            "value": {"type": "number", "description": "计数的习惯这天一共多少"},
+            "date": {"type": "string", "description": "哪天：today（默认）、yesterday 或 YYYY-MM-DD，不能是以后"}
+        }, "required": ["habits"]}
+        """#),
+        ToolSpec(name: .manageHabitsCountdowns, description: "新建、修改、归档、删除习惯和倒数日（纪念日、生日、节日也是倒数日）。删除要用户先确认。", parameters: #"""
+        {"type": "object", "properties": {"ops": {"type": "array", "items": {"type": "object", "properties": {
+            "action": {"type": "string", "enum": ["create", "update", "archive", "unarchive", "delete"], "description": "archive / unarchive 只对习惯"},
+            "kind": {"type": "string", "enum": ["habit", "countdown"]},
+            "target": {"type": "string", "description": "update、archive、delete 时：短号或名字"},
+            "name": {"type": "string", "description": "习惯的名字或倒数日的标题（create，或 update 时的新名字）"},
+            "emoji": {"type": "string"},
+            "frequency": {"type": "string", "description": "习惯多久一次：每天、每周一三五、工作日、周末、每周3次"},
+            "goal": {"type": "number", "description": "计数的习惯每天的目标（8 杯水写 8）；不写就是打卡一次即完成"},
+            "unit": {"type": "string", "description": "计数的单位：杯、页、分钟"},
+            "step": {"type": "number", "description": "计数的习惯点一下加多少，默认 1"},
+            "section": {"type": "string", "enum": ["morning", "afternoon", "evening", "anytime"], "description": "习惯显示在哪个时段"},
+            "reminder_times": {"type": "array", "items": {"type": "string"}, "description": "习惯每天提醒的时间 HH:mm"},
+            "date": {"type": "string", "description": "倒数日的日期 YYYY-MM-DD；生日、纪念日写最初那天"},
+            "when": {"type": "string", "description": "倒数日的日期用用户的原话（明年1月20日、春节、农历八月十五），date 和 when 给一个"},
+            "type": {"type": "string", "enum": ["countdown", "anniversary", "birthday", "holiday"], "description": "倒数日的类型，默认 countdown"},
+            "repeat": {"type": "string", "enum": ["none", "yearly", "monthly"], "description": "倒数日重复；生日、纪念日、节日默认 yearly"},
+            "lunar": {"type": "boolean", "description": "按农历过（农历生日）"},
+            "show_in_today": {"type": "boolean", "description": "到那天时显示在“今天”顶上"},
+            "pinned": {"type": "boolean"}
+        }, "required": ["action", "kind"]}}}, "required": ["ops"]}
+        """#),
+        ToolSpec(name: .focus, description: "开始或停止专注（番茄钟或正计时），开始时可以关联一个任务。", parameters: #"""
+        {"type": "object", "properties": {
+            "action": {"type": "string", "enum": ["start", "stop"]},
+            "task": {"type": "string", "description": "关联的任务短号"},
+            "minutes": {"type": "integer", "description": "这个番茄多少分钟；不写用设置里的"},
+            "mode": {"type": "string", "enum": ["pomodoro", "stopwatch"], "description": "默认 pomodoro"}
+        }, "required": ["action"]}
+        """#),
+        ToolSpec(name: .changeSettings, description: "改设置，只能改这几项：打开或关闭功能模块（四象限、专注、习惯、倒数日），新任务的默认提醒和默认时长。都要用户先确认。", parameters: #"""
+        {"type": "object", "properties": {
+            "modules": {"type": "array", "items": {"type": "object", "properties": {
+                "module": {"type": "string", "enum": ["matrix", "focus", "habits", "countdowns"], "description": "matrix 四象限、focus 专注、habits 习惯、countdowns 倒数日"},
+                "on": {"type": "boolean"}
+            }, "required": ["module", "on"]}},
+            "timed_reminders": {"type": "array", "items": {"type": "string"}, "description": "有具体时间的新任务默认的提醒：准时、提前10分钟；空数组表示不提醒"},
+            "all_day_reminders": {"type": "array", "items": {"type": "string"}, "description": "全天的新任务默认的提醒：当天早上9点、前一天晚上8点；空数组表示不提醒"},
+            "span_minutes": {"type": "integer", "description": "新的时间段默认多少分钟"}
+        }}
         """#),
     ]
 }

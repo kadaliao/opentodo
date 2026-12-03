@@ -105,7 +105,7 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 | 数据和同步 | 完成 | 数据库（schema 8）、迁移、TaskRepo、EfficiencyRepo、本机设置、同步、钥匙串、提醒调度、AppServices；同步集成测试对着真实 Go 服务跑 |
 | 界面 | 完成 | 任务模块（侧栏、列表、快速添加、详情、菜单、多选和批量）、日期对话框、看板、时间线、日历、搜索和过滤器、效率模块、设置和账号，都接在真实数据上（第 7、8 节） |
 | 系统集成 | 完成 | App Group、小组件、菜单栏小窗、全局快捷键快速添加、分享扩展、快捷指令、Spotlight（第 9 节） |
-| AI 助手 | 核心和界面完成 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。Siri 入口还没做，Mac 真窗口截图要在屏幕没锁时补 |
+| AI 助手 | 第 1 期已发（0.6.0），第 2 期核心完成 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。第 2 期（统计和计划）：领域层 `Insights/`（完成统计、今日候选、空档、过期摊开、我有 N 分钟、本地猜清单），助手加了统计、日程、排今天、习惯打卡、习惯和倒数日的增改删、专注、改设置 8 个工具，评测 62 条。还没接的：专注、设置两个 `UIBridge` 方法，今日计划卡片、回顾页、快速添加猜清单，Siri 入口 |
 | 验收 | 模拟器和 Mac 真窗口都逐屏看过，真机还没看 | 和 Flutter 版逐项对照的结果在 [apple-parity.md](apple-parity.md)（“还没补的”“待确认”）。2026-11-26 在 iPhone 17 和 iPad Air 13 寸模拟器上，用演示数据和 `-OTOpen` 路由把主要界面逐屏截了浅色、深色（iPhone 另抽查了最大的动态字体），修了这几类问题：启动路由丢失（种子数据没写完就交出空快照）、内容被导航栏压住（时间线）、标题被别的视图的标题顶掉（日历）、窄屏挤在一起（周视图日期头；窄屏不再提供周和多周）、功能入口看不见（效率模块的切换菜单）、看起来像不能点（过滤器的菜单和选中状态）、popover 太矮（iPad 日期对话框）。同一天收尾时在 Mac 上用 `screencapture -l` 截了集成后的真窗口（任务三栏、清单分组、详情、多选和批量面板、看板、时间线、搜索、过滤器、日期对话框、日历七种视图和卡片、效率四个模块、设置各页、账号、菜单栏小窗和快速添加面板；浅色、深色，1180 宽为主、760 宽抽查），又修了：侧栏的账号行和列表叠在一起、搜索按钮位置、没开详情也显示“关闭详情”、选中行绿底绿字、效率模块的次要按钮挤在工具栏中间、时间线常常打开在十年前、窗口 760 宽时三栏互相压住、窄窗口日历的工具栏全收进 »、批量面板的图标风格；iPad 深色过了一遍。iOS 界面冒烟测试（[development.md](development.md) 第 7 节）跑通。还没做的：真机（通知按钮、手势）和 apple-parity.md 的 8 行待确认 |
 
 ## 7. 界面结构和共用组件
@@ -442,7 +442,9 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 
 | 位置 | 内容 |
 | --- | --- |
-| `OpenTodoDomain/Assistant/` | 纯函数：`WhenResolver`（`when` / `repeat` 交给快速添加解析，加上显式的 date / time / end / duration；读不完的说法报错让模型改用显式字段）、`ReminderPhrase`（“提前1天”“前一天晚上8点”→ 分钟偏移）、`TaskQuery`（`find_tasks` 的筛选和排序） |
+| `OpenTodoDomain/Insights/` | 统计和计划的纯函数（下面“统计和计划”一节）：`TaskStats`、`PlanCandidates`、`ListGuess` |
+| `OpenTodoData/EfficiencyRepo+Recorded.swift` | 习惯、打卡、倒数日的带记录写入，改动进同一个 `RowDiff`（`habits` / `checkins` / `countdowns`），`TaskRepo.restore` 一起撤；`readEfficiencyData()` 一次读出效率模块的数据 |
+| `OpenTodoDomain/Assistant/` | 纯函数：`HabitPhrase`（“每周一三五”“每周3次”→ 习惯频率）、`WhenResolver`（`when` / `repeat` 交给快速添加解析，加上显式的 date / time / end / duration；读不完的说法报错让模型改用显式字段）、`ReminderPhrase`（“提前1天”“前一天晚上8点”→ 分钟偏移）、`TaskQuery`（`find_tasks` 的筛选和排序） |
 | `OpenTodoData/TaskRepo+Recorded.swift` | 带记录的写入：每个写操作在一个事务里做完，返回 `RowDiff`（改了哪些行，前后各是什么）；`restore(_:)` 按字段撤回，返回 `RestoreReport` |
 | `OpenTodoAssistant/` | 新库，依赖 Domain、Data、System，**默认不在主线程**（没有 `defaultIsolation(MainActor)`）。`OpenTodoUI` 依赖它 |
 
@@ -450,11 +452,11 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 
 - `LLMClient.swift`：`LLMClient` 协议（`stream(_:) -> AsyncThrowingStream<LLMEvent, Error>`）、`OpenAICompatibleClient`（服务端 / 自定义两种 `Endpoint`）、SSE 解码（`ChatStreamDecoder`：工具调用的碎片按 index 拼起来，没收到 `[DONE]` 算网络错误）、`AssistantError`（每种错误一句中文 `message`）、`fetchAIStatus`（今天还剩几次）。
 - `AIConfig.swift`：设置（`AIConfig`，存 UserDefaults，键名在 `AIPrefs`）；自定义密钥存钥匙串 `<bundleId>.ai` / `key`（`AIKeyStore`），**不和登录令牌共用，取不到钥匙串就不存，不落数据库**；`makeLLMClient` 按设置造客户端。
-- `RefTable.swift`：给模型看的短号（任务 `t1`、清单 `l1`、分组 `s1`、过滤器 `f1`、子任务 `c1`，收集箱固定 `inbox`），一次对话里不变。
+- `RefTable.swift`：给模型看的短号（任务 `t1`、清单 `l1`、分组 `s1`、过滤器 `f1`、子任务 `c1`、习惯 `h1`、倒数日 `d1`，收集箱固定 `inbox`），一次对话里不变。
 - `ContextBuilder.swift`：把 `AssistantContext`（界面在主线程上拍的快照）写成一段文字：现在时刻、30 天内的节假日、正在看的视图、打开的和选中的任务、清单（带未完成数和分组）、常用标签、过滤器、打开的模块。有上限，同样的输入出同样的字（`@concurrent`，不在主线程上算）。
 - `Prompt.swift`：系统提示，带版本号 `AssistantPrompt.version`。
-- `Tools.swift`：12 个工具的固定 JSON Schema。
-- `ToolExecutor.swift`：执行工具调用，检查参数；参数不对就把错误写成文字回给模型（它会改了再调），不抛给界面。名字按短号 → 不分大小写的全名 → 搜索（含拼音）找，多个对得上就返回候选（`candidates`）。要动界面的事（打开某个视图）走 `UIBridge`。
+- `Tools.swift`：20 个工具的固定 JSON Schema（按组：查询、任务写入、整理、界面、统计和计划、效率模块和设置）。
+- `ToolExecutor.swift`：任务工具的执行；`ToolExecutor+Insights.swift`：`get_stats`、`get_schedule`、`plan_day`；`ToolExecutor+Efficiency.swift`：习惯、倒数日、专注、设置。`ToolExecutor.swift` 执行工具调用，检查参数；参数不对就把错误写成文字回给模型（它会改了再调），不抛给界面。名字按短号 → 不分大小写的全名 → 搜索（含拼音）找，多个对得上就返回候选（`candidates`）。要动界面的事（打开某个视图）走 `UIBridge`。
 - `Policy.swift`：什么时候先问用户。
 - `ChangeSet.swift`：一轮改了什么（结果卡片的每一行）和撤销。
 - `AgentLoop.swift`：`AssistantSession`（actor）和它发出的事件。
@@ -494,7 +496,24 @@ await session.reset()                                      // 新对话（闲置
 await session.setConfirmThreshold(config.confirmThreshold)
 ```
 
-`UIBridge` 由界面实现（`@MainActor protocol UIBridge: AnyObject, Sendable`）：`navigate(to: NavigationTarget) -> String?`，打开了返回 nil，打不开返回原因。`NavigationTarget`：`.view(ViewRef)`、`.task(id)`、`.calendar(day:mode:)`。会话只弱引用它；Siri 那样没界面的地方不传，`navigate` 工具就回“这里做不了”。
+`UIBridge` 由界面实现（`@MainActor protocol UIBridge: AnyObject, Sendable`），每个方法做成了返回 nil，做不了返回原因（中文，模型会读）：
+
+| 方法 | 谁调 | 界面要做的 |
+|---|---|---|
+| `navigate(to: NavigationTarget)` | `navigate` | 打开视图、任务、日历某天。`NavigationTarget`：`.view(ViewRef)`、`.task(id)`、`.calendar(day:mode:)`。**必须实现** |
+| `startFocus(_ request: FocusRequest)` | `focus` start | 用 `EfficiencyModel` 的计时器开始专注：`request.taskId` / `taskTitle`（可空）、`minutes`（nil 用设置里的番茄时长）、`stopwatch`（正计时）。已经在专注时改关联的任务或说明为什么不行 |
+| `stopFocus()` | `focus` stop | 和“停止”按钮一样：记下这段专注 |
+| `setModule(_ module: FeatureModule, on: Bool)` | `change_settings`（用户确认后） | `LocalSettings.setModule`，再做设置页改开关之后做的事（`modulesChanged()`、`ReminderController.settingsChanged()`）。专注计时没结束时拒绝关专注 |
+| `setTaskDefaults(_ defaults: TaskDefaults)` | `change_settings`（用户确认后） | `LocalSettings.setDefaults`；传来的是改完的整份默认设置 |
+
+后四个在 `OpenTodoAssistant` 里有默认实现（协议扩展），返回 `UIBridgeDefaults.unavailable`（“这里做不了：应用的这个部分还没接上助手”），所以只写了 `navigate` 的界面照样能编，工具会如实告诉模型做不了。会话只弱引用 bridge；Siri 那样没界面的地方不传，这几个工具都回“这里做不了”。
+
+和第 1 期相比界面要知道的：
+
+- `RecordedChange.Subject` 多了 `.habit`（习惯本身或它的打卡，`marks` 写的是哪种：`✓ 打卡 今天`、`打卡 今天 3/8 杯`、`取消打卡 今天`、`+ 新建习惯`、`归档`、`删除习惯`）和 `.countdown`。**结果卡片里对 `Subject` 的 `switch` 要加这两个分支**（不是任务，点了可以打开对应模块：`.habit(id)` 的路由已有）。
+- `TurnResult.focus: FocusRequest?`：这一轮开始了专注、到结束还没停，卡片上给一个“停止”（调 `stopFocus()`）。专注不进 `ChangeSet`，撤销全部不管它。
+- 改设置不在结果卡片上出行，也撤不了；确认卡片（`.needsConfirmation`）照常出，`ConfirmationItem.targetId` 是 nil。
+- `AgentEvent` 没有加新的 case。
 
 一次只跑一轮：跑着的时候再 `send` 直接得到 `.failed(.inProgress)` 加 `.turnFinished`；`undo` / `undoItem` / `apply` 抛 `AssistantError.inProgress`。
 
@@ -514,7 +533,17 @@ await session.setConfirmThreshold(config.confirmThreshold)
 | `manage_lists` | 清单、分组、过滤器的增、改、删 | **删的一定要确认** |
 | `navigate` | 打开视图、清单、标签、过滤器、任务、日历某天 | 不用 |
 | `ask_user` | 追问（可带选项） | — |
-| `suggest_changes` | 给建议卡片，每条是一个写工具调用，采纳了才执行 | — |
+| `suggest_changes` | 给建议卡片，每条是一个写工具调用（只能是任务那 6 个写工具）加一句理由，采纳了才执行 | — |
+| `get_stats` | 完成统计：`period`（today、this_week、last_week、this_month、last_month、last_7_days、last_30_days）或 `from` / `to`；按天、清单、标签、钟点分；和前 N 段比；按时完成率；新增和完成的差；过期按清单数；过期 7 天以上的、收集箱放了 30 天以上的；专注、习惯开着时带专注时长、习惯完成率。只回汇总数字和前几条 | 不用 |
+| `get_schedule` | 某天起 1–7 天：有时间的任务、全天任务数、工作时段（默认 9:00–18:00）里的空档 | 不用 |
+| `plan_day` | 排今天的素材：平时一天完成几件、候选和分数（`why` 是理由）、今天的空档、过期任务的改期方案（`overdue_plan`：`suggest_date`，放了 30 天以上的标 `stale`，重复任务标 `repeating`）；带 `minutes` 时有放得进的 1–3 件。只读 | 不用 |
+| `list_habits_countdowns` | 习惯（今天打了没有、连续几天）和倒数日（还有几天） | 不用 |
+| `habit_checkin` | 打卡（计数的加 `amount` 或设成 `value`）、取消打卡；`date` 可以是今天以前。没有这个习惯而有同名任务时让模型改用 `complete_tasks` | 不用（阈值 0 时要） |
+| `manage_habits_countdowns` | 习惯、倒数日的新建、修改、归档 / 取消归档（习惯）、删除。同名的习惯不重复建 | **删的一定要确认** |
+| `focus` | 开始（可关联任务、分钟数、正计时）/ 停止专注，经 `UIBridge`；不能撤销 | 不用 |
+| `change_settings` | 只能改：四个模块的开关，新任务的默认提醒（有时间的、全天的）和默认时长；经 `UIBridge`，不能撤销 | **一定要确认** |
+
+效率模块的工具在模块关着时回“这个模块没开，问用户要不要打开……”，模型用 `ask_user` 问，用户同意了再用 `change_settings` 打开（照样要确认），这一轮里接着就能用（`moduleOverrides`，下一轮以上下文里的 `modules` 为准）。模块开没开看 `AssistantContext.modules`；没有上下文（直接用执行器）时读 `AppSettings`。
 
 日期字段（建和改共用）：`when`（“明天下午3点”“下周一到周三”，交给快速添加解析）、`repeat`（“每周一三五”）、显式的 `date` / `time` / `end_date` / `end_time` / `duration_minutes` / `all_day`、`reminders`（“准时”“提前30分钟”“前一天晚上8点”或分钟数）、`priority`。`when` 读不完（比如“明天下午”没说几点）就报错，提示里让模型改用显式字段；只说了上午、下午、晚上的，提示让模型只设日期，不为这个追问（小事不打扰用户）。
 
@@ -528,11 +557,42 @@ await session.setConfirmThreshold(config.confirmThreshold)
 - 这次删掉的行（`deletedAt`）：撤销时清掉 `deletedAt`；同步后已经被物理删除的，按原样重新插回去，保留 `createdAt` 和 `serverVersion`。
 - 完成重复任务（会多出一条已完成的副本、原任务挪到下一次）：只要任务还停在那个“下一次”，就用 `undoRepeatCompletion` 撤回（删副本、日期挪回）；已经又往后挪了就跳过。
 - 每个撤回的行都换新的 `updatedAt` 并标 `dirty`，所以撤销本身也会同步出去。
+- 习惯、打卡、倒数日同样按字段撤：这次打的卡撤销时标删除；这次取消的打卡撤销时恢复（同步删掉了就插回原来那条）；删习惯时连它的打卡一起记，撤销时一起回来。专注和设置不撤。
+
+### 统计和计划（`OpenTodoDomain/Insights/`，今日计划卡片和回顾页也用）
+
+都是纯函数，输入是值（`TaskData.tasks` 这样的数组、`LocalDateTime`、时区），不碰数据库，界面可以直接在 `AppModel` 的数据上算。
+
+```swift
+// 完成统计（回顾页、get_stats）
+let range = StatsPeriod.thisWeek.range(today: today)          // 或 StatsRange(from:through:)；周从周一开始
+let s = taskStats(tasks, range: range, now: now, timeZone: tz) // StatsOptions(previousCount: 4, overdueDays: 7, inboxDays: 30)
+s.completed; s.byDay; s.byList; s.byTag; s.byHour             // 完成数和分布（按 completedAt）
+s.previous                                                     // 前 4 段同样长的区间（整月按月往前）：completed、created
+s.onTime                                                       // 有日期的完成里按时的：dated、onTime、rate
+s.created; s.net                                               // 新增（按 createdAt）和完成的差：> 0 积压在变多
+s.overdueByList; s.longOverdue; s.oldInInbox                   // 过期按清单、过期 7 天以上、收集箱 30 天以上
+habitsCompletion(habits, checkins: checkins, range: range, today: today)   // (done, wanted)；单个习惯 habitCompletionRate
+// 专注时长照旧用 focusSummary / focusSeries，连续打卡用 streak
+
+// 今日计划（今日计划卡片、plan_day）
+usualPace(tasks, today: today, timeZone: tz)                   // 最近 4 周有完成的日子里一天完成数的 25–75%：label “4–6 件”；数据太少 nil
+let candidates = planCandidates(tasks, now: now)               // 打分排好；c.factors 是理由的素材（今天到期、过期几天、优先级、置顶、今天几点、时长）
+freeSlots(tasks, on: today, now: now, hours: .standard)        // 9:00–18:00 里的空档（TimeSlot：start、end、minutes、label）
+spreadOverdue(tasks, now: now, days: 5)                        // 每个过期任务的新日期，按以后几天的负荷摊开；30 天以上 stale，重复任务 repeating（都不给日期）
+pickForMinutes(candidates, tasks: tasks, minutes: 30, now: now) // 放得进 30 分钟的 1–3 件（没写时长的按 30 分钟算）
+
+// 快速添加里猜清单和标签（收集箱、本地、毫秒级）
+let index = ListGuessIndex(tasks)                              // 建一次，任务变了再建
+index.guess("买橙子")                                          // .list?.key / .confidence、.tags；没把握（< 0.6）、清单样本少于 5 个时不猜
+```
+
+几个口径：重复任务每完成一次留一条已完成的副本（`TaskRepo.finishOccurrence`），所以每次完成都算一次；副本不算“新增”。跳过的不算完成。“过期”和列表里的一样（`isOverdue`：有时间的过了那个时刻，全天的过了那一天），今天时间已过的任务不进改期方案，仍算今天的。
 
 ### 模型和请求的约定
 
 - 系统提示不变；上下文是历史后面单独一条 system 消息，**不放进系统提示**，这样服务商的前缀缓存一直能命中。
-- 默认 fast 档，计划、复盘这类用 smart 档（`send(_:context:tier:)`）。
+- 默认 fast 档，计划、复盘这类用 smart 档（`send(_:context:tier:)`）。`max_tokens` fast 档 2048，smart 档 8192（`smartMaxTokens`；思考也算在里面，排今天这种想得长，2048 会被截断、回空；服务端再按自己的上限截）。
 - smart 档在服务端开着 DeepSeek 的思考模式：流里的 `reasoning_content` 拼起来存在那条 assistant 消息上，下一次请求原样带回去（不带上游回 400）。fast 档没有这个字段就不带。
 - 不发 `tool_choice`（不用 `required`，也不指定工具）。
 - 自定义地址那一路，每档有一个可选的“额外参数”JSON（`customFastExtra` / `customSmartExtra`，默认空），合并进请求体（不能盖掉 `messages` / `tools` / `stream`），用户可以自己开关思考、调温度。
@@ -601,12 +661,13 @@ apple/scripts/ai-smoke.sh OT-<你的>   # 换一个自己的模拟器（同一�
   - `LLMClientTests`：URLProtocol 返回预先写好的字节，SSE 任意切块、工具调用碎片、没有 `[DONE]`、按错误码映射、两种 endpoint 的请求体、`reasoning_content` 带回、取消。
   - `AgentLoopTests`：按剧本回答的假模型（`ScriptedClient`）对内存数据库（固定时钟 2026-12-03 周四 10:00）：建任务、口述五条、超过阈值确认三条、分三次各改 4 个到第三次要确认、完成重复任务再撤销、删除再撤销、删清单确认再撤销、清单名有歧义、`when` 读不懂改用显式字段、8 步上限、取消、`ai_quota` 等。
   - `PartsTests`：上下文文字稳定、工具定义是合法 JSON、`AIConfig` 存取、短号、确认策略。
-- 领域函数的测试在 `OpenTodoDomainTests/Assistant/`，带记录的写入和撤销在 `OpenTodoDataTests/RecordedWriteTests.swift`。
+  - `InsightsToolTests`：第 2 期的 8 个工具各一套剧本：统计的数字、日程的空档、计划不写库、建议只能是任务写工具、模块没开、打卡和撤销、取消打卡再撤销、习惯和倒数日的增改删和撤销、删除要确认、专注经 bridge（没界面、旧 bridge 的默认实现）、改设置一定确认（阈值 100 也确认）、拒绝了什么都不做、“吃药打卡”指向 `complete_tasks`。
+- 领域函数的测试在 `OpenTodoDomainTests/Assistant/` 和 `OpenTodoDomainTests/Insights/`，带记录的写入和撤销在 `OpenTodoDataTests/RecordedWriteTests.swift`、`EfficiencyRecordedTests.swift`。
 - 改了提示或工具描述，把 `AssistantPrompt.version` 改一下，再跑一次评测比较通过率。
 
 ### 评测
 
-`apple/scripts/ai-eval.sh` 拿 `OpenTodoAssistantTests/Eval/cases.json` 里的 47 条中文指令跑真模型，覆盖建任务、口述、改期、批量、确认、完成和跳过、追问、上下文、删除和恢复、子任务、清单。每条从同一份初始数据（加可选的 `setup`）开始，跑完检查数据库的最终状态（格式见 `EvalTests.swift` 开头）。确认一律全选（`"confirm": "none"` 的全拒），追问按 `answers` 回答。
+`apple/scripts/ai-eval.sh` 拿 `OpenTodoAssistantTests/Eval/cases.json` 里的 62 条中文指令跑真模型，覆盖建任务、口述、改期、批量、确认、完成和跳过、追问、上下文、删除和恢复、子任务、清单，以及（第 2 期的 15 条）统计、排今天、整理过期、我有半小时、拆子任务（建议，采纳后才有子任务：`apply_suggestions`）、习惯打卡 / 计数 / 取消 / 新建、倒数日、农历生日、开始专注、打开模块（要确认）、模块没开时先问再打开再打卡。用例可以设 `modules`（打开哪些模块，默认只有专注）和世界里的 `habits`、`countdowns`；断言多了习惯、倒数日、建议卡片、专注、模块、确认、调了哪些工具、回答里有什么。每条从同一份初始数据（加可选的 `setup`）开始，跑完检查数据库的最终状态（格式见 `EvalTests.swift` 开头）。确认一律全选（`"confirm": "none"` 的全拒），追问按 `answers` 回答。
 
 ```sh
 OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-flash apple/scripts/ai-eval.sh
@@ -615,12 +676,15 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 
 要花钱：不设 `OT_AI_EVAL=1`（脚本会设）和这三个变量时 `swift test` 自动跳过，只检查用例格式和断言检查器。可选：`OT_AI_SMART_MODEL`、`OT_AI_TIER=smart`、`OT_AI_EXTRA`（JSON，合并进请求体）、`OT_AI_EVAL_MIN`（低于这个通过率算失败）。每条打 ✓ / ✗ 和原因，最后一行是通过率，详细报告写到 `apple/.derived/ai-eval.json`（每条的步骤、改动和回答）。
 
+要连带服务端一起测（应用实际走的路：会话令牌、额度、服务端的模型和额外参数），改设 `OT_AI_BASE_URL=<服务器地址> OT_AI_SERVER_TOKEN=<登录令牌>`，不用 `OT_AI_KEY` 和 `OT_AI_MODEL`；每次请求都占这个账号当天的额度。
+
 跑 fast 档时带上 `OT_AI_EXTRA='{"thinking":{"type":"disabled"}}'`，smart 档（`OT_AI_MODEL=deepseek-v4-pro OT_AI_TIER=smart`）带 `'{"thinking":{"type":"enabled"},"reasoning_effort":"high"}'`，和服务端的默认一致。模型有随机性，同一版提示两次结果会差一两条，单条失败先重跑那一条再下结论。
 
 | 日期 | 提示版本 | deepseek-flash | deepseek-v4-pro（smart） |
 |---|---|---|---|
 | 2026-12-03 | 2026-12-03.2 | 44/47 | — |
 | 2026-12-03 | 2026-12-03.4 | 46/47、47/47 | 46/47（一条约 7 秒） |
+| 2026-12-03 | 2026-12-03.5 | 62/62、61/62、62/62（偶发：create-daily 被当成建习惯、complete-repeating 只说没做，重跑都过） | 计划和统计 6 条：6/6、6/6（一条约 10 秒；smart 档的 `max_tokens` 加到 8192 以前，排今天偶尔想太久、回空） |
 
 ## 11. 踩过的坑
 

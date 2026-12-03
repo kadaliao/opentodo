@@ -14,8 +14,13 @@
 // A case: `prompt`; optional `setup` (more lists / tasks / filters on top of
 // `base`), `open` (a task title), `selected` (titles), `view` ("today",
 // "list:工作"), `answers` (replies to ask_user, in order; then the first
-// option), `confirm` ("all" by default, or "none"), `tier`. `expect` is a list
-// of assertions on the final state:
+// option), `confirm` ("all" by default, or "none"), `tier`, `modules` (the
+// modules on; default ["focus"], as a new install), `apply_suggestions`
+// (after the turn, take every suggestion card as is; `no_changes` still
+// means the turn itself wrote nothing). A world may also have `habits`
+// ({name, goal, unit, frequency, checked_today, value_today}) and
+// `countdowns` ({title, date, type}). `expect` is a list of assertions on
+// the final state:
 //
 //   { "task": "写周报" | "contains": "周报",          a task by exact title / part of it, with any of:
 //     "date": "2026-12-07" | "2026-12-07~2026-12-13" | null, "time": "15:00" | null,
@@ -30,6 +35,17 @@
 //   { "asked": true | false }                           — the model did / didn't use ask_user
 //   { "no_changes": true }                               — nothing was written
 //   { "navigated": "工作" }                              — it opened that list
+//   { "habit": "跑步", "exists": true, "checked": true, "value": 3, "archived": false,
+//     "frequency": "每周一、三、五", "goal": 20 }       — a habit by name (or part of it); checked / value: today
+//   { "countdown": "考试", "exists": true, "date": "2027-01-20", "type": "birthday", "lunar": true }
+//   { "suggested": true }                                — a suggestion card was shown (every item with a reason
+//                                                          when "reasons": true)
+//   { "focus_started": true, "focus_task": "写周报" }    — focus was started (on that task)
+//   { "module": "habits", "on": true }                   — the module was turned on / off through the bridge
+//   { "confirmed": true | false }                        — the app asked the person to confirm something
+//   { "tools_used": ["get_stats"] }                      — these tools were called (others may be too)
+//   { "reply_contains": ["生活"] }                       — the last reply mentions one of these
+//   { "task": …, "subtasks_min": 3 }                     — (with a task) at least this many subtasks
 
 import Foundation
 import Synchronization
@@ -51,6 +67,23 @@ struct EvalWorld: Decodable {
     var lists: [EvalList]?
     var tasks: [EvalTask]?
     var filters: [EvalFilter]?
+    var habits: [EvalHabit]?
+    var countdowns: [EvalCountdown]?
+}
+
+struct EvalHabit: Decodable {
+    var name: String
+    var goal: Double?
+    var unit: String?
+    var frequency: String?
+    var checkedToday: Bool?
+    var valueToday: Double?
+}
+
+struct EvalCountdown: Decodable {
+    var title: String
+    var date: String
+    var type: String?
 }
 
 struct EvalList: Decodable {
@@ -95,10 +128,14 @@ struct EvalCase: Decodable {
     var answers: [String]?
     var confirm: String?
     var tier: String?
+    var modules: [String]?
+    var applySuggestions: Bool?
     /// Filled from the raw JSON after decoding.
     var expect: [JSONValue] = []
 
-    enum CodingKeys: String, CodingKey { case id, tags, prompt, setup, open, selected, view, answers, confirm, tier }
+    enum CodingKeys: String, CodingKey { case id, tags, prompt, setup, open, selected, view, answers, confirm, tier, modules, applySuggestions }
+
+    var featureModules: [FeatureModule] { (modules ?? ["focus"]).compactMap(FeatureModule.init(rawValue:)) }
 }
 
 enum Eval {
@@ -133,6 +170,16 @@ enum Eval {
         return LocalDateTime(day, minute: minute)
     }
 
+    static func countdownKind(_ s: String?) throws -> CountdownKind {
+        switch s {
+        case nil, "countdown": .countdown
+        case "anniversary": .anniversary
+        case "birthday": .birthday
+        case "holiday": .holiday
+        default: throw EvalError("bad countdown type \(s!)")
+        }
+    }
+
     static func priority(_ s: String?) -> Priority {
         switch s {
         case "high": .high
@@ -146,6 +193,8 @@ enum Eval {
         "task", "contains", "date", "time", "duration", "list", "section", "tags_include", "tags_exclude", "priority", "status",
         "trashed", "repeat_contains", "reminders", "subtasks", "subtasks_done", "subtask_count", "count", "exists", "emoji", "in",
         "filter", "asked", "no_changes", "navigated",
+        "habit", "checked", "value", "archived", "frequency", "goal", "countdown", "type", "lunar", "suggested", "reasons",
+        "focus_started", "focus_task", "module", "on", "confirmed", "tools_used", "reply_contains", "subtasks_min",
     ]
 }
 
@@ -199,6 +248,19 @@ struct EvalDatabase {
                 if t.status == "done" { _ = try await repo.setCompleted(id, true) }
                 if t.trashed == true { try await repo.trashTask(id) }
             }
+            let eff = repo.efficiencyRepo()
+            for h in w.habits ?? [] {
+                let id = try await eff.addHabit(
+                    name: h.name, goalKind: h.goal == nil ? .once : .count, goal: h.goal ?? 1, unit: h.unit ?? "",
+                    frequency: try h.frequency.map { try #require(parseHabitFrequency($0), "bad frequency \($0)") } ?? .daily,
+                    startDate: now.day - 30)
+                if h.checkedToday == true { try await eff.checkIn(id, on: now.day) }
+                if let v = h.valueToday { try await eff.setCheckinValue(id, on: now.day, value: v) }
+            }
+            for c in w.countdowns ?? [] {
+                _ = try await eff.addCountdown(title: c.title, kind: try Eval.countdownKind(c.type), date: try #require(Day(c.date), "bad date \(c.date)"),
+                                               repeats: c.type == nil || c.type == "countdown" ? .none : .yearly)
+            }
         }
     }
 
@@ -214,12 +276,17 @@ struct EvalDatabase {
         return AssistantContext(
             data: try await db.readTaskData(), now: now, timeZone: Eval.timeZone, view: view,
             openTaskId: try c.open.map { try #require(tasks[$0], "no task \($0)") },
-            selectedTaskIds: try (c.selected ?? []).map { try #require(tasks[$0], "no task \($0)") }, modules: [.focus]
+            selectedTaskIds: try (c.selected ?? []).map { try #require(tasks[$0], "no task \($0)") }, modules: c.featureModules
         )
     }
 }
 
 // MARK: - Checking
+
+struct EvalError: Error, CustomStringConvertible {
+    var description: String
+    init(_ d: String) { description = d }
+}
 
 /// What a run left behind, for the assertions.
 struct EvalOutcome {
@@ -227,6 +294,15 @@ struct EvalOutcome {
     var asked: Bool
     var changed: Bool
     var navigated: [NavigationTarget]
+    var efficiency = EfficiencyData()
+    var today = Day(2026, 12, 3)
+    /// The suggestion cards' items.
+    var suggestions: [SuggestionItem] = []
+    var focus: [FocusRequest] = []
+    var modules: [FeatureModule: Bool] = [:]
+    var confirmed = false
+    var tools: [String] = []
+    var reply = ""
 }
 
 /// The failures of `assertion` (empty: it holds).
@@ -240,6 +316,60 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
     }
     if a["no_changes"]?.boolValue == true {
         return o.changed ? ["不该改动却改了"] : []
+    }
+    if let s = a["suggested"]?.boolValue {
+        if s != !o.suggestions.isEmpty { return [s ? "没有给建议卡片" : "不该给建议却给了"] }
+        if a["reasons"]?.boolValue == true, o.suggestions.contains(where: { ($0.reason ?? "").isEmpty }) { return ["有建议没写理由"] }
+        return []
+    }
+    if let started = a["focus_started"]?.boolValue {
+        if started != !o.focus.isEmpty { return [started ? "没有开始专注" : "不该开始专注"] }
+        if let t = a["focus_task"]?.stringValue, !o.focus.contains(where: { $0.taskTitle == t }) {
+            return ["专注没有关联“\(t)”（关联了 \(o.focus.map { $0.taskTitle ?? "无" })）"]
+        }
+        return []
+    }
+    if let m = a["module"]?.stringValue {
+        let want = a["on"]?.boolValue ?? true
+        let have = FeatureModule(rawValue: m).flatMap { o.modules[$0] }
+        return have == want ? [] : ["模块 \(m) 没有\(want ? "打开" : "关闭")"]
+    }
+    if let c = a["confirmed"]?.boolValue {
+        return c == o.confirmed ? [] : [c ? "没有让用户确认" : "不该让用户确认"]
+    }
+    if let tools = a["tools_used"]?.arrayValue?.compactMap(\.stringValue) {
+        let missing = tools.filter { !o.tools.contains($0) }
+        return missing.isEmpty ? [] : ["没有调 \(missing.joined(separator: "、"))（调了 \(o.tools.joined(separator: "、"))）"]
+    }
+    if let words = a["reply_contains"]?.arrayValue?.compactMap(\.stringValue) {
+        return words.contains(where: o.reply.contains) ? [] : ["回答里没有 \(words.joined(separator: " / "))：\(o.reply.prefix(80))"]
+    }
+    if let name = a["habit"]?.stringValue {
+        let pool = o.efficiency.habits
+        let found = pool.first { $0.name == name } ?? pool.first { $0.name.contains(name) }
+        let want = a["exists"]?.boolValue ?? true
+        guard let h = found else { return want ? ["没有习惯“\(name)”"] : [] }
+        if !want { return ["习惯“\(name)”还在"] }
+        let c = o.efficiency.checkins.first { $0.habitId == h.id && $0.day == o.today }
+        if let ch = a["checked"]?.boolValue, (c?.isDone ?? false) != ch { return [ch ? "“\(h.name)”今天没打卡" : "“\(h.name)”今天还是打了卡"] }
+        if let v = a["value"]?.doubleValue, c?.value != v { return ["“\(h.name)”今天是 \(c?.value ?? 0)，应为 \(v)"] }
+        if let ar = a["archived"]?.boolValue, (h.archivedAt != nil) != ar { return [ar ? "“\(h.name)”没归档" : "“\(h.name)”归档了"] }
+        if let f = a["frequency"]?.stringValue, describeHabitFrequency(h.frequency) != f {
+            return ["“\(h.name)”是\(describeHabitFrequency(h.frequency))，应为\(f)"]
+        }
+        if let g = a["goal"]?.doubleValue, h.goal != g { return ["“\(h.name)”的目标是 \(h.goal)，应为 \(g)"] }
+        return []
+    }
+    if let title = a["countdown"]?.stringValue {
+        let pool = o.efficiency.countdowns
+        let found = pool.first { $0.title == title } ?? pool.first { $0.title.contains(title) }
+        let want = a["exists"]?.boolValue ?? true
+        guard let c = found else { return want ? ["没有倒数日“\(title)”"] : [] }
+        if !want { return ["倒数日“\(title)”还在"] }
+        if let d = a["date"]?.stringValue, c.date.key != d { return ["“\(c.title)”的日期是 \(c.date.key)，应为 \(d)"] }
+        if let t = a["type"]?.stringValue, (try? Eval.countdownKind(t)) != c.kind { return ["“\(c.title)”是\(c.kind.name)，不是 \(t)"] }
+        if let l = a["lunar"]?.boolValue, c.lunar != l { return ["“\(c.title)”" + (l ? "不是农历" : "是农历")] }
+        return []
     }
     if let name = a["navigated"]?.stringValue {
         let ids = Set(lists.filter { $0.name == name }.map(\.id))
@@ -315,6 +445,7 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
             return "子任务“\(s)”没勾上"
         }
         if let n = a["subtask_count"]?.intValue, items.count != n { return "有 \(items.count) 个子任务，应为 \(n)" }
+        if let n = a["subtasks_min"]?.intValue, items.count < n { return "只有 \(items.count) 个子任务，应至少 \(n)" }
         return nil
     }
 
@@ -342,6 +473,7 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
             #expect(!c.expect.isEmpty, "\(c.id) has no assertions")
             #expect(c.confirm == nil || ["all", "none"].contains(c.confirm!), "\(c.id) confirm")
             #expect(c.tier == nil || LLMTier(rawValue: c.tier!) != nil, "\(c.id) tier")
+            #expect(c.featureModules.count == (c.modules ?? ["focus"]).count, "\(c.id) modules")
             for a in c.expect {
                 let keys = Set(a.object?.keys ?? [])
                 #expect(!keys.isEmpty && keys.isSubset(of: Eval.assertionKeys), "\(c.id): unknown keys \(keys.subtracting(Eval.assertionKeys))")
@@ -372,14 +504,48 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
         #expect(check(#"{"asked":true}"#) == ["没有追问"])
     }
 
+    @Test("the checker: habits, countdowns, suggestions, focus, modules, tools, reply")
+    func checkerEfficiency() async throws {
+        let file = try Eval.load()
+        let now = try Eval.now(file)
+        let setup = try #require(JSONValue(parsing: #"""
+        {"habits":[{"name":"跑步","checked_today":true},{"name":"喝水","goal":8,"unit":"杯","value_today":3,"frequency":"每周一三五"}],
+         "countdowns":[{"title":"妈妈生日","date":"1965-04-12","type":"birthday"}]}
+        """#))
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let world = try await EvalDatabase([file.base, try decoder.decode(EvalWorld.self, from: setup.encodedData)], now: now)
+        let o = EvalOutcome(
+            data: try await world.db.readTaskData(), asked: false, changed: false, navigated: [],
+            efficiency: try await world.db.readEfficiencyData(), today: now.day,
+            suggestions: [SuggestionItem(id: 0, summary: "写周报改到今天", reason: "明天到期")],
+            focus: [FocusRequest(taskId: "x", taskTitle: "写周报")], modules: [.habits: true], confirmed: true,
+            tools: ["plan_day", "suggest_changes"], reply: "生活清单拖得最多")
+        func check(_ text: String) -> [String] { evalCheck(JSONValue(parsing: text)!, o) }
+        #expect(check(#"{"habit":"跑步","checked":true}"#) == [])
+        #expect(check(#"{"habit":"喝水","checked":false,"value":3,"goal":8,"frequency":"每周一、三、五"}"#) == [])
+        #expect(check(#"{"habit":"跑","checked":false}"#) == ["“跑步”今天还是打了卡"])
+        #expect(check(#"{"habit":"读书","exists":false}"#) == [] && check(#"{"habit":"读书"}"#) == ["没有习惯“读书”"])
+        #expect(check(#"{"countdown":"生日","type":"birthday","date":"1965-04-12","lunar":false}"#) == [])
+        #expect(check(#"{"suggested":true,"reasons":true}"#) == [])
+        #expect(check(#"{"focus_started":true,"focus_task":"写周报"}"#) == [])
+        #expect(check(#"{"module":"habits","on":true}"#) == [] && check(#"{"module":"countdowns"}"#) == ["模块 countdowns 没有打开"])
+        #expect(check(#"{"confirmed":true}"#) == [])
+        #expect(check(#"{"tools_used":["plan_day"]}"#) == [])
+        #expect(check(#"{"tools_used":["get_stats"]}"#) == ["没有调 get_stats（调了 plan_day、suggest_changes）"])
+        #expect(check(#"{"reply_contains":["工作","生活"]}"#) == [])
+        #expect(check(#"{"task":"项目方案","subtasks_min":2}"#) == [] && check(#"{"task":"项目方案","subtasks_min":3}"#) != [])
+    }
+
     @Test("live: the cases against a real model", .enabled(if: EvalSettings.current != nil))
     func live() async throws {
         let settings = try #require(EvalSettings.current)
         let file = try Eval.load()
         let now = try Eval.now(file)
         let client = OpenAICompatibleClient(
-            endpoint: .custom(baseURL: settings.baseURL, key: settings.key, fastModel: settings.model, smartModel: settings.smartModel,
-                              fastExtra: settings.extra, smartExtra: settings.extra),
+            endpoint: settings.serverToken.map { .server(url: settings.baseURL, token: $0) }
+                ?? .custom(baseURL: settings.baseURL, key: settings.key, fastModel: settings.model, smartModel: settings.smartModel,
+                           fastExtra: settings.extra, smartExtra: settings.extra),
             timeout: 120
         )
         let cases = file.cases.filter { settings.only.isEmpty || settings.only.contains($0.id) }
@@ -388,15 +554,17 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
         let started = Date()
         for c in cases {
             let world = try await EvalDatabase([file.base] + (c.setup.map { [$0] } ?? []), now: now)
-            let bridge = await FakeBridge()
+            let bridge = await FullBridge()
             let session = AssistantSession(client: client, repo: world.repo, bridge: bridge, clock: { [now = world.now] in now })
             let answers = Mutex(c.answers ?? [])
             let asked = Mutex(false)
+            let confirmed = Mutex(false)
             let confirmAll = c.confirm != "none"
             let tier = c.tier.flatMap(LLMTier.init(rawValue:)) ?? settings.tier
             let events = await run(session, c.prompt, try await world.context(c, now: now), tier: tier) { e in
                 switch e {
                 case .needsConfirmation(let r):
+                    confirmed.withLock { $0 = true }
                     if confirmAll { await session.confirm(id: r.id, accepted: Set(r.items.map(\.id))) } else { await session.decline(id: r.id) }
                 case .question(let q):
                     asked.withLock { $0 = true }
@@ -405,15 +573,27 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
                 default: break
                 }
             }
-            let outcome = EvalOutcome(data: try await world.db.readTaskData(), asked: asked.withLock { $0 },
-                                      changed: !events.changes.isEmpty, navigated: await bridge.opened)
+            let cards = events.compactMap { if case .suggestion(let s) = $0 { s } else { nil } }
+            var applied: [RecordedChange] = []
+            if c.applySuggestions == true {
+                for card in cards {
+                    let r = try await session.apply(suggestion: card.id, accepted: Set(card.items.map(\.id)))
+                    applied += r?.changeSet.changes ?? []
+                }
+            }
+            let outcome = EvalOutcome(
+                data: try await world.db.readTaskData(), asked: asked.withLock { $0 }, changed: !events.changes.isEmpty,
+                navigated: await bridge.opened, efficiency: try await world.db.readEfficiencyData(), today: now.day,
+                suggestions: cards.flatMap(\.items), focus: await bridge.focus, modules: await bridge.modules,
+                confirmed: confirmed.withLock { $0 }, tools: events.finishedSteps.map(\.tool), reply: events.result?.text ?? "")
             let failures = c.expect.flatMap { evalCheck($0, outcome) } + (events.result?.error.map { ["出错：\($0.message)"] } ?? [])
             if failures.isEmpty { passed += 1 }
             print((failures.isEmpty ? "✓ " : "✗ ") + c.id + (failures.isEmpty ? "" : "\n    " + failures.joined(separator: "\n    ")))
             report.append(.fields([
                 ("id", .string(c.id)), ("passed", .bool(failures.isEmpty)), ("failures", .array(failures.map(JSONValue.string))),
                 ("steps", .array(events.finishedSteps.map { .string($0.label) })), ("reply", .string(events.result?.text ?? "")),
-                ("changes", .array(events.changes.map { .string("\($0.title)：\($0.marks.joined(separator: "；"))") })),
+                ("changes", .array((events.changes + applied).map { .string("\($0.title)：\($0.marks.joined(separator: "；"))") })),
+                ("suggestions", .array(cards.flatMap(\.items).map { .string($0.summary + ($0.reason.map { "（\($0)）" } ?? "")) })),
             ]))
         }
         let rate = cases.isEmpty ? 0 : Double(passed) / Double(cases.count)
@@ -442,18 +622,24 @@ struct EvalSettings: Sendable {
     var only: Set<String>
     var reportPath: String?
     var minRate: Double?
+    /// Through an OpenTodo server (`OT_AI_BASE_URL` is its address) with a
+    /// session token: the app's own path, quota and all.
+    var serverToken: String?
 
     static var current: EvalSettings? {
         let env = ProcessInfo.processInfo.environment
         func value(_ name: String) -> String? { env[name].flatMap { $0.isEmpty ? nil : $0 } }
-        guard value("OT_AI_EVAL") == "1", let base = value("OT_AI_BASE_URL"), let key = value("OT_AI_KEY"),
-              let model = value("OT_AI_MODEL") else { return nil }
+        guard value("OT_AI_EVAL") == "1", let base = value("OT_AI_BASE_URL") else { return nil }
+        let token = value("OT_AI_SERVER_TOKEN")
+        guard token != nil || (value("OT_AI_KEY") != nil && value("OT_AI_MODEL") != nil) else { return nil }
+        let model = token == nil ? value("OT_AI_MODEL")! : "服务器 \(base)"
         return EvalSettings(
-            baseURL: base, key: key, model: model, smartModel: value("OT_AI_SMART_MODEL") ?? model,
+            baseURL: base, key: value("OT_AI_KEY") ?? "", model: model, smartModel: value("OT_AI_SMART_MODEL") ?? model,
             tier: value("OT_AI_TIER").flatMap(LLMTier.init(rawValue:)) ?? .fast,
             extra: value("OT_AI_EXTRA").flatMap { JSONValue(parsing: $0)?.object } ?? JSONObject(),
             only: Set((value("OT_AI_EVAL_CASES") ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }),
-            reportPath: value("OT_AI_EVAL_REPORT"), minRate: value("OT_AI_EVAL_MIN").flatMap(Double.init)
+            reportPath: value("OT_AI_EVAL_REPORT"), minRate: value("OT_AI_EVAL_MIN").flatMap(Double.init),
+            serverToken: token
         )
     }
 }

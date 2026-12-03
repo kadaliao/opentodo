@@ -15,8 +15,13 @@
 //     }
 //
 // Things that have to happen on the main actor through the app's screens
-// (opening a view) go through `UIBridge`; without one (Siri) the tool says
-// it can't be done here.
+// (opening a view, starting focus, changing settings) go through
+// `UIBridge`; without one (Siri), or with a bridge that doesn't do that
+// yet, the tool says it can't be done here.
+//
+// Statistics and planning (get_stats, get_schedule, plan_day) are in
+// `ToolExecutor+Insights.swift`; habits, countdowns, focus and settings in
+// `ToolExecutor+Efficiency.swift`.
 //
 // Not Sendable: it belongs to one `AssistantSession` and runs on its actor.
 
@@ -35,12 +40,61 @@ public enum NavigationTarget: Sendable, Hashable {
     case calendar(day: Day?, mode: String?)
 }
 
+/// How the `focus` tool wants a focus started.
+public struct FocusRequest: Sendable, Hashable {
+    /// The task to focus on (nil: none).
+    public var taskId: String?
+    /// Its title, for the card.
+    public var taskTitle: String?
+    /// The pomodoro's length; nil: the person's setting.
+    public var minutes: Int?
+    /// Count up (正计时) instead of a pomodoro.
+    public var stopwatch: Bool
+
+    public init(taskId: String? = nil, taskTitle: String? = nil, minutes: Int? = nil, stopwatch: Bool = false) {
+        self.taskId = taskId
+        self.taskTitle = taskTitle
+        self.minutes = minutes
+        self.stopwatch = stopwatch
+    }
+}
+
 /// What the app's screens do for the assistant, on the main actor. The UI
-/// model implements it; Siri has none.
+/// model implements it; Siri has none. Each returns nil when it worked,
+/// otherwise why not, in words (the model reads it).
+///
+/// Only `navigate` must be written: the others have default
+/// implementations that say it can't be done here, so a bridge that
+/// doesn't do focus or settings yet still compiles and the tools answer
+/// “这里做不了”.
 @MainActor
 public protocol UIBridge: AnyObject, Sendable {
-    /// Opens `target`. Nil when it worked, otherwise why not, in words.
+    /// Opens `target`.
     func navigate(to target: NavigationTarget) -> String?
+    /// Starts focusing (`EfficiencyModel`'s timer), on `request.taskId`
+    /// when given; already focusing: change what it's on, or say why not.
+    func startFocus(_ request: FocusRequest) -> String?
+    /// Stops the running focus (recording it as the 停止 button does).
+    func stopFocus() -> String?
+    /// Turns a module on or off (`LocalSettings.setModule`, then what the
+    /// settings screen does after it). Refuse turning 专注 off while a
+    /// focus runs.
+    func setModule(_ module: FeatureModule, on: Bool) -> String?
+    /// Saves new task defaults (`LocalSettings.setDefaults`).
+    func setTaskDefaults(_ defaults: TaskDefaults) -> String?
+}
+
+@MainActor
+extension UIBridge {
+    public func startFocus(_ request: FocusRequest) -> String? { UIBridgeDefaults.unavailable }
+    public func stopFocus() -> String? { UIBridgeDefaults.unavailable }
+    public func setModule(_ module: FeatureModule, on: Bool) -> String? { UIBridgeDefaults.unavailable }
+    public func setTaskDefaults(_ defaults: TaskDefaults) -> String? { UIBridgeDefaults.unavailable }
+}
+
+public enum UIBridgeDefaults {
+    /// What a bridge method not written yet answers.
+    public static let unavailable = "这里做不了：应用的这个部分还没接上助手"
 }
 
 // MARK: - Plans and outcomes
@@ -85,6 +139,45 @@ enum WriteOp: Sendable {
     case addFilter(name: String, rule: JSONValue)
     case updateFilter(String, name: String?, rule: JSONValue?)
     case deleteFilter(String)
+    // The efficiency module.
+    /// A tap (a count habit adds `amount`, default its step).
+    case checkIn(habit: String, day: Day, amount: Double?)
+    case setCheckin(habit: String, day: Day, value: Double)
+    case undoCheckin(habit: String, day: Day)
+    case addHabit(HabitDraft)
+    case editHabit(String, HabitEdit)
+    case deleteHabit(String)
+    case addCountdown(CountdownDraft)
+    case editCountdown(String, CountdownEdit)
+    case deleteCountdown(String)
+    // Settings, through the bridge; nothing to undo.
+    case setModule(FeatureModule, Bool)
+    case setDefaults(TaskDefaults)
+}
+
+/// A habit to make (`manage_habits_countdowns`).
+struct HabitDraft: Sendable, Hashable {
+    var name: String
+    var emoji: String?
+    var goalKind: HabitGoalKind = .once
+    var goal: Double = 1
+    var step: Double = 1
+    var unit = ""
+    var frequency: HabitFrequency = .daily
+    var section: HabitSection = .anytime
+    var reminders: [Int] = []
+}
+
+/// A countdown to make.
+struct CountdownDraft: Sendable, Hashable {
+    var title: String
+    var kind: CountdownKind = .countdown
+    var date: Day
+    var lunar = false
+    var repeats: CountdownRepeat = .none
+    var emoji: String?
+    var showInToday = false
+    var pinned = false
 }
 
 struct WriteBatch: Sendable {
@@ -132,6 +225,7 @@ struct ToolError: Error, Sendable {
 
 final class ToolExecutor {
     let repo: TaskRepo
+    let efficiency: EfficiencyRepo
     weak var bridge: (any UIBridge)?
     var refs = RefTable()
     var context: AssistantContext?
@@ -141,12 +235,21 @@ final class ToolExecutor {
     /// 12 tasks split into three calls of 4 still get confirmed. The session
     /// empties it at the start of each turn.
     var changedWithoutConfirmation: Set<String> = []
+    /// Modules turned on or off by `change_settings` this turn: they count
+    /// before the next context says so. Emptied at the start of each turn.
+    var moduleOverrides: [FeatureModule: Bool] = [:]
+    /// The focus this turn started (nil once stopped again); the session
+    /// empties it at the start of each turn.
+    var focusStarted: FocusRequest?
 
     /// The latest data, read at the start of each call.
-    private var data = TaskData()
+    var data = TaskData()
+    /// The efficiency module's rows, read when a tool needs them.
+    var efficiencyData = EfficiencyData()
 
     init(repo: TaskRepo, policy: Policy = Policy(), bridge: (any UIBridge)? = nil) {
         self.repo = repo
+        efficiency = repo.efficiencyRepo()
         self.policy = policy
         self.bridge = bridge
     }
@@ -183,6 +286,14 @@ final class ToolExecutor {
                 guard let q = args["question"]?.stringValue?.trimmed, !q.isEmpty else { throw ToolError("缺少 question") }
                 return .ask(question: q, options: strings(args["options"]))
             case .suggestChanges: return try suggest(args)
+            case .getStats: return .done(try await getStats(args))
+            case .getSchedule: return .done(try getSchedule(args))
+            case .planDay: return .done(try planDay(args))
+            case .listHabitsCountdowns: return .done(try await listHabitsCountdowns(args))
+            case .habitCheckin: return try await habitCheckin(args)
+            case .manageHabitsCountdowns: return try await manageHabitsCountdowns(args)
+            case .focus: return .done(try await focus(args))
+            case .changeSettings: return try changeSettings(args)
             }
         } catch let e as ToolError {
             return .done(failure(e, label: Self.verb(tool)))
@@ -191,7 +302,7 @@ final class ToolExecutor {
         }
     }
 
-    private func failure(_ e: ToolError, label: String) -> ToolOutcome {
+    func failure(_ e: ToolError, label: String) -> ToolOutcome {
         ToolOutcome(content: e.json.encoded(), isError: true, label: label + " · 出错")
     }
 
@@ -209,6 +320,14 @@ final class ToolExecutor {
         case .navigate: "打开"
         case .askUser: "追问"
         case .suggestChanges: "建议"
+        case .getStats: "统计"
+        case .getSchedule: "日程"
+        case .planDay: "计划"
+        case .listHabitsCountdowns: "习惯和倒数日"
+        case .habitCheckin: "打卡"
+        case .manageHabitsCountdowns: "习惯和倒数日"
+        case .focus: "专注"
+        case .changeSettings: "设置"
         }
     }
 
@@ -620,12 +739,14 @@ final class ToolExecutor {
                     throw ToolError("action 要是 create、update、delete，kind 要是 list、section、filter")
                 }
                 out.append(item)
-                labels.append("\(item.summary) \(item.title)")
+                // 删除清单 · 冒烟测试: the action without its details, then the name.
+                let verb = item.summary.split(separator: "（").first.map(String.init) ?? item.summary
+                labels.append("\(verb) · \(item.title)")
             } catch let e as ToolError {
                 errors.append(itemError(i, e, title: op["target"]?.stringValue ?? op["name"]?.stringValue))
             }
         }
-        let label = labels.count == 1 ? "清单 · \(labels[0])" : "清单 · \(out.count) 项"
+        let label = labels.count == 1 ? labels[0] : "清单 · \(out.count) 项"
         return WriteBatch(tool: .manageLists, label: label, items: out, errors: errors,
                           needsConfirmation: policy.needsConfirmation(.manageLists, existingTasks: 0, deletes: deletes))
     }
@@ -701,7 +822,7 @@ final class ToolExecutor {
         var drafts: [SuggestionDraft] = []
         for (i, item) in items.enumerated() {
             guard let summary = item["summary"]?.stringValue?.trimmed, !summary.isEmpty else { throw ToolError("第 \(i + 1) 条缺少 summary") }
-            guard let tool = item["tool"]?.stringValue.flatMap(ToolName.init(rawValue:)), tool.writes else {
+            guard let tool = item["tool"]?.stringValue.flatMap(ToolName.init(rawValue:)), tool.suggestable else {
                 throw ToolError("第 \(i + 1) 条的 tool 要是写工具之一（create_tasks、update_tasks、complete_tasks、trash_tasks、edit_subtasks、manage_lists）")
             }
             guard let args = item["arguments"], args.isObject else { throw ToolError("第 \(i + 1) 条缺少 arguments 对象") }
@@ -713,7 +834,7 @@ final class ToolExecutor {
 
     /// The existing tasks this turn would have touched without asking once
     /// `items` run: those already changed plus these.
-    private func turnCount(_ items: [WriteItem]) -> Int {
+    func turnCount(_ items: [WriteItem]) -> Int {
         changedWithoutConfirmation.union(items.compactMap(\.targetId)).count
     }
 
@@ -743,8 +864,13 @@ final class ToolExecutor {
         data = (try? await repo.database.readTaskData()) ?? data
         var changes: [RecordedChange] = []
         var done: [JSONValue] = []
-        for (n, r) in results.enumerated() {
-            let change = describe(r.done, id: firstChangeId + n)
+        for r in results {
+            guard r.done.subject != nil else {
+                // Settings: no row on the card, nothing to undo.
+                done.append(.fields([("title", .string(r.item.title)), ("change", .string(r.item.summary))]))
+                continue
+            }
+            let change = describe(r.done, id: firstChangeId + changes.count)
             changes.append(change)
             var f: [(String, JSONValue)] = []
             switch change.subject {
@@ -752,6 +878,8 @@ final class ToolExecutor {
             case .list: f.append(("ref", .string(refs.ref(.list, change.targetId))))
             case .section: f.append(("ref", .string(refs.ref(.section, change.targetId))))
             case .filter: f.append(("ref", .string(refs.ref(.filter, change.targetId))))
+            case .habit: f.append(("ref", .string(refs.ref(.habit, change.targetId))))
+            case .countdown: f.append(("ref", .string(refs.ref(.countdown, change.targetId))))
             }
             f.append(("title", .string(change.title)))
             f.append(("change", .string(change.marks.isEmpty ? "没有变化" : change.marks.joined(separator: "，"))))
@@ -770,9 +898,9 @@ final class ToolExecutor {
                            label: label, changes: changes)
     }
 
-    /// What a write did.
-    private struct Executed {
-        var subject: RecordedChange.Subject
+    /// What a write did. No subject: a setting (no row on the card).
+    struct Executed {
+        var subject: RecordedChange.Subject?
         var targetId: String
         var diff: RowDiff
         var skipped = false
@@ -824,13 +952,15 @@ final class ToolExecutor {
             return Executed(subject: .filter, targetId: id, diff: try await repo.updateFilterRecorded(id, name: name, rule: rule?.encoded()))
         case .deleteFilter(let id):
             return Executed(subject: .filter, targetId: id, diff: try await repo.deleteFilterRecorded(id))
+        default:
+            return try await executeEfficiency(op)
         }
     }
 
     private func describe(_ e: Executed, id: Int) -> RecordedChange {
         let sections = Dictionary(data.sections.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let diff = e.diff
-        switch e.subject {
+        switch e.subject ?? .task {
         case .task:
             var marks: [String] = []
             if let change = diff.task(e.targetId) {
@@ -866,15 +996,25 @@ final class ToolExecutor {
                 renamed: c.flatMap { c in c.before.map { ($0.name, c.after?.name ?? $0.name) } }, noun: "过滤器")
             if let c, !c.isCreated, c.before?.rule != c.after?.rule { marks.append("改了条件") }
             return RecordedChange(id: id, subject: .filter, targetId: e.targetId, title: c?.after?.name ?? "", marks: marks, diff: diff)
+        case .habit:
+            let h = diff.habit(e.targetId)
+            let name = h?.after?.name ?? efficiencyData.habits.first { $0.id == e.targetId }?.name ?? ""
+            let habit = h?.after ?? efficiencyData.habits.first { $0.id == e.targetId }
+            let marks = ChangeDescriber.habitMarks(h, checkins: diff.checkins, habit: habit, today: today)
+            return RecordedChange(id: id, subject: .habit, targetId: e.targetId, title: name, marks: marks, diff: diff)
+        case .countdown:
+            let c = diff.countdown(e.targetId)
+            return RecordedChange(id: id, subject: .countdown, targetId: e.targetId, title: c?.after?.title ?? "",
+                                  marks: ChangeDescriber.countdownMarks(c, today: today), diff: diff)
         }
     }
 
     // MARK: Looking things up
 
-    private var listsById: [String: TaskList] { Dictionary(data.lists.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+    var listsById: [String: TaskList] { Dictionary(data.lists.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
 
     /// A task by ref (or id); the trash included.
-    private func task(_ v: JSONValue?) throws -> TodoTask {
+    func task(_ v: JSONValue?) throws -> TodoTask {
         guard let s = v?.stringValue?.trimmed, !s.isEmpty else { throw ToolError("缺少任务短号（task）") }
         let id = refs.id(s, .task) ?? s
         guard let t = data.tasks.first(where: { $0.id == id && $0.deletedAt == nil }) else {
@@ -946,7 +1086,7 @@ final class ToolExecutor {
 
     /// Rows whose name is `text` ignoring case; else those search would find
     /// for it (pinyin too: `gz` for 工作).
-    private func match<R>(_ text: String, _ rows: [R], name: KeyPath<R, String>) -> [R] {
+    func match<R>(_ text: String, _ rows: [R], name: KeyPath<R, String>) -> [R] {
         let lower = text.lowercased()
         let exact = rows.filter { $0[keyPath: name].lowercased() == lower }
         if !exact.isEmpty { return exact }
@@ -956,7 +1096,7 @@ final class ToolExecutor {
 
     // MARK: Arguments
 
-    private func when(_ a: JSONValue) throws -> ResolvedWhen? {
+    func when(_ a: JSONValue) throws -> ResolvedWhen? {
         let input = WhenInput(
             when: a["when"]?.stringValue, repeat: a["repeat"]?.stringValue, date: a["date"]?.stringValue,
             time: a["time"]?.stringValue, endDate: a["end_date"]?.stringValue, endTime: a["end_time"]?.stringValue,
@@ -969,7 +1109,7 @@ final class ToolExecutor {
         }
     }
 
-    private func reminders(_ v: JSONValue?, dated: Bool, dueTime: Int?) throws -> [Int] {
+    func reminders(_ v: JSONValue?, dated: Bool, dueTime: Int?) throws -> [Int] {
         let items = v?.arrayValue ?? (v.map { [$0] } ?? [])
         if items.isEmpty { return [] }
         guard dated else { throw ToolError("提醒要有日期：请同时给出 when 或 date") }
@@ -983,7 +1123,7 @@ final class ToolExecutor {
         }
     }
 
-    private func priority(_ s: String) throws -> Priority {
+    func priority(_ s: String) throws -> Priority {
         switch s.trimmed.lowercased() {
         case "high", "高", "3": .high
         case "medium", "中", "2": .medium
@@ -994,7 +1134,7 @@ final class ToolExecutor {
     }
 
     /// A filter date value; a single day becomes a one-day range.
-    private func dateValue(_ s: String) throws -> String {
+    func dateValue(_ s: String) throws -> String {
         let t = s.trimmed
         if DateChoice(rawValue: t) != nil { return t }
         if let d = Day(t) { return FilterDateRange(d, d).value }
@@ -1003,12 +1143,12 @@ final class ToolExecutor {
     }
 
     /// Strings from an array (or a lone string).
-    private func strings(_ v: JSONValue?) -> [String] {
+    func strings(_ v: JSONValue?) -> [String] {
         if let s = v?.stringValue { return [s] }
         return (v?.arrayValue ?? []).compactMap { $0.stringValue ?? $0.intValue.map(String.init) }
     }
 
-    private func itemError(_ index: Int, _ e: ToolError, title: String?) -> JSONValue {
+    func itemError(_ index: Int, _ e: ToolError, title: String?) -> JSONValue {
         var f: [(String, JSONValue)] = [("item", .int(index + 1))]
         if let title { f.append(("title", .string(title))) }
         f.append(("error", .string(e.message)))
@@ -1017,7 +1157,7 @@ final class ToolExecutor {
     }
 }
 
-private func clock(_ minute: Int) -> String {
+func clock(_ minute: Int) -> String {
     let m = ((minute % minutesPerDay) + minutesPerDay) % minutesPerDay
     let h = m / 60, mm = m % 60
     return (h < 10 ? "0" : "") + "\(h):" + (mm < 10 ? "0" : "") + "\(mm)"
