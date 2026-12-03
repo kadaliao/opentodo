@@ -37,19 +37,29 @@ public struct TaskData: Sendable, Hashable {
 extension AppDatabase {
     /// The five tables together, now and after every change to any of them.
     public func observeTaskData() -> DatabaseObservation<TaskData> {
-        observe { db in
-            TaskData(
-                lists: try TaskList.fetchAll(db, sql: "SELECT * FROM task_lists WHERE deleted_at IS NULL ORDER BY sort_order, created_at"),
-                // The two big tables by position (`init(positional:)`).
-                tasks: try Array(Row.fetchCursor(
-                    db, sql: "SELECT \(TodoTask.positionalColumns) FROM tasks WHERE deleted_at IS NULL"
-                ).map(TodoTask.init(positional:))),
-                checklistItems: try Array(Row.fetchCursor(
-                    db, sql: "SELECT \(ChecklistItem.positionalColumns) FROM checklist_items WHERE deleted_at IS NULL ORDER BY sort_order, created_at"
-                ).map(ChecklistItem.init(positional:))),
-                sections: try ListSection.fetchAll(db, sql: "SELECT * FROM list_sections WHERE deleted_at IS NULL ORDER BY sort_order, created_at"),
-                filters: try TaskFilter.fetchAll(db, sql: "SELECT * FROM task_filters WHERE deleted_at IS NULL ORDER BY sort_order, created_at")
-            )
-        }
+        observe { try TaskData.fetch($0) }
+    }
+
+    /// The five tables as they are now, once (for work off the main thread
+    /// that can't wait for the observation, like the AI assistant's tools).
+    public func readTaskData() async throws -> TaskData {
+        try await writer.read { try TaskData.fetch($0) }
+    }
+}
+
+extension TaskData {
+    static func fetch(_ db: Database) throws -> TaskData {
+        TaskData(
+            lists: try TaskList.fetchAll(db, sql: "SELECT * FROM task_lists WHERE deleted_at IS NULL ORDER BY sort_order, created_at"),
+            // The two big tables by position (`init(positional:)`).
+            tasks: try Array(Row.fetchCursor(
+                db, sql: "SELECT \(TodoTask.positionalColumns) FROM tasks WHERE deleted_at IS NULL"
+            ).map(TodoTask.init(positional:))),
+            checklistItems: try Array(Row.fetchCursor(
+                db, sql: "SELECT \(ChecklistItem.positionalColumns) FROM checklist_items WHERE deleted_at IS NULL ORDER BY sort_order, created_at"
+            ).map(ChecklistItem.init(positional:))),
+            sections: try ListSection.fetchAll(db, sql: "SELECT * FROM list_sections WHERE deleted_at IS NULL ORDER BY sort_order, created_at"),
+            filters: try TaskFilter.fetchAll(db, sql: "SELECT * FROM task_filters WHERE deleted_at IS NULL ORDER BY sort_order, created_at")
+        )
     }
 }

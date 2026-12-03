@@ -47,7 +47,7 @@ public struct TaskMove: Sendable, Hashable {
 public final class TaskRepo: Sendable {
     public let database: AppDatabase
     private let clock: @Sendable () -> Date
-    private let defaults: @Sendable () -> TaskDefaults
+    let defaults: @Sendable () -> TaskDefaults
     private let tokens: (any TokenStore)?
     public let timeZone: TimeZone
 
@@ -103,9 +103,23 @@ public final class TaskRepo: Sendable {
         repeatFrom: RepeatFrom = .dueDate
     ) async throws -> String {
         let id = id ?? newId()
+        let task = makeTask(
+            id: id, title: title, listId: listId, sectionId: sectionId, dueDate: dueDate, dueTime: dueTime,
+            duration: duration, tags: tags, priority: priority, reminders: reminders, repeatRule: repeatRule,
+            repeatFrom: repeatFrom
+        )
+        try await write { try task.insert($0) }
+        return id
+    }
+
+    /// The row `addTask` inserts.
+    func makeTask(
+        id: String, title: String, listId: String, sectionId: String?, dueDate: Day?, dueTime: Int?, duration: Int?,
+        tags: [String], priority: Priority, reminders: [Int], repeatRule: String?, repeatFrom: RepeatFrom
+    ) -> TodoTask {
         let now = self.now
         let dated = dueDate != nil
-        let task = TodoTask(
+        return TodoTask(
             id: id, listId: listId, sectionId: sectionId, title: title, priority: priority,
             dueDate: dueDate, dueTime: dated ? dueTime : nil,
             duration: dated ? normalizeDuration(dueTime, duration) : nil,
@@ -113,8 +127,6 @@ public final class TaskRepo: Sendable {
             repeatFrom: dated ? repeatFrom : .dueDate, sortOrder: -Double(now),
             createdAt: now, updatedAt: now
         )
-        try await write { try task.insert($0) }
-        return id
     }
 
     /// Changes a task with `change`, stamping it (`updateTask`). Nothing
@@ -358,17 +370,19 @@ public final class TaskRepo: Sendable {
     /// as usual.
     @discardableResult
     public func setCompleted(_ id: String, _ done: Bool) async throws -> RepeatCompletion? {
-        try await write { db in
-            if done, let t = try TodoTask.fetchOne(db, key: id), t.status == .open, let advance = self.advance(t) {
-                return try self.finishOccurrence(db, t, advance)
-            }
-            let now = self.now
-            try self.update(db, id) {
-                $0.status = done ? .done : .open
-                $0.completedAt = done ? now : nil
-            }
-            return nil
+        try await write { try self.setCompleted($0, id, done) }
+    }
+
+    func setCompleted(_ db: Database, _ id: String, _ done: Bool) throws -> RepeatCompletion? {
+        if done, let t = try TodoTask.fetchOne(db, key: id), t.status == .open, let advance = advance(t) {
+            return try finishOccurrence(db, t, advance)
         }
+        let now = self.now
+        try update(db, id) {
+            $0.status = done ? .done : .open
+            $0.completedAt = done ? now : nil
+        }
+        return nil
     }
 
     func advance(_ t: TodoTask) -> RepeatAdvance? {
@@ -379,7 +393,7 @@ public final class TaskRepo: Sendable {
     /// Ids of finished occurrences are derived from the task and the date,
     /// so two devices finishing the same occurrence offline end up with one
     /// copy.
-    private func finishOccurrence(_ db: Database, _ t: TodoTask, _ advance: RepeatAdvance) throws -> RepeatCompletion {
+    func finishOccurrence(_ db: Database, _ t: TodoTask, _ advance: RepeatAdvance) throws -> RepeatCompletion {
         let now = self.now
         let copyId = Ids.occurrenceId(of: t.id, dueDate: t.dueDate)
         // Upsert: undo leaves a tombstone under the same id.
@@ -424,16 +438,18 @@ public final class TaskRepo: Sendable {
 
     /// Puts a repeating task back the way it was before `c`.
     public func undoRepeatCompletion(_ c: RepeatCompletion) async throws {
-        try await write { db in
-            try self.update(db, c.before.id) {
-                $0.dueDate = c.before.dueDate
-                $0.repeatRule = c.before.repeatRule
-            }
-            try self.setChecklistDone(db, c.reopenedItemIds, true)
-            let now = self.now
-            try self.update(db, c.copyId) { $0.deletedAt = now }
-            try self.tombstoneChecklists(db, [c.copyId])
+        try await write { try self.undoRepeatCompletion($0, c) }
+    }
+
+    func undoRepeatCompletion(_ db: Database, _ c: RepeatCompletion) throws {
+        try update(db, c.before.id) {
+            $0.dueDate = c.before.dueDate
+            $0.repeatRule = c.before.repeatRule
         }
+        try setChecklistDone(db, c.reopenedItemIds, true)
+        let now = self.now
+        try update(db, c.copyId) { $0.deletedAt = now }
+        try tombstoneChecklists(db, [c.copyId])
     }
 
     /// Skips this occurrence of a repeating task: it moves to the next date
@@ -441,29 +457,31 @@ public final class TaskRepo: Sendable {
     /// Returns the new date, or nil if the series is over.
     @discardableResult
     public func skipOccurrence(_ id: String) async throws -> Day? {
-        try await write { db in
-            guard let t = try TodoTask.fetchOne(db, key: id) else { return nil }
-            guard let advance = self.advance(t) else {
-                let now = self.now
-                try self.update(db, id) {
-                    $0.status = .wontDo
-                    $0.completedAt = now
-                }
-                return nil
-            }
-            let items = try String.fetchAll(
-                db, sql: "SELECT id FROM checklist_items WHERE task_id = ? AND deleted_at IS NULL AND done = 1", arguments: [id]
-            )
-            try self.setChecklistDone(db, items, false)
-            try self.update(db, id) {
-                $0.dueDate = advance.date
-                $0.repeatRule = advance.rule.description
-            }
-            return advance.date
-        }
+        try await write { try self.skipOccurrence($0, id) }
     }
 
-    private func setChecklistDone(_ db: Database, _ ids: [String], _ done: Bool) throws {
+    func skipOccurrence(_ db: Database, _ id: String) throws -> Day? {
+        guard let t = try TodoTask.fetchOne(db, key: id) else { return nil }
+        guard let advance = advance(t) else {
+            let now = self.now
+            try update(db, id) {
+                $0.status = .wontDo
+                $0.completedAt = now
+            }
+            return nil
+        }
+        let items = try String.fetchAll(
+            db, sql: "SELECT id FROM checklist_items WHERE task_id = ? AND deleted_at IS NULL AND done = 1", arguments: [id]
+        )
+        try setChecklistDone(db, items, false)
+        try update(db, id) {
+            $0.dueDate = advance.date
+            $0.repeatRule = advance.rule.description
+        }
+        return advance.date
+    }
+
+    func setChecklistDone(_ db: Database, _ ids: [String], _ done: Bool) throws {
         guard !ids.isEmpty else { return }
         try db.execute(
             sql: "UPDATE checklist_items SET done = ?, updated_at = ?, dirty = 1 WHERE id IN (\(databaseQuestionMarks(count: ids.count)))",
@@ -505,7 +523,7 @@ public final class TaskRepo: Sendable {
         }
     }
 
-    private func tombstoneChecklists(_ db: Database, _ taskIds: [String]) throws {
+    func tombstoneChecklists(_ db: Database, _ taskIds: [String]) throws {
         guard !taskIds.isEmpty else { return }
         let now = self.now
         try db.execute(
@@ -522,45 +540,53 @@ public final class TaskRepo: Sendable {
     @discardableResult
     public func addList(_ name: String, emoji: String? = nil, color: Int? = nil, id: String? = nil) async throws -> String {
         let id = id ?? newId()
-        let now = self.now
-        let list = TaskList(id: id, name: name, emoji: emoji, color: color, sortOrder: Double(now), createdAt: now, updatedAt: now)
-        try await write { try list.insert($0) }
+        try await write { try self.addList($0, name, emoji: emoji, color: color, id: id) }
         return id
+    }
+
+    func addList(_ db: Database, _ name: String, emoji: String?, color: Int?, id: String) throws {
+        let now = self.now
+        try TaskList(id: id, name: name, emoji: emoji, color: color, sortOrder: Double(now), createdAt: now, updatedAt: now).insert(db)
     }
 
     /// Nil leaves a field as it is; `emoji: .some(nil)` / `color: .some(nil)`
     /// take the icon / colour away.
     public func updateList(_ id: String, name: String? = nil, emoji: String?? = nil, color: Int?? = nil,
                            sortOrder: Double? = nil) async throws {
-        try await write { db in
-            guard var l = try TaskList.fetchOne(db, key: id) else { return }
-            if let name { l.name = name }
-            if let emoji { l.emoji = emoji }
-            if let color { l.color = color }
-            if let sortOrder { l.sortOrder = sortOrder }
-            l.updatedAt = self.now
-            l.dirty = true
-            try l.update(db)
-        }
+        try await write { try self.updateList($0, id, name: name, emoji: emoji, color: color, sortOrder: sortOrder) }
+    }
+
+    func updateList(_ db: Database, _ id: String, name: String? = nil, emoji: String?? = nil, color: Int?? = nil,
+                    sortOrder: Double? = nil) throws {
+        guard var l = try TaskList.fetchOne(db, key: id) else { return }
+        if let name { l.name = name }
+        if let emoji { l.emoji = emoji }
+        if let color { l.color = color }
+        if let sortOrder { l.sortOrder = sortOrder }
+        l.updatedAt = now
+        l.dirty = true
+        try l.update(db)
     }
 
     /// Deletes the list and its sections, and moves its tasks to the trash.
     public func deleteList(_ id: String) async throws {
-        try await write { db in
-            let now = self.now
-            try db.execute(
-                sql: "UPDATE list_sections SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE list_id = ? AND deleted_at IS NULL",
-                arguments: [now, now, id]
-            )
-            try db.execute(sql: "UPDATE task_lists SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", arguments: [now, now, id])
-            try db.execute(
-                sql: """
-                    UPDATE tasks SET trashed_at = ?, list_id = ?, section_id = NULL, updated_at = ?, dirty = 1
-                    WHERE list_id = ? AND trashed_at IS NULL
-                    """,
-                arguments: [now, inboxListId, now, id]
-            )
-        }
+        try await write { try self.deleteList($0, id) }
+    }
+
+    func deleteList(_ db: Database, _ id: String) throws {
+        let now = self.now
+        try db.execute(
+            sql: "UPDATE list_sections SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE list_id = ? AND deleted_at IS NULL",
+            arguments: [now, now, id]
+        )
+        try db.execute(sql: "UPDATE task_lists SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", arguments: [now, now, id])
+        try db.execute(
+            sql: """
+                UPDATE tasks SET trashed_at = ?, list_id = ?, section_id = NULL, updated_at = ?, dirty = 1
+                WHERE list_id = ? AND trashed_at IS NULL
+                """,
+            arguments: [now, inboxListId, now, id]
+        )
     }
 
     // MARK: - Sections
@@ -569,38 +595,44 @@ public final class TaskRepo: Sendable {
     @discardableResult
     public func addSection(_ listId: String, _ name: String, id: String? = nil) async throws -> String {
         let id = id ?? newId()
-        let now = self.now
-        try await write { db in
-            let last = try Double.fetchOne(
-                db,
-                sql: "SELECT sort_order FROM list_sections WHERE list_id = ? AND deleted_at IS NULL ORDER BY sort_order DESC LIMIT 1",
-                arguments: [listId]
-            )
-            try ListSection(id: id, listId: listId, name: name, sortOrder: last.map { $0 + 1024 } ?? 0, createdAt: now, updatedAt: now)
-                .insert(db)
-        }
+        try await write { try self.addSection($0, listId, name, id: id) }
         return id
+    }
+
+    func addSection(_ db: Database, _ listId: String, _ name: String, id: String) throws {
+        let now = self.now
+        let last = try Double.fetchOne(
+            db,
+            sql: "SELECT sort_order FROM list_sections WHERE list_id = ? AND deleted_at IS NULL ORDER BY sort_order DESC LIMIT 1",
+            arguments: [listId]
+        )
+        try ListSection(id: id, listId: listId, name: name, sortOrder: last.map { $0 + 1024 } ?? 0, createdAt: now, updatedAt: now)
+            .insert(db)
     }
 
     /// Nil leaves a field as it is.
     public func updateSection(_ id: String, name: String? = nil, sortOrder: Double? = nil) async throws {
-        try await write { db in
-            guard var s = try ListSection.fetchOne(db, key: id) else { return }
-            if let name { s.name = name }
-            if let sortOrder { s.sortOrder = sortOrder }
-            s.updatedAt = self.now
-            s.dirty = true
-            try s.update(db)
-        }
+        try await write { try self.updateSection($0, id, name: name, sortOrder: sortOrder) }
+    }
+
+    func updateSection(_ db: Database, _ id: String, name: String? = nil, sortOrder: Double? = nil) throws {
+        guard var s = try ListSection.fetchOne(db, key: id) else { return }
+        if let name { s.name = name }
+        if let sortOrder { s.sortOrder = sortOrder }
+        s.updatedAt = now
+        s.dirty = true
+        try s.update(db)
     }
 
     /// Deletes the section; its tasks stay in the list, under 未分组.
     public func deleteSection(_ id: String) async throws {
-        try await write { db in
-            let now = self.now
-            try db.execute(sql: "UPDATE list_sections SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", arguments: [now, now, id])
-            try db.execute(sql: "UPDATE tasks SET section_id = NULL, updated_at = ?, dirty = 1 WHERE section_id = ?", arguments: [now, id])
-        }
+        try await write { try self.deleteSection($0, id) }
+    }
+
+    func deleteSection(_ db: Database, _ id: String) throws {
+        let now = self.now
+        try db.execute(sql: "UPDATE list_sections SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", arguments: [now, now, id])
+        try db.execute(sql: "UPDATE tasks SET section_id = NULL, updated_at = ?, dirty = 1 WHERE section_id = ?", arguments: [now, id])
     }
 
     // MARK: - Filters
@@ -609,31 +641,38 @@ public final class TaskRepo: Sendable {
     @discardableResult
     public func addFilter(_ name: String, _ rule: String, id: String? = nil) async throws -> String {
         let id = id ?? newId()
-        let now = self.now
-        let filter = TaskFilter(id: id, name: name, rule: rule, sortOrder: Double(now), createdAt: now, updatedAt: now)
-        try await write { try filter.insert($0) }
+        try await write { try self.addFilter($0, name, rule, id: id) }
         return id
+    }
+
+    func addFilter(_ db: Database, _ name: String, _ rule: String, id: String) throws {
+        let now = self.now
+        try TaskFilter(id: id, name: name, rule: rule, sortOrder: Double(now), createdAt: now, updatedAt: now).insert(db)
     }
 
     /// Nil leaves a field as it is.
     public func updateFilter(_ id: String, name: String? = nil, rule: String? = nil, sortOrder: Double? = nil) async throws {
-        try await write { db in
-            guard var f = try TaskFilter.fetchOne(db, key: id) else { return }
-            if let name { f.name = name }
-            if let rule { f.rule = rule }
-            if let sortOrder { f.sortOrder = sortOrder }
-            f.updatedAt = self.now
-            f.dirty = true
-            try f.update(db)
-        }
+        try await write { try self.updateFilter($0, id, name: name, rule: rule, sortOrder: sortOrder) }
+    }
+
+    func updateFilter(_ db: Database, _ id: String, name: String? = nil, rule: String? = nil, sortOrder: Double? = nil) throws {
+        guard var f = try TaskFilter.fetchOne(db, key: id) else { return }
+        if let name { f.name = name }
+        if let rule { f.rule = rule }
+        if let sortOrder { f.sortOrder = sortOrder }
+        f.updatedAt = now
+        f.dirty = true
+        try f.update(db)
     }
 
     /// Deletes the filter; its tasks stay where they are.
     public func deleteFilter(_ id: String) async throws {
+        try await write { try self.deleteFilter($0, id) }
+    }
+
+    func deleteFilter(_ db: Database, _ id: String) throws {
         let now = self.now
-        try await write { db in
-            try db.execute(sql: "UPDATE task_filters SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", arguments: [now, now, id])
-        }
+        try db.execute(sql: "UPDATE task_filters SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", arguments: [now, now, id])
     }
 
     // MARK: - Checklist
@@ -641,30 +680,37 @@ public final class TaskRepo: Sendable {
     @discardableResult
     public func addChecklistItem(_ taskId: String, _ title: String) async throws -> String {
         let id = newId()
-        let now = self.now
-        let item = ChecklistItem(id: id, taskId: taskId, title: title, sortOrder: Double(now), createdAt: now, updatedAt: now)
-        try await write { try item.insert($0) }
+        try await write { try self.addChecklistItem($0, taskId, title, id: id) }
         return id
+    }
+
+    func addChecklistItem(_ db: Database, _ taskId: String, _ title: String, id: String) throws {
+        let now = self.now
+        try ChecklistItem(id: id, taskId: taskId, title: title, sortOrder: Double(now), createdAt: now, updatedAt: now).insert(db)
     }
 
     /// Nil leaves a field as it is.
     public func updateChecklistItem(_ id: String, title: String? = nil, done: Bool? = nil, sortOrder: Double? = nil) async throws {
-        try await write { db in
-            guard var c = try ChecklistItem.fetchOne(db, key: id) else { return }
-            if let title { c.title = title }
-            if let done { c.done = done }
-            if let sortOrder { c.sortOrder = sortOrder }
-            c.updatedAt = self.now
-            c.dirty = true
-            try c.update(db)
-        }
+        try await write { try self.updateChecklistItem($0, id, title: title, done: done, sortOrder: sortOrder) }
+    }
+
+    func updateChecklistItem(_ db: Database, _ id: String, title: String? = nil, done: Bool? = nil, sortOrder: Double? = nil) throws {
+        guard var c = try ChecklistItem.fetchOne(db, key: id) else { return }
+        if let title { c.title = title }
+        if let done { c.done = done }
+        if let sortOrder { c.sortOrder = sortOrder }
+        c.updatedAt = now
+        c.dirty = true
+        try c.update(db)
     }
 
     public func deleteChecklistItem(_ id: String) async throws {
+        try await write { try self.deleteChecklistItem($0, id) }
+    }
+
+    func deleteChecklistItem(_ db: Database, _ id: String) throws {
         let now = self.now
-        try await write { db in
-            try db.execute(sql: "UPDATE checklist_items SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", arguments: [now, now, id])
-        }
+        try db.execute(sql: "UPDATE checklist_items SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", arguments: [now, now, id])
     }
 
     // MARK: - First run
