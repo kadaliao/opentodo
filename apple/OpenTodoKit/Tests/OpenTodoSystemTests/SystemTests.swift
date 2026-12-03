@@ -17,7 +17,12 @@ private func task(_ id: String, _ title: String = "", due: Day? = nil, time: Int
 // MARK: - Links
 
 @Suite struct AppLinks {
-    @Test(arguments: [AppLink.task("01J9-abc"), .list("work"), .today, .quickAdd, .habits, .countdowns, .focus])
+    @Test(arguments: [AppLink.task("01J9-abc"), .list("work"), .today, .quickAdd, .habits, .countdowns, .focus,
+                      .view(.today), .view(.tomorrow), .view(.next7), .view(.inbox), .view(.completed), .view(.trash),
+                      .tag("工作"), .tag("a b/c?#"), .filter("important-week"),
+                      .calendar(nil, nil), .calendar(Day(2026, 12, 3), nil), .calendar(nil, .week),
+                      .calendar(Day(2026, 1, 9), .multiWeek)]
+              + CalendarMode.allCases.map { AppLink.calendar(Day(2026, 12, 3), $0) })
     func roundTrip(_ link: AppLink) {
         #expect(AppLink(link.url(scheme: "opentodo")) == link)
         #expect(AppLink(link.url(scheme: "opentodo-dev")) == link)
@@ -29,6 +34,22 @@ private func task(_ id: String, _ title: String = "", due: Day? = nil, time: Int
         #expect(AppLink(URL(string: "opentodo-dev://list/work")!) == .list("work"))
         #expect(AppLink(URL(string: "opentodo://quickadd")!) == .quickAdd)
         #expect(AppLink(URL(string: "opentodo://today/")!) == .today)
+        #expect(AppLink(URL(string: "opentodo://view/next7")!) == .view(.next7))
+        #expect(AppLink(URL(string: "opentodo://tag/%E5%B7%A5%E4%BD%9C")!) == .tag("工作"))
+        #expect(AppLink(URL(string: "opentodo://filter/f1")!) == .filter("f1"))
+        #expect(AppLink(URL(string: "opentodo://calendar")!) == .calendar(nil, nil))
+        #expect(AppLink(URL(string: "opentodo://calendar/2026-12-03?mode=week")!) == .calendar(Day(2026, 12, 3), .week))
+        #expect(AppLink(URL(string: "opentodo://calendar/2026-12-03")!) == .calendar(Day(2026, 12, 3), nil))
+        #expect(AppLink(URL(string: "opentodo://calendar?mode=agenda")!) == .calendar(nil, .agenda))
+        #expect(AppLink(URL(string: "opentodo://calendar/2026-12-03?mode=threeDay")!) == .calendar(Day(2026, 12, 3), .threeDays))
+    }
+
+    @Test func calendarLinksAsWritten() {
+        #expect(AppLink.calendar(Day(2026, 12, 3), .month).url(scheme: "opentodo").absoluteString
+                == "opentodo://calendar/2026-12-03?mode=month")
+        #expect(AppLink.calendar(nil, nil).url(scheme: "opentodo").absoluteString == "opentodo://calendar")
+        #expect(AppLink.view(.next7).url(scheme: "opentodo").absoluteString == "opentodo://view/next7")
+        #expect(AppLink.tag("工作").url(scheme: "opentodo").absoluteString == "opentodo://tag/%E5%B7%A5%E4%BD%9C")
     }
 
     @Test func idsAreEscaped() {
@@ -39,7 +60,10 @@ private func task(_ id: String, _ title: String = "", due: Day? = nil, time: Int
     }
 
     @Test(arguments: ["https://task/t1", "opentodo://task", "opentodo://task/", "opentodo://task/a/b",
-                      "opentodo://nowhere", "opentodo://today/x", "opentodo:task/t1"])
+                      "opentodo://nowhere", "opentodo://today/x", "opentodo:task/t1",
+                      "opentodo://view", "opentodo://view/someday", "opentodo://view/today/x", "opentodo://tag",
+                      "opentodo://filter/", "opentodo://calendar/2026-13-01", "opentodo://calendar/tomorrow",
+                      "opentodo://calendar/2026-12-03?mode=fortnight", "opentodo://calendar/2026-12-03/x"])
     func rejects(_ text: String) {
         #expect(AppLink(URL(string: text)!) == nil)
     }

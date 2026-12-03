@@ -29,6 +29,14 @@ extension AppModel {
         if let m = mode.flatMap(CalendarMode.init(rawValue:)) { calendar.mode = m }
     }
 
+    /// Switches to the calendar (an `opentodo://calendar` link), looking at
+    /// `day` and in `mode` where given; else as it was left.
+    public func openCalendar(on day: Day?, mode: CalendarMode?) {
+        guard isOn(.calendar) else { return }
+        openCalendar(mode: mode?.rawValue)
+        if let day { calendar.anchor = day }
+    }
+
     /// The calendar's callbacks, on this window's data.
     var calendarActions: CalendarActions {
         CalendarActions(

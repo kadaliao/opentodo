@@ -2,8 +2,9 @@
 // attached once at the root:
 //
 // - `opentodo://` links (widgets, the share extension, App Intents, the
-//   menu bar window) and Spotlight results open the task / list / view /
-//   module;
+//   menu bar window, the AI assistant's panel) and Spotlight results open
+//   the task / list / view / tag / filter / module, or the calendar on a
+//   day and in a mode; a module that's turned off leaves things as they are;
 // - the window's model is registered with `SystemSync`, which keeps it up
 //   to date with other processes' writes. Widgets and Spotlight follow the
 //   database there too, for the whole process, windows or not.
@@ -19,10 +20,10 @@ struct SystemIntegration: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onOpenURL { url in
-                if let link = AppLink(url) { open(link) }
+                if let link = AppLink(url) { model.open(link) }
             }
             .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String { open(.task(id)) }
+                if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String { model.open(.task(id)) }
             }
             #if os(macOS)
             // Links go to this window rather than opening a new one.
@@ -31,18 +32,25 @@ struct SystemIntegration: ViewModifier {
             .task { SystemSync.shared.register(model) }
             .modifier(SystemDebugPresenter(route: route))
     }
+}
 
-    private func open(_ link: AppLink) {
+extension AppModel {
+    /// Opens an `opentodo://` link in this window.
+    public func open(_ link: AppLink) {
         switch link {
-        case .task(let id): model.applyWhenLoaded(.task(id))
-        case .list(let id): model.applyWhenLoaded(.list(id))
-        case .today: model.applyWhenLoaded(.smart(SmartKind.today.rawValue))
+        case .task(let id): applyWhenLoaded(.task(id))
+        case .list(let id): applyWhenLoaded(.list(id))
+        case .today: applyWhenLoaded(.smart(SmartKind.today.rawValue))
         case .quickAdd:
-            model.switchTo(.tasks)
-            model.requestQuickAdd()
-        case .habits: model.switchTo(.habits)
-        case .countdowns: model.switchTo(.countdowns)
-        case .focus: model.switchTo(.focus)
+            switchTo(.tasks)
+            requestQuickAdd()
+        case .habits: switchTo(.habits)
+        case .countdowns: switchTo(.countdowns)
+        case .focus: switchTo(.focus)
+        case .view(let kind): applyWhenLoaded(.smart(kind.rawValue))
+        case .tag(let name): applyWhenLoaded(.tag(name))
+        case .filter(let id): applyWhenLoaded(.filter(id))
+        case .calendar(let day, let mode): openCalendar(on: day, mode: mode)
         }
     }
 }
