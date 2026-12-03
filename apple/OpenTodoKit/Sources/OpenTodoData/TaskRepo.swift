@@ -69,6 +69,8 @@ public final class TaskRepo: Sendable {
 
     var now: Int { nowMilliseconds(clock()) }
     var today: Day { Day(clock(), in: timeZone) }
+    /// The clock, for repos that share it (`efficiencyRepo()`).
+    var clockFunction: @Sendable () -> Date { clock }
 
     public func newId() -> String { Ids.newId(now: clock()) }
 

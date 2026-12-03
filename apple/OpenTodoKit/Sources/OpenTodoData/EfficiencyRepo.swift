@@ -48,7 +48,7 @@ public final class EfficiencyRepo: Sendable {
     }
 
     /// Changes a row with `change`, stamping it; nothing if there's none.
-    private func stamp<R: FetchableRecord & PersistableRecord & Stamped>(
+    func stamp<R: FetchableRecord & PersistableRecord & Stamped>(
         _ db: Database, _: R.Type, _ id: String, _ change: (inout R) -> Void
     ) throws {
         guard var r = try R.fetchOne(db, key: id) else { return }
@@ -58,7 +58,7 @@ public final class EfficiencyRepo: Sendable {
         try r.update(db)
     }
 
-    private func tombstone<R: FetchableRecord & PersistableRecord & Stamped>(_ db: Database, _ type: R.Type, _ id: String) throws {
+    func tombstone<R: FetchableRecord & PersistableRecord & Stamped>(_ db: Database, _ type: R.Type, _ id: String) throws {
         let now = self.now
         try stamp(db, type, id) { $0.deletedAt = now }
     }
@@ -81,15 +81,23 @@ public final class EfficiencyRepo: Sendable {
         startDate: Day? = nil,
         section: HabitSection = .anytime
     ) async throws -> String {
-        let id = id ?? Ids.newId(now: clock())
+        let habit = makeHabit(id: id, name: name, emoji: emoji, color: color, goalKind: goalKind, goal: goal, step: step,
+                              unit: unit, frequency: frequency, reminders: reminders, startDate: startDate, section: section)
+        try await write { try habit.insert($0) }
+        return habit.id
+    }
+
+    /// A new habit row (`addHabit`), not stored yet.
+    func makeHabit(
+        id: String?, name: String, emoji: String?, color: Int?, goalKind: HabitGoalKind, goal: Double, step: Double,
+        unit: String, frequency: HabitFrequency, reminders: [Int], startDate: Day?, section: HabitSection
+    ) -> Habit {
         let now = self.now
-        let habit = Habit(
-            id: id, name: name, emoji: emoji, color: color, goalKind: goalKind, goal: goal, step: step, unit: unit,
-            frequency: frequency, reminders: reminders, startDate: startDate ?? today, section: section,
+        return Habit(
+            id: id ?? Ids.newId(now: clock()), name: name, emoji: emoji, color: color, goalKind: goalKind, goal: goal, step: step,
+            unit: unit, frequency: frequency, reminders: reminders, startDate: startDate ?? today, section: section,
             sortOrder: Double(now), createdAt: now, updatedAt: now
         )
-        try await write { try habit.insert($0) }
-        return id
     }
 
     /// Edits a habit (name, goal, frequency, reminders, section…).
@@ -113,14 +121,16 @@ public final class EfficiencyRepo: Sendable {
     /// Deletes the habit and its check-ins (tombstones for sync). Focus
     /// sessions on it keep their record.
     public func deleteHabit(_ id: String) async throws {
-        try await write { db in
-            let now = self.now
-            try self.stamp(db, Habit.self, id) { $0.deletedAt = now }
-            try db.execute(
-                sql: "UPDATE habit_checkins SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE habit_id = ? AND deleted_at IS NULL",
-                arguments: [now, now, id]
-            )
-        }
+        try await write { try self.deleteHabit($0, id) }
+    }
+
+    func deleteHabit(_ db: Database, _ id: String) throws {
+        let now = self.now
+        try stamp(db, Habit.self, id) { $0.deletedAt = now }
+        try db.execute(
+            sql: "UPDATE habit_checkins SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE habit_id = ? AND deleted_at IS NULL",
+            arguments: [now, now, id]
+        )
     }
 
     // MARK: Check-ins
@@ -154,14 +164,19 @@ public final class EfficiencyRepo: Sendable {
         _ habitId: String, _ day: Day,
         _ make: @escaping @Sendable (Habit, HabitCheckin?, Int) -> HabitCheckin
     ) async throws -> HabitCheckin? {
-        try await write { db in
-            guard let habit = try Habit.fetchOne(db, key: habitId), habit.deletedAt == nil else { return nil }
-            let existing = try HabitCheckin.fetchOne(db, key: HabitCheckin.id(habitId: habitId, day: day))
-            var c = make(habit, existing, self.now)
-            c.dirty = true
-            try c.upsert(db)
-            return c
-        }
+        try await write { try self.record($0, habitId, day, make) }
+    }
+
+    /// Writes the day's check-in `make` gives; nil when the habit is gone.
+    func record(
+        _ db: Database, _ habitId: String, _ day: Day, _ make: (Habit, HabitCheckin?, Int) -> HabitCheckin
+    ) throws -> HabitCheckin? {
+        guard let habit = try Habit.fetchOne(db, key: habitId), habit.deletedAt == nil else { return nil }
+        let existing = try HabitCheckin.fetchOne(db, key: HabitCheckin.id(habitId: habitId, day: day))
+        var c = make(habit, existing, now)
+        c.dirty = true
+        try c.upsert(db)
+        return c
     }
 
     // MARK: - Focus sessions
@@ -207,14 +222,22 @@ public final class EfficiencyRepo: Sendable {
         showInToday: Bool = false,
         reminders: [Int] = []
     ) async throws -> String {
-        let id = id ?? Ids.newId(now: clock())
-        let now = self.now
-        let c = Countdown(
-            id: id, title: title, kind: kind, date: date, lunar: lunar, repeats: repeats, emoji: emoji, color: color,
-            showInToday: showInToday, reminders: reminders, sortOrder: Double(now), createdAt: now, updatedAt: now
-        )
+        let c = makeCountdown(id: id, title: title, kind: kind, date: date, lunar: lunar, repeats: repeats, emoji: emoji,
+                              color: color, showInToday: showInToday, reminders: reminders)
         try await write { try c.insert($0) }
-        return id
+        return c.id
+    }
+
+    /// A new countdown row (`addCountdown`), not stored yet.
+    func makeCountdown(
+        id: String?, title: String, kind: CountdownKind, date: Day, lunar: Bool, repeats: CountdownRepeat, emoji: String?,
+        color: Int?, showInToday: Bool, reminders: [Int]
+    ) -> Countdown {
+        let now = self.now
+        return Countdown(
+            id: id ?? Ids.newId(now: clock()), title: title, kind: kind, date: date, lunar: lunar, repeats: repeats, emoji: emoji,
+            color: color, showInToday: showInToday, reminders: reminders, sortOrder: Double(now), createdAt: now, updatedAt: now
+        )
     }
 
     public func updateCountdown(_ id: String, _ change: @escaping @Sendable (inout Countdown) -> Void) async throws {
