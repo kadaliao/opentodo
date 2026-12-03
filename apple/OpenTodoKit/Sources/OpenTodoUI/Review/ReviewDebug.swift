@@ -200,6 +200,8 @@ extension AssistantModel {
         let before = app.listGuessVersion
         for _ in 0..<200 where app.listGuessVersion == before { try? await Task.sleep(for: .milliseconds(20)) }
         app.taskList.prefill = "买牛奶"
+        // A phone has the field in the add sheet.
+        if app.width == .compact { app.present.quickAdd = true }
     }
 
     private func waitForHistory() async {

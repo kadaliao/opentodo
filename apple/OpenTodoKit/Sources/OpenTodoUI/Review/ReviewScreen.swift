@@ -92,7 +92,9 @@ struct ReviewScreen: View {
     // MARK: Numbers
 
     private func numbers(_ summary: ReviewSummary) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200 * s), spacing: 12 * s)], spacing: 12 * s) {
+        // Two a row on a phone, as many as fit elsewhere.
+        let minimum: CGFloat = model.width == .compact ? 140 : 200
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum * s), spacing: 12 * s, alignment: .top)], spacing: 12 * s) {
             ReviewTile(title: "完成", value: "\(summary.stats.completed)", unit: "件", symbol: "checkmark.circle.fill",
                        tint: .accentColor, note: summary.completedNote)
             ReviewTile(title: "按时完成", value: summary.onTimePercent ?? "—", unit: "", symbol: "clock.badge.checkmark.fill",
@@ -235,7 +237,10 @@ struct ReviewScreen: View {
             Button {
                 model.assistant.ask(summary.aiRequest, shown: summary.aiShown)
             } label: {
-                Label("让 AI 看看\(summary.period.label)", systemImage: "sparkles")
+                HStack(spacing: 5 * s) {
+                    Image(systemName: "sparkles")
+                    Text("让 AI 看看\(summary.period.label)")
+                }
             }
             .modifier(PrimaryButton())
             .disabled(model.assistant.isRunning)
@@ -265,11 +270,11 @@ private struct ReviewTile: View {
                 Text(value).uiFont(.title) { $0.bold() }.monospacedDigit()
                 Text(unit).uiFont(.subheadline).foregroundStyle(.secondary)
             }
+            // Two lines kept for every note, so a row's tiles are as tall.
             Text(note ?? " ")
                 .uiFont(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(2, reservesSpace: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .panel(padding: 14)

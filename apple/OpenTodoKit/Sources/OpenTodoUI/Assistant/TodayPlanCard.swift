@@ -117,7 +117,12 @@ struct TodayPlanCard: View {
                     Button {
                         model.assistant.ask(PlanRequests.plan.sent, shown: PlanRequests.plan.shown)
                     } label: {
-                        Label("帮我排一下", systemImage: "wand.and.stars")
+                        // Icon and title laid out by hand: a Label in iOS's
+                        // prominent button left the icon out (an empty gap).
+                        HStack(spacing: 5 * s) {
+                            Image(systemName: "wand.and.stars")
+                            Text("帮我排一下")
+                        }
                     }
                     .modifier(PrimaryButton())
                     .controlSize(.small)
