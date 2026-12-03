@@ -8,10 +8,12 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 
+	"opentodo/server/internal/ai"
 	"opentodo/server/internal/store"
 )
 
@@ -36,11 +38,38 @@ type Server struct {
 	log   *slog.Logger
 	// dummyHash keeps login timing the same whether or not the email exists.
 	dummyHash []byte
+
+	ai       ai.Config
+	client   *http.Client
+	now      func() time.Time
+	aiRate   *limiter  // per user per minute
+	inflight *inflight // per user at once
+}
+
+// Options configures NewWithOptions. Zero values mean: AI off, a default
+// HTTP client, the real clock.
+type Options struct {
+	AI         ai.Config
+	HTTPClient *http.Client
+	Now        func() time.Time
 }
 
 func New(st *store.Store, log *slog.Logger) http.Handler {
+	return NewWithOptions(st, log, Options{})
+}
+
+func NewWithOptions(st *store.Store, log *slog.Logger, opt Options) http.Handler {
 	h, _ := bcrypt.GenerateFromPassword([]byte("not-a-real-password"), BcryptCost)
-	s := &Server{store: st, log: log, dummyHash: h}
+	s := &Server{store: st, log: log, dummyHash: h, ai: opt.AI, client: opt.HTTPClient, now: opt.Now}
+	if s.client == nil {
+		s.client = defaultAIClient()
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	s.aiRate = newLimiter(AIPerMinute, AIPerMinute)
+	s.aiRate.now = s.now
+	s.inflight = newInflight(AIConcurrent)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -55,6 +84,8 @@ func New(st *store.Store, log *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /v1/auth/logout", s.authed(s.logout))
 	mux.HandleFunc("GET /v1/me", s.authed(s.me))
 	mux.HandleFunc("POST /v1/sync", s.authed(s.sync))
+	mux.HandleFunc("POST /v1/ai/chat", s.authed(s.aiChat))
+	mux.HandleFunc("GET /v1/ai/status", s.authed(s.aiStatus))
 	return mux
 }
 

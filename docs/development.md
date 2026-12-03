@@ -101,7 +101,9 @@ app/                          Flutter 客户端
 server/                       Go 同步服务
   cmd/opentodo-server/        入口；-backup-dir 是备份命令
   internal/store/store.go     SQLite：用户、会话、记录、Sync()
-  internal/api/               HTTP 接口、限流、测试
+  internal/store/ai.go        AI 转发的额度表 ai_usage
+  internal/ai/                AI 转发：环境变量配置、请求改写、上游错误映射
+  internal/api/               HTTP 接口（ai.go 是 AI 转发）、限流、测试
   deploy/                     systemd 单元、Caddy 片段、deploy.sh
 app/tool/lunar_table.swift    生成 lunar.dart 里农历表的脚本（用 macOS 的中国历）
 app/tool/pinyin_table.swift   生成 pinyin_table.dart 的脚本（用 macOS 的汉字转拼音）
@@ -212,6 +214,13 @@ Swift 版的数据库在 App Group 容器里（macOS：`~/Library/Group Containe
 
 - 第一次部署：DNS 指向服务器，把 `Caddyfile.snippet` 加进服务器的 Caddyfile 并重载 Caddy，然后在 `server/` 下运行 `OPENTODO_HOST=<ssh 主机> ./deploy/deploy.sh --setup`（建用户和目录、装 systemd 单元）。
 - 之后更新：`OPENTODO_HOST=<ssh 主机> ./deploy/deploy.sh`（交叉编译、上传、重启、等健康检查）。
+- AI 转发的配置：`/etc/opentodo/env`（`root:root 0600`，systemd 启动服务时读，不存在也能启动，只是 AI 关闭）。`--setup` 在它不存在时建一个只有注释的空文件；在这之前部署过的服务器，再跑一次 `--setup` 就会补上（其他步骤都可以重复跑）。密钥只写在服务器上，不进仓库：
+  ```sh
+  sudoedit /etc/opentodo/env          # 写一行 OPENTODO_AI_KEY=<密钥>，其他变量按需（见 architecture.md 的“AI 转发”）
+  sudo systemctl restart opentodo
+  sudo journalctl -u opentodo -n 5    # 应该看到 "ai relay on"，日志里不会出现密钥
+  ```
+  改额度、换模型也是改这个文件再重启。用量在库里的 `ai_usage` 表（只有次数和 token 数，没有内容）。
 - 看日志：`ssh <主机> sudo journalctl -u opentodo -f`。
 - 从备份恢复：
   ```sh

@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"opentodo/server/internal/ai"
 	"opentodo/server/internal/api"
 	"opentodo/server/internal/store"
 )
@@ -25,6 +26,10 @@ func main() {
 	keep := flag.Int("keep", 14, "with -backup-dir: how many backups to keep")
 	flag.IntVar(&api.AuthPerMinute, "auth-per-minute", api.AuthPerMinute,
 		"sign-in and sign-up attempts allowed per client IP per minute")
+	flag.IntVar(&api.AIPerMinute, "ai-per-minute", api.AIPerMinute,
+		"AI requests allowed per user per minute")
+	flag.IntVar(&api.AIConcurrent, "ai-concurrent", api.AIConcurrent,
+		"AI requests one user may have running at once")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -46,9 +51,23 @@ func main() {
 	}
 	defer st.Close()
 
+	// The AI relay is configured only through OPENTODO_AI_* variables (see
+	// docs/architecture.md), so the key never shows up in a process list.
+	aiConf, err := ai.FromEnv(os.Getenv)
+	if err != nil {
+		log.Error("ai config", "err", err)
+		os.Exit(1)
+	}
+	if aiConf.Enabled() {
+		log.Info("ai relay on", "base", aiConf.BaseURL, "fast", aiConf.ModelFast, "smart", aiConf.ModelSmart,
+			"daily_limit", aiConf.DailyLimit, "global_daily_limit", aiConf.GlobalDailyLimit, "tz", aiConf.Location.String())
+	} else {
+		log.Info("ai relay off (OPENTODO_AI_KEY not set)")
+	}
+
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           api.New(st, log),
+		Handler:           api.NewWithOptions(st, log, api.Options{AI: aiConf}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      60 * time.Second,

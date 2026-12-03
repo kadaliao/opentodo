@@ -97,6 +97,17 @@ var migrations = []string{
 		PRIMARY KEY (user_id, entity, id)
 	);
 	CREATE INDEX records_version ON records(user_id, version);`,
+	// AI relay: upstream requests and tokens per user per quota day. user_id
+	// is TEXT like users.id; day is YYYY-MM-DD in OPENTODO_AI_TZ.
+	`CREATE TABLE ai_usage (
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		day TEXT NOT NULL,
+		requests INTEGER NOT NULL DEFAULT 0,
+		input_tokens INTEGER NOT NULL DEFAULT 0,
+		output_tokens INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, day)
+	);
+	CREATE INDEX ai_usage_day ON ai_usage(day);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

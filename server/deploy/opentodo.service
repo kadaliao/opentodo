@@ -8,6 +8,8 @@ User=opentodo
 Group=opentodo
 Environment=OPENTODO_ADDR=127.0.0.1:8686
 Environment=OPENTODO_DB=/var/lib/opentodo/opentodo.db
+# OPENTODO_AI_* (the AI relay's key and limits); root-only, filled by hand.
+EnvironmentFile=-/etc/opentodo/env
 ExecStart=/opt/opentodo/opentodo-server
 Restart=on-failure
 RestartSec=3

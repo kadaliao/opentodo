@@ -1,4 +1,7 @@
 todo.liaoxingyi.com {
-	encode zstd gzip
+	# The AI relay streams server-sent events; compressing them would hold
+	# chunks back, so /v1/ai/* goes out as is.
+	@compress not path /v1/ai/*
+	encode @compress zstd gzip
 	reverse_proxy 127.0.0.1:8686
 }
