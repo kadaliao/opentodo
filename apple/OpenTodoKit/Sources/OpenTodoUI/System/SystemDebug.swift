@@ -61,7 +61,7 @@ private struct SystemDebugCard: View {
                     .padding(.top, 140)
             case .settings:
                 IntegrationSettingsPane()
-                    .frame(width: 480, height: 380)
+                    .frame(width: 480, height: 560)
                     .background(.background, in: RoundedRectangle(cornerRadius: 14 * s, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 14 * s, style: .continuous).strokeBorder(.separator))
                     .shadow(color: .black.opacity(0.2), radius: 18, y: 8)
