@@ -244,16 +244,26 @@ public final class AssistantModel: UIBridge {
 
     // MARK: Commands
 
-    /// Sends `text` (or what's typed). While a question waits it's the
-    /// answer; while a command runs it's dropped.
     /// 停止 was pressed during the running command.
     @ObservationIgnored private var cancelRequested = false
+    /// Words said over a confirmation: sent once the declined turn ends.
+    @ObservationIgnored private var queued: (text: String, fromVoice: Bool)?
+
+    /// Sends `text` (or what's typed). While a question waits it's the
+    /// answer; over a confirmation it turns that down and goes next (“不对，
+    /// 只挪前三个”); while a command runs otherwise it's dropped.
 
     public func send(_ text: String? = nil, fromVoice: Bool = false) {
         let words = (text ?? input).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         if current?.question != nil {
             answer(words)
+            return
+        }
+        if isRunning, current?.confirmation != nil {
+            queued = (words, fromVoice)
+            input = ""
+            decline()
             return
         }
         guard !isRunning else { return }
@@ -311,6 +321,10 @@ public final class AssistantModel: UIBridge {
             running = nil
             lastActivity = Date()
             finishTurn(id)
+            if let next = queued {
+                queued = nil
+                send(next.text, fromVoice: next.fromVoice)
+            }
         }
     }
 
@@ -414,6 +428,7 @@ public final class AssistantModel: UIBridge {
     /// A new conversation: the turns go (their changes stay, undoable from
     /// the toast and ⌘Z), the model forgets.
     public func newConversation() {
+        queued = nil
         guard !isRunning else { return }
         turns = []
         input = ""

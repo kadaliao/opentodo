@@ -103,8 +103,10 @@ struct AssistantSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showsSettings = false
     @State private var detent: PresentationDetent
+    let typing: Bool
 
     init(typing: Bool) {
+        self.typing = typing
         _detent = State(initialValue: typing ? .large : .medium)
     }
 
@@ -113,6 +115,7 @@ struct AssistantSheet: View {
         NavigationStack {
             AssistantPanel(
                 style: .sheet,
+                focusesOnAppear: typing,
                 onClose: { dismiss() },
                 onOpenTask: { id in
                     dismiss()

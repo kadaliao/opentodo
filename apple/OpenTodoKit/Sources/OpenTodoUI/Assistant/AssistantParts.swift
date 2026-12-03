@@ -123,7 +123,12 @@ struct CommandText: View {
         var a = AttributedString(text)
         let tokens = parseQuickAdd(text, now: now).tokens
         for t in tokens {
-            guard t.end <= text.utf16.count, let r = Range(t.range(in: text), in: a) else { continue }
+            guard t.end <= text.utf16.count, var r = Range(t.range(in: text), in: a) else { continue }
+            // Quick add's tags run to the next space; a sentence goes on
+            // after the punctuation ("#工作，周五前…").
+            if t.kind == .tag, let stop = a[r].characters.firstIndex(where: { "，。、；！？,;!?".contains($0) }) {
+                r = r.lowerBound..<stop
+            }
             a[r].foregroundColor = Palette.accent
             a[r].backgroundColor = Palette.accent.opacity(0.12)
         }

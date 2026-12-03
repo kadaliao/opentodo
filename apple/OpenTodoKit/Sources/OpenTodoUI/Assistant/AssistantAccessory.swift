@@ -40,8 +40,10 @@ struct AssistantAccessory: View {
 
     var body: some View {
         let a = model.assistant
+        // Held (or listening without the sheet up): the words, in the bar.
+        let listening = holding || (a.phase == .listening && !a.isPresented)
         HStack(spacing: 10) {
-            if holding {
+            if listening {
                 Image(systemName: cancelling ? "xmark.circle.fill" : "waveform")
                     .foregroundStyle(cancelling ? .red : Palette.accent)
                     .symbolEffect(.variableColor.iterative, isActive: !cancelling)

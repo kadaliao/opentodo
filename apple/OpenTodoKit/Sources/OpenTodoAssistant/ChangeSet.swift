@@ -101,7 +101,8 @@ enum ChangeDescriber {
         guard let a = change.after else { return [] }
         guard let b = change.before else {
             var marks = ["+ 新建"]
-            if let d = a.dueDate { marks.append(dueLabel(d, a.dueTime, today: today, duration: a.duration)) }
+            // With the time, as an update's mark has it (明天, 下午3:00).
+            if let d = a.dueDate { marks.append(fullDueLabel(d, a.dueTime, today: today, duration: a.duration)) }
             if let r = RepeatRule.tryParse(a.repeatRule), let d = a.dueDate { marks.append(describeRepeat(r, d, repeatFrom: a.repeatFrom)) }
             if a.listId != inboxListId { marks.append("→ \(listName(a.listId, lists))") }
             if let s = a.sectionId, let section = sections[s] { marks.append("分组 \(section.name)") }

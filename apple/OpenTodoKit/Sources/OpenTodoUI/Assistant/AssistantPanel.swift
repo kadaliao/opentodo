@@ -37,12 +37,17 @@ public struct AssistantPanel: View {
     /// The tallest the conversation gets (floating) before it scrolls.
     var maxBodyHeight: CGFloat = 460
 
+    /// Puts the cursor in the field when it shows (iOS: only when opened
+    /// to type, not to follow what listening sent).
+    var focusesOnAppear = true
+
     @FocusState private var focused: Bool
     @State private var bodyHeight: CGFloat = 0
 
-    public init(style: Style, maxBodyHeight: CGFloat = 460, onClose: @escaping () -> Void,
+    public init(style: Style, maxBodyHeight: CGFloat = 460, focusesOnAppear: Bool = true, onClose: @escaping () -> Void,
                 onOpenTask: @escaping (String) -> Void, onOpenSettings: (() -> Void)? = nil) {
         self.style = style
+        self.focusesOnAppear = focusesOnAppear
         self.maxBodyHeight = maxBodyHeight
         self.onClose = onClose
         self.onOpenTask = onOpenTask
@@ -58,7 +63,8 @@ public struct AssistantPanel: View {
             case .sheet: sheet
             }
         }
-        .onChange(of: a.focusRequests, initial: true) { focused = true }
+        .onChange(of: a.focusRequests) { focused = true }
+        .onAppear { if focusesOnAppear { focused = true } }
         .onChange(of: a.input) { _, text in
             // Return in a multi-line field types a newline: send instead.
             if text.contains("\n") {
@@ -209,7 +215,11 @@ public struct AssistantPanel: View {
 
     private var placeholder: String {
         if let q = a.current?.question { return q.options.isEmpty ? "输入回答" : "点选项，或者输入回答" }
-        if a.current?.confirmation != nil { return "回车执行，Esc 取消" }
+        #if os(macOS)
+        if a.current?.confirmation != nil { return "回车执行，Esc 取消，或者说要怎么改" }
+        #else
+        if a.current?.confirmation != nil { return "点“执行”，或者说要怎么改" }
+        #endif
         if a.isRunning { return "正在处理…" }
         return a.turns.isEmpty ? "说一句要做的事，比如“明天下午3点开会 #工作”" : "接着说，或者说一件新的事"
     }
@@ -272,7 +282,7 @@ public struct AssistantPanel: View {
             .uiFont(.callout))
         }
         if a.phase == .listening {
-            let hint = a.listensBySilence ? "说完停一下就会发送" : (style == .sheet ? "松开发送，上滑取消" : "松开快捷键发送")
+            let hint = a.listensBySilence ? "说完停一下就会发送" : (a.isAccessory ? "松开快捷键发送" : "点停止按钮发送")
             return AnyView(Text(hint).uiFont(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading))
         }

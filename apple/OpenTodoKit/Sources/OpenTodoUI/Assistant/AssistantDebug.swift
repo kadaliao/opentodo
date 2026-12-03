@@ -193,6 +193,8 @@ extension AssistantModel {
         case .idle:
             requestFocus()
         case .listening:
+            // Until stopped (the fake recogniser goes quiet, and silence
+            // would send it).
             makeVoice = { VoiceCapture(source: FakeVoiceSource("明天下午3点和设计组开会 #工作", interval: .milliseconds(15))) }
             startListening(endsBySilence: false)
         default:

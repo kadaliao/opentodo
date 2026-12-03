@@ -125,6 +125,28 @@ private typealias C = ScriptedLLMClient
         #expect(m.data.tasks.filter { $0.listId == "work" && $0.priority == .low }.count == 1) // only 起草明年的 OKR was
     }
 
+    @Test("words said over a confirmation turn it down and go next")
+    func correctionOverConfirmation() async throws {
+        let (m, client) = try await makeAssistantModel([
+            .events(C.call("find_tasks", #"{"list":["工作"],"status":"open"}"#) + [.finished("tool_calls")]),
+            .respond { request in
+                let updates = C.lastTaskRefs(request).map { #"{"task":"\#($0)","priority":"low"}"# }.joined(separator: ",")
+                return C.call("update_tasks", #"{"updates":[\#(updates)]}"#) + [.finished("tool_calls")]
+            },
+            C.say("好，不改了。"),
+            C.say("好的，只改前两个。"),
+        ])
+        let a = m.assistant
+        a.send("工作清单的都设成低优先级")
+        try await assistantWait { a.phase == .confirming }
+        a.input = "不对，只改前两个"
+        a.submit()
+        try await assistantWait("next turn") { a.turns.count == 2 && a.current?.finished == true }
+        #expect(a.turns[0].changes.isEmpty && a.turns[0].confirmation == nil)
+        #expect(a.current?.command == "不对，只改前两个" && a.input.isEmpty)
+        #expect(client.requests.count == 4)
+    }
+
     @Test("a question waits for an answer; the answer goes back and is kept on the turn")
     func question() async throws {
         let (m, client) = try await makeAssistantModel([
