@@ -1,9 +1,12 @@
 // What one turn of the assistant changed, in order, and undoing it: all of
 // it (撤销全部, ⌘Z), newest first, or one row of the result card (unticking
 // it). Each `RecordedChange` is one row of the card — one task, list,
-// section or filter, with its side effects — with the marks it shows
-// (`+ 新建`, `日期 周三 → 周五`, `✓ 完成`, `→ 工作`) and the `RowDiff` that
-// `TaskRepo.restore` puts back field by field.
+// section, filter, habit (its check-ins too) or countdown, with its side
+// effects — with the marks it shows (`+ 新建`, `日期 周三 → 周五`,
+// `✓ 完成`, `→ 工作`, `✓ 打卡 今天`) and the `RowDiff` that
+// `TaskRepo.restore` puts back field by field. Settings changed by the
+// assistant and focus started by it aren't rows: there is nothing to undo
+// (the turn's `TurnResult.focus` says what to offer 停止 for).
 //
 //     var set = result.changeSet
 //     let report = try await set.undoAll(using: repo)      // report.message: what stayed
@@ -22,7 +25,8 @@ public struct TurnID: Sendable, Hashable, Identifiable, CustomStringConvertible 
 
 /// One row of the result card.
 public struct RecordedChange: Sendable, Hashable, Identifiable {
-    public enum Subject: String, Sendable, Hashable { case task, list, section, filter }
+    /// `.habit`: the habit itself, or a check-in on it (`marks` say which).
+    public enum Subject: String, Sendable, Hashable { case task, list, section, filter, habit, countdown }
 
     /// Its place in the turn (0, 1, …).
     public let id: Int
@@ -182,6 +186,71 @@ enum ChangeDescriber {
         return marks + extra
     }
 
+    /// A habit's row: made, changed, deleted, or checked in on (the
+    /// check-ins of the diff that belong to it).
+    static func habitMarks(_ change: RowChange<Habit>?, checkins: [RowChange<HabitCheckin>], habit: Habit?, today: Day) -> [String] {
+        var marks: [String] = []
+        if let change, let a = change.after {
+            if let b = change.before {
+                if b.deletedAt == nil && a.deletedAt != nil { return ["删除习惯"] + (checkins.isEmpty ? [] : ["\(checkins.count) 次打卡"]) }
+                if b.name != a.name { marks.append("改名 \(b.name) → \(a.name)") }
+                if b.frequency != a.frequency { marks.append(describeHabitFrequency(a.frequency)) }
+                if b.goalKind != a.goalKind || b.goal != a.goal || b.unit != a.unit {
+                    marks.append(a.goalKind == .count ? "目标 \(number(a.goal)) \(a.unit)" : "打卡一次即完成")
+                }
+                if b.section != a.section { marks.append(a.section.name) }
+                if b.reminders != a.reminders { marks.append(a.reminders.isEmpty ? "不提醒" : "提醒 " + a.reminders.map(timeLabel).joined(separator: "、")) }
+                if (b.archivedAt == nil) != (a.archivedAt == nil) { marks.append(a.archivedAt == nil ? "取消归档" : "归档") }
+                if b.emoji != a.emoji { marks.append("改了图标") }
+            } else {
+                marks = ["+ 新建习惯", describeHabitFrequency(a.frequency)]
+                if a.goalKind == .count { marks.append("每天 \(number(a.goal)) \(a.unit)") }
+            }
+        }
+        for c in checkins {
+            guard let a = c.after else { continue }
+            let day = dateLabel(a.day, today: today)
+            if a.deletedAt != nil {
+                if c.before?.deletedAt == nil { marks.append("取消打卡 \(day)") }
+            } else if a.status == .abandoned {
+                marks.append("放弃 \(day)")
+            } else if a.status == .done && (c.before?.status != .done || c.before?.deletedAt != nil) {
+                marks.append("✓ 打卡 \(day)")
+            } else if let habit, habit.goalKind == .count {
+                marks.append("打卡 \(day) \(number(a.value))/\(number(habit.goal)) \(habit.unit)")
+            } else {
+                marks.append("打卡 \(day) \(number(a.value))")
+            }
+        }
+        return marks
+    }
+
+    static func countdownMarks(_ change: RowChange<Countdown>?, today: Day) -> [String] {
+        guard let change, let a = change.after else { return [] }
+        func when(_ c: Countdown) -> String { "\(c.kind.name) \(dateLabel(c.date, today: today))" + (c.lunar ? "（农历）" : "") }
+        guard let b = change.before else {
+            var marks = ["+ 新建倒数日", when(a)]
+            if let s = countdownStatus(a, today: today) {
+                marks.append(s.days == 0 ? "就是今天" : s.past ? "已经 \(s.days) 天" : "还有 \(s.days) 天")
+            }
+            return marks
+        }
+        if b.deletedAt == nil && a.deletedAt != nil { return ["删除倒数日"] }
+        var marks: [String] = []
+        if b.title != a.title { marks.append("改名 \(b.title) → \(a.title)") }
+        if b.date != a.date || b.kind != a.kind || b.lunar != a.lunar { marks.append(when(a)) }
+        if b.repeats != a.repeats { marks.append(a.repeats == .none ? "不重复" : a.repeats == .yearly ? "每年" : "每月") }
+        if b.showInToday != a.showInToday { marks.append(a.showInToday ? "显示在今天" : "不显示在今天") }
+        if (b.pinnedAt == nil) != (a.pinnedAt == nil) { marks.append(a.pinnedAt == nil ? "取消置顶" : "置顶") }
+        if b.emoji != a.emoji { marks.append("改了图标") }
+        return marks
+    }
+
+    /// 2, 2.5.
+    static func number(_ x: Double) -> String {
+        x == x.rounded() && abs(x) < 1e15 ? String(Int(x)) : String(x)
+    }
+
     static func priorityName(_ p: Priority) -> String {
         switch p {
         case .high: "高"
@@ -203,10 +272,14 @@ enum ChangeDescriber {
             case .list: "清单"
             case .section: "分组"
             case .filter: "过滤器"
+            case .habit: "习惯"
+            case .countdown: "倒数日"
             }
             let verb: String = if c.marks.first?.hasPrefix("+ 新建") == true { "新建" }
                 else if c.marks.first == "删除" || c.marks.first?.hasPrefix("删除\(noun)") == true { "删除" }
                 else if c.marks.first?.hasPrefix("✓ 完成") == true { "完成" }
+                else if c.marks.first?.hasPrefix("✓ 打卡") == true || c.marks.first?.hasPrefix("打卡") == true { "打卡" }
+                else if c.marks.first?.hasPrefix("取消打卡") == true { "取消打卡" }
                 else { "修改" }
             add("\(verb)|\(noun)")
         }

@@ -480,9 +480,28 @@ public func totalCheckins(_ habit: Habit, checkins: [HabitCheckin]) -> Int {
 public func monthCompletionRate(
     _ habit: Habit, checkins: [HabitCheckin], year: Int, month: Int, today: Day
 ) -> Double? {
-    let start = max(Day(year, month, 1), habit.startDate)
-    let end = min(Day(year, month, 1).endOfMonth, today)
-    guard start <= end else { return nil }
+    habitCompletionRate(habit, checkins: checkins, from: Day(year, month, 1), through: Day(year, month, 1).endOfMonth, today: today)
+}
+
+/// The same share over any stretch `from`…`through` (the review page's
+/// week or month): due days from the habit's start through `today` that
+/// were done; nil when no day counts yet. `.timesPerWeek(n)` asks for up
+/// to `n` days of each week, capped by the days of that week inside the
+/// stretch.
+public func habitCompletionRate(
+    _ habit: Habit, checkins: [HabitCheckin], from: Day, through: Day, today: Day
+) -> Double? {
+    let (done, wanted) = habitCompletion(habit, checkins: checkins, from: from, through: through, today: today)
+    return wanted == 0 ? nil : Double(done) / Double(wanted)
+}
+
+/// The counts behind `habitCompletionRate`: done and wanted days.
+public func habitCompletion(
+    _ habit: Habit, checkins: [HabitCheckin], from: Day, through: Day, today: Day
+) -> (done: Int, wanted: Int) {
+    let start = max(from, habit.startDate)
+    let end = min(through, today)
+    guard start <= end else { return (0, 0) }
     let log = HabitLog(habit, checkins)
 
     var wanted = 0, done = 0
@@ -501,7 +520,7 @@ public func monthCompletionRate(
             if log.isDone(d) { done += 1 }
         }
     }
-    return wanted == 0 ? nil : Double(done) / Double(wanted)
+    return (done, wanted)
 }
 
 // MARK: - Today

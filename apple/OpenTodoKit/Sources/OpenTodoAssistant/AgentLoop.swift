@@ -107,6 +107,9 @@ public struct TurnResult: Sendable, Hashable {
     /// Set when the turn failed or was cancelled; the changes made before
     /// that stay (and can be undone).
     public var error: AssistantError?
+    /// A focus the turn started and left running (the `focus` tool): not
+    /// undoable, so the card offers 停止 (`UIBridge.stopFocus`) instead.
+    public var focus: FocusRequest? = nil
 }
 
 public enum AgentEvent: Sendable, Hashable {
@@ -137,7 +140,12 @@ public actor AssistantSession {
     private let executor: ToolExecutor
 
     public var maxSteps: Int
+    /// The output budget of a fast request.
     public var maxTokens: Int
+    /// Of a smart one: its thinking counts against it, and a plan or a
+    /// review thinks long enough to run out of 2048 and come back empty.
+    /// The server caps it (8192 by default).
+    public var smartMaxTokens = 8192
     public var idleTimeout: TimeInterval
     /// Messages of past turns kept for follow-ups (at turn boundaries).
     public var maxHistoryMessages = 60
@@ -281,6 +289,8 @@ public actor AssistantSession {
         lastActivity = now
         executor.context = context
         executor.changedWithoutConfirmation = []
+        executor.focusStarted = nil
+        executor.moduleOverrides = [:]
         let (contextText, refs) = await ContextBuilder.build(context, refs: executor.refs)
         executor.refs = refs
 
@@ -294,7 +304,7 @@ public actor AssistantSession {
             let request = LLMRequest(
                 tier: tier,
                 messages: [.system(AssistantPrompt.system)] + history + [.system(contextText)] + messages,
-                tools: AssistantTools.definitions, maxTokens: maxTokens
+                tools: AssistantTools.definitions, maxTokens: tier == .smart ? max(maxTokens, smartMaxTokens) : maxTokens
             )
             var replyText = "", reasoning = ""
             var calls: [LLMToolCall] = []
@@ -356,7 +366,8 @@ public actor AssistantSession {
         running = nil
         runningTurn = nil
         if let failure { events.yield(.failed(failure)) }
-        events.yield(.turnFinished(TurnResult(turn: turn, changeSet: changes, remaining: remaining, text: finalText, error: failure)))
+        events.yield(.turnFinished(TurnResult(turn: turn, changeSet: changes, remaining: remaining, text: finalText, error: failure,
+                                              focus: executor.focusStarted)))
         events.finish()
     }
 

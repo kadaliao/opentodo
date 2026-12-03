@@ -73,6 +73,17 @@ struct ChangeSetCard: View {
         .padding(.top, 2 * s)
     }
 
+    private static func symbol(_ subject: RecordedChange.Subject) -> String {
+        switch subject {
+        case .list: "list.bullet"
+        case .section: "rectangle.split.1x2"
+        case .filter: "line.3.horizontal.decrease.circle"
+        case .habit: "leaf"
+        case .countdown: "hourglass"
+        case .task: "circle"
+        }
+    }
+
     @ViewBuilder private func subject(_ change: RecordedChange) -> some View {
         switch change.subject {
         case .task:
@@ -83,12 +94,11 @@ struct ChangeSetCard: View {
             } else {
                 Text(change.title).padding(.vertical, TaskRow.Metrics.rowPadding * s)
             }
-        case .list, .section, .filter:
+        case .list, .section, .filter, .habit, .countdown:
             Label {
                 Text(change.title).uiFont(TaskRow.Metrics.titleFont)
             } icon: {
-                Image(systemName: change.subject == .list ? "list.bullet" : change.subject == .section ? "rectangle.split.1x2"
-                      : "line.3.horizontal.decrease.circle")
+                Image(systemName: Self.symbol(change.subject))
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, TaskRow.Metrics.rowPadding * s)
