@@ -43,7 +43,11 @@ struct MacShell: View {
         } detail: {
             switch model.module {
             case .tasks:
-                MacTasksSplit()
+                if model.reviewShown {
+                    ReviewScreen()
+                } else {
+                    MacTasksSplit()
+                }
             case .calendar:
                 CalendarPane(listsInToolbar: true)
                     .modifier(CalendarConnection())

@@ -72,7 +72,13 @@
 //                              idle, listening, thinking, result, confirm,
 //                              question, error; iOS also bar, hold; settings
 //                              (macOS: the 设置 window on AI 助手, as
-//                              settings:assistant) (Assistant/AssistantDebug.swift)
+//                              settings:assistant); plan (今天 with the 今日计划
+//                              card), planned (帮我排一下's suggestion card)
+//                              (Assistant/AssistantDebug.swift)
+//     quickadd:guess           收集箱 with 买牛奶 typed and its guess → 购物
+//                              (Tasks/QuickAddGuess.swift, Review/ReviewDebug.swift)
+//     review[:ai]              回顾; with ai, 让 AI 看看 answered by a script
+//                              (Review/ReviewScreen.swift, Assistant/AssistantDebug.swift)
 //     selftest:<name>          runs a check on the real services and quits
 //                              (Settings/ServicesSelfTest.swift)
 //
@@ -212,6 +218,10 @@ public enum DebugRoute: Sendable, Hashable {
     case account(String)
     /// The AI assistant in a state (`AssistantDebugState`).
     case assistant(String)
+    /// 回顾; `ai`: with 让 AI 看看 answered.
+    case review(String?)
+    /// Quick add in a state: `guess`.
+    case quickAdd(String)
     case selftest(String)
 
     /// The Settings window's tab a `settings:<tab>` route asks for.
@@ -265,6 +275,9 @@ public enum DebugRoute: Sendable, Hashable {
         case ("account", let a?) where !a.isEmpty: self = .account(a)
         case ("assistant", nil): self = .assistant(AssistantDebugState.idle.rawValue)
         case ("assistant", let a?) where AssistantDebugState(rawValue: a) != nil: self = .assistant(a)
+        case ("review", nil): self = .review(nil)
+        case ("review", "ai"): self = .review("ai")
+        case ("quickadd", "guess"): self = .quickAdd("guess")
         case ("selftest", let a?) where !a.isEmpty: self = .selftest(a)
         default: return nil
         }
@@ -296,6 +309,8 @@ public enum DebugRoute: Sendable, Hashable {
         case .prefs(let s): "prefs:\(s)"
         case .account(let s): "account:\(s)"
         case .assistant(let s): "assistant:\(s)"
+        case .review(let s): s.map { "review:\($0)" } ?? "review"
+        case .quickAdd(let s): "quickadd:\(s)"
         case .selftest(let s): "selftest:\(s)"
         }
     }

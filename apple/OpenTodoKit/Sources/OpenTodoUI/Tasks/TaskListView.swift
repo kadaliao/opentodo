@@ -31,7 +31,11 @@ struct TaskListView: View {
                     .padding(.vertical, 6 * s)
                     .selectionDisabled()
             }
-            if view == .smart(.today) { TodayCountdownsRow() }
+            if view == .smart(.today) {
+                TodayPlanCard()
+                TodayCountdownsRow()
+            }
+            if view == .smart(.completed) { ReviewEntryRow() }
             ForEach(sections) { section in
                 if let title = section.title {
                     let folded = model.taskList.isFolded(section, in: view)

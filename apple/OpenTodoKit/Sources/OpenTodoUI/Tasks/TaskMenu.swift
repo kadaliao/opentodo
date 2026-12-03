@@ -1,9 +1,10 @@
 // A task's right-click (macOS) / long-press (iOS) menu and its swipe
-// actions, as `showTaskMenu` in task_actions.dart: 完成, the date
-// shortcuts (今天 / 明天 / 下周一 / 选择日期… / 清除日期 / 跳过此次), the
-// priorities, 置顶, 移到清单, 标签, 创建副本, 删除. A trashed task offers
+// actions, as `showTaskMenu` in task_actions.dart: 完成, 开始专注, 拆成子任务
+// (the AI assistant), the date shortcuts (今天 / 明天 / 下周一 / 选择日期… /
+// 清除日期 / 跳过此次), the priorities, 置顶, 移到清单, 标签, 创建副本, 删除. A trashed task offers
 // 恢复 and 永久删除 only. The same menu is the detail's “更多”.
 
+import OpenTodoAssistant
 import OpenTodoDomain
 import SwiftUI
 
@@ -21,6 +22,7 @@ struct TaskMenu: View {
                 model.run { await model.setDone(task, open) }
             }
             StartFocusButton(task: task)
+            SplitTaskButton(task: task)
             Section {
                 ControlGroup {
                     Button("今天", systemImage: "sun.max") { model.run { await model.setQuickDate(task, .today) } }
@@ -76,6 +78,23 @@ struct TaskMenu: View {
                 Button("多选", systemImage: "checklist") { model.selection.start(task.id) }
                 Button("创建副本", systemImage: "plus.square.on.square") { model.run { await model.duplicate(task) } }
                 Button("删除", systemImage: "trash", role: .destructive) { model.run { await model.trash(task) } }
+            }
+        }
+    }
+}
+
+/// 拆成子任务: the assistant (smart model), on this task, gives the steps
+/// as a suggestion card. Not while the assistant is off.
+struct SplitTaskButton: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(AIPrefs.enabled) private var assistantOn = true
+    var task: TodoTask
+
+    var body: some View {
+        if assistantOn && task.status == .open {
+            Button("拆成子任务", systemImage: "list.bullet.indent") {
+                let request = PlanRequests.split(task.title)
+                model.assistant.ask(request.sent, shown: request.shown, taskId: task.id)
             }
         }
     }

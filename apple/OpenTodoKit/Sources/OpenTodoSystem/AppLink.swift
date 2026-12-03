@@ -10,6 +10,7 @@
 //     opentodo://habits           the habit check-ins
 //     opentodo://countdowns       the countdowns
 //     opentodo://focus            the focus timer
+//     opentodo://review           回顾 (a week's or a month's numbers)
 //     opentodo://view/<smart>     a smart list: today, tomorrow, next7, inbox,
 //                                 completed, trash (`SmartKind`'s names)
 //     opentodo://tag/<name>       a tag's tasks
@@ -22,7 +23,7 @@
 //                                 `threeDay` is read as threeDays). Either part
 //                                 may be left out: `calendar?mode=week`.
 //
-// The view, tag, filter and calendar links are what the AI assistant's
+// The view, tag, filter, calendar and review links are what the AI assistant's
 // `navigate` opens from the Mac's floating panel, whose model has no window.
 // Ids and tag names are percent-encoded. The scheme a target uses is in its Info.plist
 // (`OTURLScheme`, set from the build setting `OT_URL_SCHEME`).
@@ -38,6 +39,8 @@ public enum AppLink: Hashable, Sendable {
     case habits
     case countdowns
     case focus
+    /// 回顾.
+    case review
     /// A smart list (`opentodo://view/today`).
     case view(SmartKind)
     case tag(String)
@@ -89,6 +92,7 @@ public enum AppLink: Hashable, Sendable {
         case ("habits", 0): self = .habits
         case ("countdowns", 0): self = .countdowns
         case ("focus", 0): self = .focus
+        case ("review", 0): self = .review
         default: return nil
         }
     }
@@ -105,6 +109,7 @@ public enum AppLink: Hashable, Sendable {
         case .habits: "habits"
         case .countdowns: "countdowns"
         case .focus: "focus"
+        case .review: "review"
         case .view(let kind): "view/\(kind.rawValue)"
         case .tag(let name): "tag/\(encoded(name))"
         case .filter(let id): "filter/\(encoded(id))"

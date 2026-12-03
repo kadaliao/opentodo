@@ -59,6 +59,19 @@ public func remindersSummary(_ offsets: [Int], allDay: Bool) -> String {
 /// countdowns are the efficiency module's (see `EfficiencyReminders.swift`).
 public enum ReminderKind: String, Sendable, Hashable, CaseIterable {
     case task, habit, countdown
+    /// The weekly review (设置 → AI 助手 → 周日晚上的回顾提醒): opens 回顾.
+    case review
+}
+
+/// The id of the weekly review's notification (`ReminderEvent.taskId`).
+public let weeklyReviewId = "weekly"
+
+/// Sunday, 20:00: “上周回顾已经准备好”, the next one after `now`.
+public func weeklyReviewReminder(now: LocalDateTime) -> ReminderEvent {
+    var sunday = now.day.startOfWeek + 6
+    if LocalDateTime(sunday, minute: 20 * 60) <= now { sunday = sunday + 7 }
+    return ReminderEvent(taskId: weeklyReviewId, at: LocalDateTime(sunday, minute: 20 * 60),
+                         title: "上周回顾已经准备好", body: "这一周完成了多少、还拖着哪些，点开看看", kind: .review)
 }
 
 /// A reminder to hand to the system.

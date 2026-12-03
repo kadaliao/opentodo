@@ -86,7 +86,7 @@ public struct OpenTodoSettingsView: View {
         case .notifications: pane { notifications }
         case .focus: pane { focus }
         case .quickAdd: IntegrationSettingsPane().frame(width: 520 * s)
-        case .assistant: pane { AssistantSettingsSections(sync: sync) }
+        case .assistant: pane { AssistantSettingsSections(sync: sync, settings: settings, reminders: reminders) }
         case .account:
             if let sync { AccountPane(sync: sync).frame(width: 520 * s, height: 420 * s) }
         case .about:
@@ -120,7 +120,7 @@ public struct OpenTodoSettingsView: View {
             }
             Section {
                 NavigationLink {
-                    AssistantSettingsScreen(sync: sync)
+                    AssistantSettingsScreen(sync: sync, settings: settings, reminders: reminders)
                 } label: {
                     Label {
                         Text("AI 助手")

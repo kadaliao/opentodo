@@ -426,6 +426,11 @@ import OpenTodoDomain
         #expect(await bridge.opened == [.view(.list(f.work))])
         #expect(events.finishedSteps.first?.label == "打开 · 工作")
 
+        let review = ScriptedClient([call("navigate", #"{"view":"review"}"#), say("打开了回顾。")])
+        let reviewed = await run(f.session(review, bridge: bridge), "这周怎么样，给我看看", try await f.context())
+        #expect(await bridge.opened.last == .review)
+        #expect(reviewed.finishedSteps.first?.label == "打开 · 回顾")
+
         let siri = ScriptedClient([call("navigate", #"{"view":"today"}"#), say("做不了。")])
         _ = await run(f.session(siri), "打开今天", try await f.context())
         #expect(siri.requests[1].lastToolResults.first?["error"]?.stringValue?.contains("这里做不了") == true)

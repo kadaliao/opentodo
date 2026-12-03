@@ -165,7 +165,7 @@ struct AssistantSheet: View {
                 }
             }
             .navigationDestination(isPresented: $showsSettings) {
-                AssistantSettingsScreen(sync: model.services?.sync)
+                AssistantSettingsScreen(sync: model.services?.sync, settings: model.settings, reminders: model.services?.reminders)
             }
         }
         .presentationDetents([fit, .large], selection: Binding(

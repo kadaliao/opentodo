@@ -37,6 +37,8 @@ public enum WidthClass: Sendable, Hashable {
 public enum PhoneRoute: Sendable, Hashable {
     case view(ViewRef)
     case task(String)
+    /// 回顾, pushed from 已完成.
+    case review
 }
 
 @Observable
@@ -79,6 +81,10 @@ public final class AppModel {
 
     /// The task open in the detail (or pushed on a phone).
     public var selectedTaskId: String?
+    /// 回顾 is showing: a page of the tasks module under 已完成 (in place of
+    /// the list on the Mac and iPad, pushed on a phone). Picking a view
+    /// leaves it.
+    public var reviewShown = false
 
     // MARK: Data
 
@@ -93,6 +99,13 @@ public final class AppModel {
 
     /// Values worked out from `data` (and `now`), kept until they change.
     @ObservationIgnored let derived = DerivedCache()
+    /// Quick add's guess of list and tags in 收集箱 (`QuickAddGuess.swift`):
+    /// built off the main thread once a field asks, rebuilt as data changes.
+    public internal(set) var listGuess: ListGuessIndex? { didSet { listGuessVersion += 1 } }
+    /// Goes up with each new index, so open fields guess again.
+    public private(set) var listGuessVersion = 0
+    @ObservationIgnored var listGuessWanted = false
+    @ObservationIgnored var listGuessBuild: Task<Void, Never>?
     @ObservationIgnored private var pendingRoute: DebugRoute?
     /// Whether a view was picked (by the person or a route) rather than
     /// being the default: a phone then opens straight into it.
@@ -150,6 +163,7 @@ public final class AppModel {
         derived.clear()
         data = snapshot
         loaded = true
+        if listGuessWanted { rebuildListGuess() }
         if let route = pendingRoute {
             pendingRoute = nil
             apply(route)
@@ -274,6 +288,7 @@ public final class AppModel {
     /// Shows `view` (what the sidebar does). Picking another view closes the
     /// open task, as in the Flutter version.
     public func select(_ view: ViewRef) {
+        reviewShown = false
         if view != self.view {
             self.view = view
             selectedTaskId = nil
@@ -283,11 +298,26 @@ public final class AppModel {
         if width == .compact { phonePath = [.view(view)] }
     }
 
+    /// Shows 回顾 (its link, the notification, 已完成's 查看回顾, the
+    /// assistant's `navigate`).
+    public func openReview() {
+        switchTo(.tasks)
+        if view != .smart(.completed) {
+            view = .smart(.completed)
+            selectedTaskId = nil
+            selection.clear()
+        }
+        viewPicked = true
+        reviewShown = true
+        if width == .compact { phonePath = [.view(.smart(.completed)), .review] }
+    }
+
     /// Opens a task in the current view (what a row does).
     public func open(taskId: String) {
         selectedTaskId = taskId
         guard width == .compact else { return }
-        let base = phonePath.filter { if case .view = $0 { true } else { false } }
+        // Over the view (and 回顾, when the task was opened from there).
+        let base = phonePath.filter { if case .task = $0 { false } else { true } }
         phonePath = base + [.task(taskId)]
     }
 
@@ -309,7 +339,8 @@ public final class AppModel {
         guard width != self.width else { return }
         self.width = width
         if width == .compact {
-            phonePath = (viewPicked ? [.view(view)] : []) + (selectedTaskId.map { [.task($0)] } ?? [])
+            phonePath = (viewPicked ? [.view(view)] : []) + (reviewShown ? [.review] : [])
+                + (selectedTaskId.map { [.task($0)] } ?? [])
         }
     }
 
@@ -318,12 +349,15 @@ public final class AppModel {
     public func phonePathChanged() {
         var v: ViewRef?
         var t: String?
+        var review = false
         for r in phonePath {
             switch r {
             case .view(let x): v = x
             case .task(let x): t = x
+            case .review: review = true
             }
         }
+        reviewShown = review
         // Another view starts picking afresh (as `select`, and Flutter's TaskSelection).
         if let v, v != view { self.view = v; viewPicked = true; selection.clear() }
         if t != selectedTaskId { selectedTaskId = t }
@@ -393,6 +427,8 @@ public final class AppModel {
             settings.setLayout(view, .timeline)
         case .settings:
             present.settings = true
+        case .review:
+            openReview()
         case .listEditor(let arg):
             let parts = arg.split(separator: ":").map(String.init)
             present.listEditor = ListEditorRequest(list: lists.first { $0.id == parts.first },
@@ -411,6 +447,7 @@ public final class AppModel {
         case .task(let id): revealTask(id)
         case .habit(let id): efficiency.open(.habits, detail: id, in: self)
         case .countdown(let id): efficiency.open(.countdowns, detail: id, in: self)
+        case .review: openReview()
         }
     }
 

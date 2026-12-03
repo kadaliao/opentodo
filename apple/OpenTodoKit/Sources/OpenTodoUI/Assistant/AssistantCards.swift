@@ -248,9 +248,6 @@ struct ConfirmationCard: View {
     }
 }
 
-#if os(macOS)
-/// The card's main button on the Mac: accent fill, white text, whether or
-/// not the window is key.
 /// A card's main button: filled with the accent colour. On the Mac in its
 /// own style, filled even when the panel isn't the key window (a
 /// bordered-prominent button goes grey there).
@@ -264,6 +261,9 @@ struct PrimaryButton: ViewModifier {
     }
 }
 
+#if os(macOS)
+/// The card's main button on the Mac: accent fill, white text, whether or
+/// not the window is key.
 struct AssistantPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.uiScale) private var s

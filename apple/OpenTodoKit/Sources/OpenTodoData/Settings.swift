@@ -32,13 +32,22 @@ public struct AppSettings: Sendable, Hashable {
     /// Whether `adoptModules` has looked at this device before: the stored
     /// JSON has a `modules` key, even an empty one.
     public var modulesResolved: Bool
+    /// 设置 → AI 助手 → 今日计划卡片: the card on top of 今天 (Swift
+    /// version only; while the assistant is off it never shows).
+    public var planCard: Bool
+    /// 设置 → AI 助手 → 周日晚上的回顾提醒: a notification on Sunday at
+    /// 20:00, “上周回顾已经准备好” (Swift version only).
+    public var weeklyReview: Bool
 
     public init(defaults: TaskDefaults = .standard, snoozeMinutes: Int = 15,
-                modules: [FeatureModule: Bool] = [:], modulesResolved: Bool = false) {
+                modules: [FeatureModule: Bool] = [:], modulesResolved: Bool = false,
+                planCard: Bool = true, weeklyReview: Bool = false) {
         self.defaults = defaults
         self.snoozeMinutes = snoozeMinutes
         self.modules = modules
         self.modulesResolved = modulesResolved
+        self.planCard = planCard
+        self.weeklyReview = weeklyReview
     }
 
     /// Whether a module shows and reminds. Until chosen, only 专注 does.
@@ -83,6 +92,10 @@ public struct AppSettings: Sendable, Hashable {
                 modules[m].map { (m.rawValue, .bool($0)) }
             })))
         }
+        // Only when changed from the default, so the JSON stays the
+        // Flutter version's shape otherwise.
+        if !planCard { pairs.append(("planCard", .bool(false))) }
+        if weeklyReview { pairs.append(("weeklyReview", .bool(true))) }
         return .fields(pairs)
     }
 
@@ -97,7 +110,8 @@ public struct AppSettings: Sendable, Hashable {
         var modules: [FeatureModule: Bool] = [:]
         for m in FeatureModule.allCases { modules[m] = json["modules"]?[m.rawValue]?.boolValue }
         self.init(defaults: defaults, snoozeMinutes: snooze.flatMap { $0 > 0 ? Int($0) : nil } ?? 15,
-                  modules: modules, modulesResolved: json["modules"] != nil)
+                  modules: modules, modulesResolved: json["modules"] != nil,
+                  planCard: json["planCard"]?.boolValue ?? true, weeklyReview: json["weeklyReview"]?.boolValue ?? false)
     }
 
     /// The settings as stored (`loadSettings`).
@@ -269,6 +283,8 @@ public final class LocalSettings {
     public private(set) var calendarPrefs: CalendarPrefs
     public private(set) var matrixPrefs: MatrixPrefs
     public private(set) var focusSettings: FocusSettings
+    /// The day the 今日计划 card was last closed: it stays away that day.
+    public private(set) var planCardClosed: Day?
     /// The timer as last saved; read back at launch and `tick(at:)` it to
     /// catch up on what happened while the app was gone.
     public private(set) var focusTimer: FocusTimer?
@@ -289,6 +305,7 @@ public final class LocalSettings {
         self.settings = settings
         viewPrefs = (try? ViewPrefs.loadAll(database)) ?? [:]
         timelinePrefs = (try? TimelinePrefs.load(database)) ?? TimelinePrefs()
+        planCardClosed = (try? database.getValueNow(Keys.planCardClosed)).flatMap { $0 }.flatMap { Day($0) }
         calendarPrefs = (try? database.getValueNow(CalendarPrefs.storageKey))
             .flatMap { $0 }
             .flatMap { try? JSONDecoder().decode(CalendarPrefs.self, from: Data($0.utf8)) } ?? CalendarPrefs()
@@ -349,6 +366,26 @@ public final class LocalSettings {
         var s = settings
         s.setModule(module, on)
         set(s)
+    }
+
+    public func setPlanCard(_ on: Bool) {
+        var s = settings
+        s.planCard = on
+        set(s)
+    }
+
+    /// Reminders depend on it: follow with
+    /// `ReminderController.settingsChanged()`.
+    public func setWeeklyReview(_ on: Bool) {
+        var s = settings
+        s.weeklyReview = on
+        set(s)
+    }
+
+    /// The day the 今日计划 card was closed (it stays away that day).
+    public func closePlanCard(_ day: Day) {
+        planCardClosed = day
+        save { try database.setValueNow(Keys.planCardClosed, day.key) }
     }
 
     /// `AppSettings.adoptModules`, saved if it changed anything. (Only then:

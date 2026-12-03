@@ -100,6 +100,9 @@ public final class AssistantModel: UIBridge {
     /// The Mac's global panel: no window behind it, so no context chip, no
     /// toast or ⌘Z, and opening things goes through `opentodo://` links.
     @ObservationIgnored public var isAccessory = false
+    /// A debug route's scripted model answers: 今日计划 can ask while
+    /// signed out.
+    public var isScripted = false
     /// Makes the model client for a command (tests and debug routes put a
     /// scripted one here).
     @ObservationIgnored public var makeClient: (AIConfig, Account?) throws -> any LLMClient = { config, account in
@@ -120,9 +123,6 @@ public final class AssistantModel: UIBridge {
     @ObservationIgnored public var onTurnFinished: (() -> Void)?
     /// The panel should close (a command only opened something).
     @ObservationIgnored public var onRequestClose: (() -> Void)?
-    /// The global panel should show (a button asked something: the menu
-    /// bar window's 下一步做什么).
-    @ObservationIgnored public var onRequestShow: (() -> Void)?
 
     @ObservationIgnored private var session: AssistantSession?
     @ObservationIgnored private var sessionKey: SessionKey?
@@ -160,7 +160,7 @@ public final class AssistantModel: UIBridge {
         guard !isAccessory, !contextDismissed, let app else { return nil }
         var parts: [String] = []
         switch app.module {
-        case .tasks: parts.append(app.title(of: app.view))
+        case .tasks: parts.append(app.reviewShown ? "回顾" : app.title(of: app.view))
         case .calendar: parts.append("日历")
         default: parts.append(app.module.title)
         }
@@ -279,11 +279,8 @@ public final class AssistantModel: UIBridge {
     /// puts that task in the context as the open one. Nothing happens while
     /// a command runs (the panel opens on it).
     public func ask(_ request: String, shown: String? = nil, taskId: String? = nil, tier: LLMTier = .smart) {
-        if isAccessory {
-            onRequestShow?()
-        } else {
-            app?.presentAssistant(typing: false)
-        }
+        // (The Mac's global panel is shown by its controller first.)
+        if !isAccessory { app?.presentAssistant(typing: false) }
         guard !isRunning else { return }
         // A fresh conversation: the button's request stands on its own.
         if !turns.isEmpty { newConversation(focus: false) }
@@ -664,6 +661,8 @@ public final class AssistantModel: UIBridge {
             case .task(let id): link = .task(id)
             case .calendar(let day, let mode):
                 link = .calendar(day, mode.flatMap(Self.calendarMode))
+            case .review:
+                link = .review
             }
             openLink(link.url())
             return nil
@@ -684,6 +683,8 @@ public final class AssistantModel: UIBridge {
             let m = mode.flatMap(Self.calendarMode)
             if mode != nil && m == nil { return "日历没有“\(mode!)”这种视图" }
             app.openCalendar(on: day, mode: m)
+        case .review:
+            app.openReview()
         }
         return nil
     }

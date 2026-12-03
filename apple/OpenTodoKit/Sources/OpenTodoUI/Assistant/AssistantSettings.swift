@@ -8,6 +8,8 @@
 //     into a password field) and, folded away, extra request fields;
 //   - when to ask before changing several tasks;
 //   - the language listening listens for;
+//   - 今日计划卡片 and 周日晚上的回顾提醒 (in `AppSettings`: reminders
+//     read them);
 //   - what is sent where.
 //
 // `AIConfig` lives in this device's UserDefaults (`AIPrefs`); a command
@@ -22,6 +24,9 @@ import SwiftUI
 struct AssistantSettingsSections: View {
     @Environment(\.uiScale) private var s
     let sync: SyncController?
+    /// The two switches of 今日计划和回顾 (nil: not shown).
+    var settings: LocalSettings? = nil
+    var reminders: ReminderController? = nil
     /// The key store (nil: this device can't keep one).
     var keys: (any TokenStore)? = AIKeyStore.default()
     var fetchStatus: (Account) async throws -> AIStatus = { account in
@@ -65,6 +70,32 @@ struct AssistantSettingsSections: View {
             if config.provider == .custom { customSection }
             confirmSection
             voiceSection
+        }
+        if let settings { planSection(settings) }
+    }
+
+    // MARK: Plan and review
+
+    /// The review reminder needs no AI, so it stays when the assistant is off.
+    private func planSection(_ settings: LocalSettings) -> some View {
+        Section {
+            Toggle(isOn: Binding(get: { settings.settings.planCard }, set: { settings.setPlanCard($0) })) {
+                Text("今日计划卡片")
+                Text("每天第一次打开“今天”时在顶上出现，关掉后当天不再出现")
+            }
+            .disabled(!config.enabled)
+            Toggle(isOn: Binding(get: { settings.settings.weeklyReview }, set: {
+                settings.setWeeklyReview($0)
+                reminders?.settingsChanged()
+            })) {
+                Text("周日晚上的回顾提醒")
+                Text("周日 20:00 提醒“上周回顾已经准备好”，点开是回顾页")
+            }
+        } header: {
+            Text("今日计划和回顾").uiDefaultFont(.headline)
+        } footer: {
+            Text("回顾页的数字都在这台设备上算；只有点“让 AI 看看”时，才把汇总的数字（不是任务明细）发给模型。")
+                .uiDefaultFont(.subheadline)
         }
     }
 
@@ -277,10 +308,12 @@ struct AssistantSettingsSections: View {
 /// The page on its own: the iOS settings' row, and the sheet's 打开 AI 设置.
 struct AssistantSettingsScreen: View {
     let sync: SyncController?
+    var settings: LocalSettings? = nil
+    var reminders: ReminderController? = nil
 
     var body: some View {
         Form {
-            AssistantSettingsSections(sync: sync)
+            AssistantSettingsSections(sync: sync, settings: settings, reminders: reminders)
         }
         .formStyle(.grouped)
         .navigationTitle("AI 助手")
