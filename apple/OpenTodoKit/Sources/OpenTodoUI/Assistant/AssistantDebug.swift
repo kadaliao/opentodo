@@ -12,7 +12,9 @@
 //     assistant:error       offline: the words kept in 收集箱
 //     assistant:bar         (iOS) just the bar above the tab bar
 //     assistant:hold        (iOS) the bar while holding to talk
-//     assistant:settings    设置 → AI 助手
+//     assistant:settings    设置 → AI 助手 (macOS: the 设置 window's tab,
+//                           as settings:assistant; shoot it with
+//                           OT_SHOT_WINDOW=settings OT_MAC_METHOD=app)
 //
 // The scripted client is also what the tests drive `AssistantModel` with.
 
@@ -210,7 +212,12 @@ extension AssistantModel {
             makeClient = { _, _ in client }
         }
         switch state {
-        case .bar, .settings:
+        case .settings:
+            #if os(macOS)
+            app.present.settings = true
+            #endif
+            return
+        case .bar:
             return
         case .hold:
             makeVoice = { VoiceCapture(source: FakeVoiceSource("明天下午3点和设计组开会 #工作", interval: .milliseconds(15))) }
@@ -256,24 +263,11 @@ struct AssistantDebugPresenter: ViewModifier {
                     try? await Task.sleep(for: .milliseconds(300))
                     model.assistant.runDebug(state)
                 }
-                .overlay { if state == .settings { settingsCard } }
+                #if os(iOS)
+                .overlay { if state == .settings { NavigationStack { AssistantSettingsScreen(sync: model.services?.sync) } } }
+                #endif
         } else {
             content
         }
-    }
-
-    @ViewBuilder private var settingsCard: some View {
-        #if os(macOS)
-        Form { AssistantSettingsSections(sync: model.services?.sync) }
-            .formStyle(.grouped)
-            .scrollDisabled(true)
-            .frame(width: 520)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.separator))
-            .shadow(color: .black.opacity(0.2), radius: 18, y: 8)
-        #else
-        NavigationStack { AssistantSettingsScreen(sync: model.services?.sync) }
-        #endif
     }
 }

@@ -16,6 +16,9 @@ import SwiftUI
 
 struct AssistantHost: ViewModifier {
     @Environment(AppModel.self) private var model
+    /// The window's height: how tall the panel's conversation may get.
+    @State private var height: CGFloat = 760
+    @Environment(\.uiScale) private var s
     #if os(macOS)
     @Environment(\.openSettings) private var openSettings
     #endif
@@ -27,6 +30,9 @@ struct AssistantHost: ViewModifier {
             .searchOverlay(isPresented: $assistant.isPresented) {
                 AssistantPanel(
                     style: .floating,
+                    // Below the input line, down to near the window's bottom
+                    // (the overlay starts 12% down).
+                    maxBodyHeight: max(260, height * 0.88 - 110) / s,
                     onClose: { assistant.isPresented = false },
                     onOpenTask: { id in
                         assistant.isPresented = false
@@ -39,6 +45,7 @@ struct AssistantHost: ViewModifier {
                 )
                 .assistantPanelBackground()
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             #endif
             .onChange(of: assistant.isPresented) { _, shown in
                 if shown {
@@ -99,8 +106,8 @@ final class SettingsNavigation {
 /// The iOS sheet: the panel, a title, 新对话 and a close button; its
 /// settings link pushes 设置 → AI 助手 in the sheet.
 ///
-/// Opened to type it's full height (the keyboard needs the room);
-/// otherwise it's as tall as what it shows — the words heard, a card — so a
+/// Opened to type it's full height (the keyboard needs the room); once
+/// a command is sent, and otherwise, it's as tall as what it shows — the words heard, a card — so a
 /// short answer doesn't sit under an empty half sheet. It can always be
 /// pulled up to full height.
 struct AssistantSheet: View {
@@ -167,6 +174,9 @@ struct AssistantSheet: View {
         ))
         .animation(.snappy(duration: 0.25), value: fitHeight)
         .onChange(of: showsSettings) { _, shown in if shown { expanded = true } }
+        // Sent: the keyboard goes (AssistantPanel), and the sheet comes down
+        // to what it shows rather than staying full height over nothing.
+        .onChange(of: a.isRunning) { _, running in if running, !showsSettings { expanded = false } }
     }
 
     private var screenHeight: CGFloat {

@@ -72,6 +72,10 @@ public struct AssistantPanel: View {
             }
         }
         .onChange(of: a.focusRequests) { focused = true }
+        .onChange(of: a.isRunning) { _, running in
+            // iOS: once a command goes, the keyboard makes way for its card.
+            if running && style == .sheet { focused = false }
+        }
         .onAppear { if focusesOnAppear { focused = true } }
         .onChange(of: a.input) { _, text in
             // Return in a multi-line field types a newline: send instead.
@@ -95,16 +99,32 @@ public struct AssistantPanel: View {
                     .padding(.horizontal, 18 * s)
                     .padding(.bottom, 10 * s)
             }
+            if a.turns.isEmpty && a.phase == .idle && a.input.isEmpty {
+                Divider()
+                floatingExamples
+            }
             if !a.turns.isEmpty {
                 Divider()
-                ScrollView {
-                    conversation
-                        .padding(14 * s)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        conversation
+                            .padding(14 * s)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: min(max(bodyHeight, 1), maxBodyHeight * s))
+                    // The command being worked on at the top: a long card
+                    // (nine rows to confirm) shows its command and header
+                    // first, not its last rows.
+                    .onChange(of: a.current?.id, initial: true) { _, id in
+                        if let id { proxy.scrollTo(id, anchor: .top) }
+                    }
+                    .onChange(of: a.phase) { _, _ in
+                        if let id = a.current?.id {
+                            withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(id, anchor: .top) }
+                        }
+                    }
                 }
-                .defaultScrollAnchor(.bottom)
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(max(bodyHeight, 1), maxBodyHeight * s))
             }
         }
         .frame(width: 640 * s)
@@ -113,6 +133,32 @@ public struct AssistantPanel: View {
             if !a.escape() { onClose() }
         }
         #endif
+    }
+
+    /// What one can say, under the empty command line (Mac): a click puts
+    /// it in the field.
+    private var floatingExamples: some View {
+        HStack(spacing: 8 * s) {
+            Text("试试").uiFont(.callout).foregroundStyle(.secondary)
+            ForEach(["明天下午3点开会 #工作", "把今天没做完的挪到明天", "打开最近7天"], id: \.self) { example in
+                Button {
+                    a.input = example
+                    focused = true
+                } label: {
+                    Text(example)
+                        .uiFont(.callout)
+                        .lineLimit(1)
+                        .padding(.horizontal, 10 * s)
+                        .padding(.vertical, 4 * s)
+                        .background(.fill.tertiary, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("填进输入框")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16 * s)
+        .padding(.vertical, 10 * s)
     }
 
     // MARK: Sheet (iOS)
@@ -237,7 +283,11 @@ public struct AssistantPanel: View {
         if a.current?.confirmation != nil { return "点“执行”，或者说要怎么改" }
         #endif
         if a.isRunning { return "正在处理…" }
-        return a.turns.isEmpty ? "说一句要做的事，比如“明天下午3点开会 #工作”" : "接着说，或者说一件新的事"
+        if a.turns.isEmpty {
+            // One line beside the context chip in the floating panel.
+            return style == .floating ? "说一件事，或者问一个问题" : "说一句要做的事，比如“明天下午3点开会 #工作”"
+        }
+        return "接着说，或者说一件新的事"
     }
 
     @ViewBuilder private func listeningText(fontSize: CGFloat?) -> some View {
@@ -329,6 +379,7 @@ public struct AssistantPanel: View {
             if let turn = a.current {
                 TurnView(turn: turn, fieldPlace: style == .floating ? "上面" : "下面",
                          onOpenTask: onOpenTask, onOpenSettings: onOpenSettings)
+                    .id(turn.id)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -453,15 +504,28 @@ struct TurnView: View {
 extension View {
     /// The Mac panel's backing, like Spotlight's: a thick material with the
     /// window colour over it, so the list behind doesn't show through, and
-    /// a hairline edge. Clear in light and dark.
+    /// a hairline edge; in dark a shade lighter than the window, so it
+    /// stands off it.
     func assistantPanelBackground(cornerRadius: CGFloat = 24) -> some View {
+        modifier(AssistantPanelBackground(cornerRadius: cornerRadius))
+    }
+}
+
+private struct AssistantPanelBackground: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background {
-            shape.fill(.thickMaterial)
-                .overlay(shape.fill(Color(nsColor: .windowBackgroundColor).opacity(0.72)))
-        }
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+        let dark = scheme == .dark
+        content
+            .background {
+                shape.fill(.thickMaterial)
+                    .overlay(shape.fill(Color(nsColor: .windowBackgroundColor).opacity(0.72)))
+                    .overlay(shape.fill(Color.white.opacity(dark ? 0.06 : 0)))
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(dark ? Color.white.opacity(0.16) : Color.black.opacity(0.12), lineWidth: 0.5))
     }
 }
 #endif
