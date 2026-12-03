@@ -2,7 +2,7 @@
 // whole assistant (prompt, tools, executor, database). It costs money, so it
 // only runs when asked (`apple/scripts/ai-eval.sh`):
 //
-//     OT_AI_EVAL=1 OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-chat \
+//     OT_AI_EVAL=1 OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-flash \
 //         swift test --filter EvalTests
 //
 // Optional: OT_AI_SMART_MODEL (default: OT_AI_MODEL), OT_AI_TIER=smart,
@@ -413,6 +413,7 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
             report.append(.fields([
                 ("id", .string(c.id)), ("passed", .bool(failures.isEmpty)), ("failures", .array(failures.map(JSONValue.string))),
                 ("steps", .array(events.finishedSteps.map { .string($0.label) })), ("reply", .string(events.result?.text ?? "")),
+                ("changes", .array(events.changes.map { .string("\($0.title)：\($0.marks.joined(separator: "；"))") })),
             ]))
         }
         let rate = cases.isEmpty ? 0 : Double(passed) / Double(cases.count)

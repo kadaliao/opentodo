@@ -550,11 +550,18 @@ await session.setConfirmThreshold(config.confirmThreshold)
 `apple/scripts/ai-eval.sh` 拿 `OpenTodoAssistantTests/Eval/cases.json` 里的 47 条中文指令跑真模型，覆盖建任务、口述、改期、批量、确认、完成和跳过、追问、上下文、删除和恢复、子任务、清单。每条从同一份初始数据（加可选的 `setup`）开始，跑完检查数据库的最终状态（格式见 `EvalTests.swift` 开头）。确认一律全选（`"confirm": "none"` 的全拒），追问按 `answers` 回答。
 
 ```sh
-OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-chat apple/scripts/ai-eval.sh
+OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-flash apple/scripts/ai-eval.sh
 apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 ```
 
-要花钱：不设 `OT_AI_EVAL=1`（脚本会设）和这三个变量时 `swift test` 自动跳过，只检查用例格式和断言检查器。可选：`OT_AI_SMART_MODEL`、`OT_AI_TIER=smart`、`OT_AI_EXTRA`（JSON，合并进请求体）、`OT_AI_EVAL_MIN`（低于这个通过率算失败）。每条打 ✓ / ✗ 和原因，最后一行是通过率，详细报告写到 `apple/.derived/ai-eval.json`。
+要花钱：不设 `OT_AI_EVAL=1`（脚本会设）和这三个变量时 `swift test` 自动跳过，只检查用例格式和断言检查器。可选：`OT_AI_SMART_MODEL`、`OT_AI_TIER=smart`、`OT_AI_EXTRA`（JSON，合并进请求体）、`OT_AI_EVAL_MIN`（低于这个通过率算失败）。每条打 ✓ / ✗ 和原因，最后一行是通过率，详细报告写到 `apple/.derived/ai-eval.json`（每条的步骤、改动和回答）。
+
+跑 fast 档时带上 `OT_AI_EXTRA='{"thinking":{"type":"disabled"}}'`，smart 档（`OT_AI_MODEL=deepseek-v4-pro OT_AI_TIER=smart`）带 `'{"thinking":{"type":"enabled"},"reasoning_effort":"high"}'`，和服务端的默认一致。模型有随机性，同一版提示两次结果会差一两条，单条失败先重跑那一条再下结论。
+
+| 日期 | 提示版本 | deepseek-flash | deepseek-v4-pro（smart） |
+|---|---|---|---|
+| 2026-12-03 | 2026-12-03.2 | 44/47 | — |
+| 2026-12-03 | 2026-12-03.4 | 46/47、47/47 | 46/47（一条约 7 秒） |
 
 ## 11. 踩过的坑
 

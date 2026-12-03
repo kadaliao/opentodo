@@ -64,6 +64,20 @@ private func when(_ w: String? = nil, repeat r: String? = nil, date: String? = n
         #expect(d.repeatRule?.lunar == true)
     }
 
+    @Test("a repeating task given a past first date starts at the next occurrence")
+    func repeatPastDate() throws {
+        let a = try #require(try when(repeat: "每月1号", date: "2026-12-01"))
+        #expect(a.date == Day(2027, 1, 1))
+        // The date anchors a rule without its own day: still the 1st.
+        let b = try #require(try when(repeat: "每月", date: "2026-11-01"))
+        #expect(b.date == Day(2027, 1, 1))
+        // Today and later dates stay.
+        #expect(try when(repeat: "每天", date: "2026-12-03")?.date == Day(2026, 12, 3))
+        #expect(try when(repeat: "每周一", date: "2026-12-14")?.date == Day(2026, 12, 14))
+        // Without a repeat a past date is taken as given.
+        #expect(try when(date: "2026-12-01")?.date == Day(2026, 12, 1))
+    }
+
     @Test("# and ! are taken out first")
     func marks() throws {
         // Not taken as a priority (or a tag) and dropped without a word.

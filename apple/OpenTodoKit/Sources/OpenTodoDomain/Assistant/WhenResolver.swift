@@ -195,6 +195,12 @@ public func resolveWhen(_ input: WhenInput, now: LocalDateTime) throws(WhenError
     }
     // A time alone is today's, as typed into quick add.
     if out.date == nil && (out.timeGiven || out.durationGiven) { out.date = now.day }
+    // A repeating task given a first date that has passed (the model wrote
+    // 12月1日 for 每月1号 on 3 December) starts at its next occurrence from
+    // today instead, as quick add would put it.
+    if let rule = out.repeatRule, let d = out.date, d < now.day {
+        out.date = occurrencesAfter(rule, d).first { $0 >= now.day } ?? d
+    }
     out.duration = normalizeDuration(out.time, out.duration)
     return out
 }

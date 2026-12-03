@@ -3,7 +3,7 @@
 # Eval/cases.json) against a real OpenAI-compatible model and prints the pass
 # rate. It sends about 50 commands, several requests each: it costs money.
 #
-#   OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-chat ./scripts/ai-eval.sh
+#   OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-flash ./scripts/ai-eval.sh
 #   ./scripts/ai-eval.sh create-meeting,batch-move     # only these cases
 #
 # Optional: OT_AI_SMART_MODEL, OT_AI_TIER=smart, OT_AI_EXTRA='{"temperature":0}'
@@ -19,17 +19,18 @@ for v in OT_AI_BASE_URL OT_AI_KEY OT_AI_MODEL; do
 done
 if [ ${#missing[@]} -gt 0 ]; then
     echo "缺少环境变量：${missing[*]}" >&2
-    echo "例：OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-chat $0" >&2
+    echo "例：OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-flash $0" >&2
     exit 2
 fi
 if [ -n "${1:-}" ]; then export OT_AI_EVAL_CASES="$1"; fi
 mkdir -p "$APPLE/.derived"
 export OT_AI_EVAL=1
 export OT_AI_EVAL_REPORT="${OT_AI_EVAL_REPORT:-$APPLE/.derived/ai-eval.json}"
+case "$OT_AI_EVAL_REPORT" in /*) ;; *) OT_AI_EVAL_REPORT="$PWD/$OT_AI_EVAL_REPORT" ;; esac  # the tests run from OpenTodoKit
 
 rm -f "$OT_AI_EVAL_REPORT"
-echo "模型 $OT_AI_MODEL @ $OT_AI_BASE_URL；报告写到 $OT_AI_EVAL_REPORT"
+echo "模型 ${OT_AI_MODEL} @ ${OT_AI_BASE_URL}；报告写到 ${OT_AI_EVAL_REPORT}"
 cd "$APPLE/OpenTodoKit"
 # Only the eval's lines: ✓ / ✗ per case, the reasons, the summary.
-swift test --filter 'EvalTests/live' 2>&1 | grep -E '^(✓|✗|    |评测：)|error:|✘' || true
+swift test --filter 'EvalTests/live' 2>&1 | grep -E '^(✓|✗|评测：)|^    [^[:cntrl:]]|error:|✘' || true
 test -f "$OT_AI_EVAL_REPORT"
