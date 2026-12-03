@@ -65,7 +65,8 @@ public let priorityChoices: [(key: String, priority: Priority, label: String)] =
     ("none", .none, "无"),
 ]
 
-func priorityKey(_ p: Priority) -> String {
+/// The value a filter stores for `p` (`high`, `medium`, `low`, `none`).
+public func priorityKey(_ p: Priority) -> String {
     (priorityChoices.first { $0.priority == p } ?? priorityChoices[priorityChoices.count - 1]).key
 }
 

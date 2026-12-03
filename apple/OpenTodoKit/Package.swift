@@ -20,6 +20,9 @@ let package = Package(
         // What the app's extensions (widgets, share) and intents share with
         // the app: links, widget contents, writes from outside the app.
         .library(name: "OpenTodoSystem", targets: ["OpenTodoSystem"]),
+        // The AI assistant without its screens: the model client, the
+        // agent loop, the tools, undo. Siri's intent uses it without the UI.
+        .library(name: "OpenTodoAssistant", targets: ["OpenTodoAssistant"]),
     ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift", from: "7.0.0"),
@@ -37,13 +40,24 @@ let package = Package(
             swiftSettings: concurrency
         ),
         .target(
-            name: "OpenTodoUI",
+            name: "OpenTodoAssistant",
             dependencies: ["OpenTodoDomain", "OpenTodoData", "OpenTodoSystem"],
+            swiftSettings: concurrency
+        ),
+        .target(
+            name: "OpenTodoUI",
+            dependencies: ["OpenTodoDomain", "OpenTodoData", "OpenTodoSystem", "OpenTodoAssistant"],
             swiftSettings: concurrency + [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(name: "OpenTodoDomainTests", dependencies: ["OpenTodoDomain"], swiftSettings: concurrency),
         .testTarget(name: "OpenTodoDataTests", dependencies: ["OpenTodoData"], swiftSettings: concurrency),
         .testTarget(name: "OpenTodoSystemTests", dependencies: ["OpenTodoSystem"], swiftSettings: concurrency),
+        .testTarget(
+            name: "OpenTodoAssistantTests",
+            dependencies: ["OpenTodoAssistant"],
+            resources: [.copy("Eval/cases.json")],
+            swiftSettings: concurrency
+        ),
         .testTarget(
             name: "OpenTodoUITests",
             dependencies: ["OpenTodoUI"],

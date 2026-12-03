@@ -1,0 +1,55 @@
+// Short numbers for what the model talks about: tasks `t1`, `t2` …, lists
+// `l1` …, sections `s1` …, filters `f1` …, subtasks `c1` …, each standing
+// for a UUID. Short ids cost fewer tokens than UUIDs and the model can't
+// copy them wrong. A ref stays the same for the whole conversation
+// (`AssistantSession`), so “the second one” a turn ago is still `t2`.
+// 收集箱 is always `inbox`.
+//
+//     var refs = RefTable()
+//     refs.ref(.task, id)          // "t1" (the same every time)
+//     refs.id("t1", .task)         // id
+
+import OpenTodoDomain
+
+public struct RefTable: Sendable, Hashable {
+    public enum Kind: String, Sendable, Hashable, CaseIterable {
+        case task = "t", list = "l", section = "s", filter = "f", subtask = "c"
+    }
+
+    private var refsById: [String: String] = [:]
+    private var idsByRef: [String: String] = [:]
+    private var counts: [Kind: Int] = [:]
+
+    public init() {}
+
+    /// `id`'s ref, given one if it has none yet.
+    public mutating func ref(_ kind: Kind, _ id: String) -> String {
+        if kind == .list && id == inboxListId { return inboxListId }
+        if let r = refsById[key(kind, id)] { return r }
+        let n = (counts[kind] ?? 0) + 1
+        counts[kind] = n
+        let r = "\(kind.rawValue)\(n)"
+        refsById[key(kind, id)] = r
+        idsByRef[r] = id
+        return r
+    }
+
+    /// `id`'s ref if it has one.
+    public func existingRef(_ kind: Kind, _ id: String) -> String? {
+        if kind == .list && id == inboxListId { return inboxListId }
+        return refsById[key(kind, id)]
+    }
+
+    /// The id `ref` stands for (`t3`, `T3`, ` t3 `); nil if it isn't one of
+    /// `kind`'s refs.
+    public func id(_ ref: String, _ kind: Kind) -> String? {
+        let r = ref.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if kind == .list && (r == inboxListId || r == "收集箱") { return inboxListId }
+        guard r.hasPrefix(kind.rawValue) else { return nil }
+        return idsByRef[r]
+    }
+
+    public var isEmpty: Bool { idsByRef.isEmpty }
+
+    private func key(_ kind: Kind, _ id: String) -> String { kind.rawValue + ":" + id }
+}
