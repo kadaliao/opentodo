@@ -2,7 +2,7 @@
 // each day until closed (×; it stays away the rest of that day). It shows
 // at once what's known here — 今天 6 件 · 过期 3 件 · 你平时一天完成 4–6
 // 件 (`planCandidates`, `usualPace`) — and hands the rest to the assistant
-// on the smart model: 帮我排一下 (which to do today, what moves, time
+// on the fast model: 帮我排一下 (which to do today, what moves, time
 // slots; a suggestion card to take whole or in part) and, with 3 or more
 // overdue, 3 个过期 · 整理. Without the means to ask (signed out, no service
 // of one's own) the button says how to get them. Never while the assistant
@@ -50,7 +50,7 @@ enum PlanRequests {
     )
 
     static func tidy(_ overdue: Int) -> (sent: String, shown: String) {
-        ("整理一下过期的任务：按以后几天的负荷把它们摊开改期，放了很久的建议清掉日期或删掉，重复任务建议完成或跳过此次。用建议卡片给我，先不要改。",
+        ("整理一下过期的任务：按以后几天的负荷把它们摊开改期，放了很久的建议清掉日期或删掉，过期的重复任务建议跳过此次。用建议卡片给我，先不要改。",
          "整理 \(overdue) 个过期的任务")
     }
 

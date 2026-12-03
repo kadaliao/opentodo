@@ -114,7 +114,7 @@ private typealias C = ScriptedLLMClient
         #expect(!a.isFocusing)
     }
 
-    @Test("ask: a fresh conversation on the smart model, what's shown apart from what's sent, the task as the open one")
+    @Test("ask: a fresh conversation on the fast model (as typed), what's shown apart from what's sent, the task as the open one")
     func ask() async throws {
         let (m, client) = try await makeModel([C.say("好。"), C.say("拆好了。")])
         let a = m.assistant
@@ -125,7 +125,7 @@ private typealias C = ScriptedLLMClient
         #expect(a.current?.command == "拆成子任务：写第四季度工作总结")
         try await bridgeWait("second") { a.current?.finished == true }
         let request = try #require(client.requests.last)
-        #expect(request.tier == .smart)
+        #expect(request.tier == .fast)
         let said = request.messages.compactMap { if case .user(let t) = $0 { t } else { nil } }
         #expect(said == ["把这个任务拆成 3 到 7 步子任务"])
         let context = request.messages.compactMap { if case .system(let t) = $0, t.contains("【当前情况】") { t } else { nil } }.last

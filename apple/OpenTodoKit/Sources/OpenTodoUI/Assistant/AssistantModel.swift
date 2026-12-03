@@ -274,11 +274,14 @@ public final class AssistantModel: UIBridge {
     }
 
     /// A request made by a button rather than typed — 帮我排一下, 拆成子任务,
-    /// 让 AI 看看 — on the smart model: the panel opens on it. `shown` is
+    /// 让 AI 看看 — the panel opens on it. On the fast model like a typed
+    /// command: the smart one (thinking) took 20 s and more for 帮我排一下
+    /// where fast takes 4 with suggestions as good (`plan_day` has done
+    /// the sums). `shown` is
     /// what the panel shows for it (`request` itself when nil); `taskId`
     /// puts that task in the context as the open one. Nothing happens while
     /// a command runs (the panel opens on it).
-    public func ask(_ request: String, shown: String? = nil, taskId: String? = nil, tier: LLMTier = .smart) {
+    public func ask(_ request: String, shown: String? = nil, taskId: String? = nil, tier: LLMTier = .fast) {
         // (The Mac's global panel is shown by its controller first.)
         if !isAccessory { app?.presentAssistant(typing: false) }
         guard !isRunning else { return }

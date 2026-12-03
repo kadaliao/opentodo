@@ -83,7 +83,7 @@ struct TaskMenu: View {
     }
 }
 
-/// 拆成子任务: the assistant (smart model), on this task, gives the steps
+/// 拆成子任务: the assistant (fast model), on this task, gives the steps
 /// as a suggestion card. Not while the assistant is off.
 struct SplitTaskButton: View {
     @Environment(AppModel.self) private var model

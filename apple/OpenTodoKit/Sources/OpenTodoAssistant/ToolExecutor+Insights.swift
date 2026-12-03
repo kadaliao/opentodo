@@ -254,7 +254,7 @@ extension ToolExecutor {
                     x.append(("suggest_date", .string(d.key)))
                 } else if r.repeating {
                     x.append(("repeating", .bool(true)))
-                    x.append(("suggest", .string("重复任务，改日期会挪动整个系列：建议完成或跳过这一次（complete_tasks 的 done 或 skip）")))
+                    x.append(("suggest", .string("重复任务，改日期会挪动整个系列：建议跳过这一次（complete_tasks 的 skip）")))
                 } else {
                     x.append(("stale", .bool(true)))
                     x.append(("suggest", .string("放了很久：建议清掉日期（clear_date）或删除（trash_tasks）")))
@@ -270,7 +270,8 @@ extension ToolExecutor {
             f.append(("fits_note", .string("没写时长的任务按 30 分钟算")))
         }
         f.append(("note", .string("这些是本机算好的素材，不是改动。要排计划就用 suggest_changes 给建议，每条写 reason。"
-                                  + "标了 repeating 的是重复任务，改日期会挪动整个系列：建议里不要改它的日期或时间，过期了建议完成或跳过这一次。")))
+                                  + "标了 repeating 的是重复任务，改日期会挪动整个系列：建议里不要改它的日期或时间，过期了建议跳过这一次。"
+                                  + "不要建议完成任务（做没做只有用户知道）；已经排在今天、不用动的任务不要放进建议，在回答里说一句就行。")))
         return ToolOutcome(content: JSONValue.fields(f).encoded(),
                            label: "计划 · 今天 \(dueToday.count) 件，过期 \(overdue.count) 件" + (pace.map { "，平时 \($0.label)" } ?? ""))
     }

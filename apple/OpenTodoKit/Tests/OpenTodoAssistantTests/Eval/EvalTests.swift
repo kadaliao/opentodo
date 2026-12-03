@@ -561,6 +561,7 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
             let confirmed = Mutex(false)
             let confirmAll = c.confirm != "none"
             let tier = c.tier.flatMap(LLMTier.init(rawValue:)) ?? settings.tier
+            let caseStarted = Date()
             let events = await run(session, c.prompt, try await world.context(c, now: now), tier: tier) { e in
                 switch e {
                 case .needsConfirmation(let r):
@@ -573,6 +574,7 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
                 default: break
                 }
             }
+            let seconds = (Date().timeIntervalSince(caseStarted) * 10).rounded() / 10
             let cards = events.compactMap { if case .suggestion(let s) = $0 { s } else { nil } }
             var applied: [RecordedChange] = []
             if c.applySuggestions == true {
@@ -588,9 +590,9 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
                 confirmed: confirmed.withLock { $0 }, tools: events.finishedSteps.map(\.tool), reply: events.result?.text ?? "")
             let failures = c.expect.flatMap { evalCheck($0, outcome) } + (events.result?.error.map { ["出错：\($0.message)"] } ?? [])
             if failures.isEmpty { passed += 1 }
-            print((failures.isEmpty ? "✓ " : "✗ ") + c.id + (failures.isEmpty ? "" : "\n    " + failures.joined(separator: "\n    ")))
+            print((failures.isEmpty ? "✓ " : "✗ ") + c.id + " \(seconds) 秒" + (failures.isEmpty ? "" : "\n    " + failures.joined(separator: "\n    ")))
             report.append(.fields([
-                ("id", .string(c.id)), ("passed", .bool(failures.isEmpty)), ("failures", .array(failures.map(JSONValue.string))),
+                ("id", .string(c.id)), ("passed", .bool(failures.isEmpty)), ("seconds", .double(seconds)), ("failures", .array(failures.map(JSONValue.string))),
                 ("steps", .array(events.finishedSteps.map { .string($0.label) })), ("reply", .string(events.result?.text ?? "")),
                 ("changes", .array((events.changes + applied).map { .string("\($0.title)：\($0.marks.joined(separator: "；"))") })),
                 ("suggestions", .array(cards.flatMap(\.items).map { .string($0.summary + ($0.reason.map { "（\($0)）" } ?? "")) })),

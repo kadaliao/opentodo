@@ -105,7 +105,7 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 | 数据和同步 | 完成 | 数据库（schema 8）、迁移、TaskRepo、EfficiencyRepo、本机设置、同步、钥匙串、提醒调度、AppServices；同步集成测试对着真实 Go 服务跑 |
 | 界面 | 完成 | 任务模块（侧栏、列表、快速添加、详情、菜单、多选和批量）、日期对话框、看板、时间线、日历、搜索和过滤器、效率模块、设置和账号，都接在真实数据上（第 7、8 节） |
 | 系统集成 | 完成 | App Group、小组件、菜单栏小窗、全局快捷键快速添加、分享扩展、快捷指令、Spotlight（第 9 节） |
-| AI 助手 | 0.6.0 发了指令和语音，0.7.0 发了推荐、复盘和系统入口 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、没有窗口时跑一句（`BackgroundCommand`）、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风和“下一步做什么”，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。统计和计划：领域层 `Insights/`（完成统计、今日候选、空档、过期摊开、我有 N 分钟、本地猜清单），统计、日程、排今天、习惯打卡、习惯和倒数日的增改删、专注、改设置 8 个工具，评测 62 条；界面上的今日计划卡片、拆成子任务、回顾页、收集箱猜清单、周日回顾提醒（第 10 节“界面”）。系统入口：Siri / 快捷指令“用 OpenTodo 记一下”（后台跑完整的一轮）、控制中心 / 锁屏控件“和 OpenTodo 说”、今天小组件（中号、大号）的麦克风（第 9 节“AI 助手的系统入口”），真机还没试 |
+| AI 助手 | 0.6.0 发了指令和语音，0.7.0 发了推荐、复盘和系统入口 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、没有窗口时跑一句（`BackgroundCommand`）、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风和“下一步做什么”，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。统计和计划：领域层 `Insights/`（完成统计、今日候选、空档、过期摊开、我有 N 分钟、本地猜清单），统计、日程、排今天、习惯打卡、习惯和倒数日的增改删、专注、改设置 8 个工具，评测 65 条；界面上的今日计划卡片、拆成子任务、回顾页、收集箱猜清单、周日回顾提醒（第 10 节“界面”）。系统入口：Siri / 快捷指令“用 OpenTodo 记一下”（后台跑完整的一轮）、控制中心 / 锁屏控件“和 OpenTodo 说”、今天小组件（中号、大号）的麦克风（第 9 节“AI 助手的系统入口”），真机还没试 |
 | 验收 | 模拟器和 Mac 真窗口都逐屏看过，真机还没看 | 和 Flutter 版逐项对照的结果在 [apple-parity.md](apple-parity.md)（“还没补的”“待确认”）。2026-11-26 在 iPhone 17 和 iPad Air 13 寸模拟器上，用演示数据和 `-OTOpen` 路由把主要界面逐屏截了浅色、深色（iPhone 另抽查了最大的动态字体），修了这几类问题：启动路由丢失（种子数据没写完就交出空快照）、内容被导航栏压住（时间线）、标题被别的视图的标题顶掉（日历）、窄屏挤在一起（周视图日期头；窄屏不再提供周和多周）、功能入口看不见（效率模块的切换菜单）、看起来像不能点（过滤器的菜单和选中状态）、popover 太矮（iPad 日期对话框）。同一天收尾时在 Mac 上用 `screencapture -l` 截了集成后的真窗口（任务三栏、清单分组、详情、多选和批量面板、看板、时间线、搜索、过滤器、日期对话框、日历七种视图和卡片、效率四个模块、设置各页、账号、菜单栏小窗和快速添加面板；浅色、深色，1180 宽为主、760 宽抽查），又修了：侧栏的账号行和列表叠在一起、搜索按钮位置、没开详情也显示“关闭详情”、选中行绿底绿字、效率模块的次要按钮挤在工具栏中间、时间线常常打开在十年前、窗口 760 宽时三栏互相压住、窄窗口日历的工具栏全收进 »、批量面板的图标风格；iPad 深色过了一遍。iOS 界面冒烟测试（[development.md](development.md) 第 7 节）跑通。还没做的：真机（通知按钮、手势）和 apple-parity.md 的 8 行待确认 |
 
 ## 7. 界面结构和共用组件
@@ -498,7 +498,7 @@ let session = AssistantSession(client: client, repo: repo, config: config, bridg
 // 发一句话：context 在主线程上拍（TaskData、现在、视图、打开 / 选中的任务、打开的模块）
 let context = AssistantContext(data: data, now: now, timeZone: .current, viewName: "今天", view: .smart(.today),
                                openTaskId: openId, selectedTaskIds: selected, modules: enabledModules)
-for await event in await session.send(text, context: context, tier: .fast) {   // 计划、复盘这类用 .smart
+for await event in await session.send(text, context: context, tier: .fast) {   // 应用里一律 .fast
     switch event {
     case .stepStarted(let s), .stepFinished(let s): …      // 小标签：“查找 · 工作（6）”，s.isError 时标红
     case .changed(let c): …                                // 结果卡片的一行：c.title、c.marks（“日期 → 下周一”）、c.task
@@ -635,7 +635,7 @@ index.guess("买橙子")                                          // .list?.key 
 ### 模型和请求的约定
 
 - 系统提示不变；上下文是历史后面单独一条 system 消息，**不放进系统提示**，这样服务商的前缀缓存一直能命中。
-- 默认 fast 档，计划、复盘这类用 smart 档（`send(_:context:tier:)`）。`max_tokens` fast 档 2048，smart 档 8192（`smartMaxTokens`；思考也算在里面，排今天这种想得长，2048 会被截断、回空；服务端再按自己的上限截）。
+- 应用里一律用 fast 档（`send(_:context:tier:)`）。计划、复盘原来用 smart 档（带思考），经服务器“帮我排一下”要 20 秒以上，fast 档 3–8 秒、建议一样好（`plan_day` 已经把数算好了），2026-12-03 起按钮也改成 fast；smart 档留给自定义服务和评测。`max_tokens` fast 档 2048，smart 档 8192（`smartMaxTokens`；思考也算在里面，排今天这种想得长，2048 会被截断、回空；服务端再按自己的上限截）。
 - smart 档在服务端开着 DeepSeek 的思考模式：流里的 `reasoning_content` 拼起来存在那条 assistant 消息上，下一次请求原样带回去（不带上游回 400）。fast 档没有这个字段就不带。
 - 不发 `tool_choice`（不用 `required`，也不指定工具）。
 - 自定义地址那一路，每档有一个可选的“额外参数”JSON（`customFastExtra` / `customSmartExtra`，默认空），合并进请求体（不能盖掉 `messages` / `tools` / `stream`），用户可以自己开关思考、调温度。
@@ -664,7 +664,7 @@ index.guess("买橙子")                                          // .list?.key 
 - **用不了时不丢话**：没配置、没登录、次数用完、服务器关了、断网、服务出错这几种，而且这句一个改动都没做成，原话照快速添加的规则存进收集箱（`model.quickAdd(text, target: 收集箱)`），卡片上写明原因、显示存好的任务和“打开 AI 设置”。取消、超过步数、正忙不算。
 - **在确认卡片上接着说**（“不对，只改前两个”）：先拒绝这批，这一句结束后把新的话发出去。
 - 一句只是打开了某个视图或任务，面板自己收起。
-- **按钮发出固定的话**用 `model.assistant.ask(要发的话, shown: 显示的话, taskId:, tier: .smart)`：窗口里先打开面板（全局浮窗由 `AssistantPanelController.ask` 先浮出来），有一句在跑就不发，有对话先开新对话；带任务时它就是“打开的任务”、清空选择。今日计划、拆成子任务、菜单栏的“下一步做什么”（15 / 30 / 60 分钟，点按钮本身是 30）、回顾的“让 AI 看看”都走它，都用 smart 档。
+- **按钮发出固定的话**用 `model.assistant.ask(要发的话, shown: 显示的话, taskId:)`：窗口里先打开面板（全局浮窗由 `AssistantPanelController.ask` 先浮出来），有一句在跑就不发，有对话先开新对话；带任务时它就是“打开的任务”、清空选择。今日计划、拆成子任务、菜单栏的“下一步做什么”（15 / 30 / 60 分钟，点按钮本身是 30）、回顾的“让 AI 看看”都走它，都用 fast 档（`tier:` 默认 `.fast`，和打字一样快）。
 - 回顾的打开：`model.openReview()` 切到任务模块的“已完成”、`reviewShown = true`；Mac 和 iPad 在任务区里换掉列表（工具栏左边“已完成”回去），手机是 `phonePath = [已完成, .review]`；选别的视图或返回就关掉。面板的“正在看”此时写“回顾”。
 - 周日回顾提醒：`AppSettings.weeklyReview`（默认关），`weeklyReviewReminder(now:)` 排在下一个周日 20:00，和任务提醒一起交给系统（先把别的截到上限减一）；`ReminderKind.review`，点开是 `ReminderOpenRequest.review`。它不看 AI 总开关。
 - 显示最近 4 句，前面的压成一行；闲置 10 分钟再说话从新对话开始；“新对话”清掉会话记忆。
@@ -718,14 +718,14 @@ apple/scripts/ai-smoke.sh OT-<你的>   # 换一个自己的模拟器（同一�
 
 ### 评测
 
-`apple/scripts/ai-eval.sh` 拿 `OpenTodoAssistantTests/Eval/cases.json` 里的 62 条中文指令跑真模型，覆盖建任务、口述、改期、批量、确认、完成和跳过、追问、上下文、删除和恢复、子任务、清单，以及（第 2 期的 15 条）统计、排今天、整理过期、我有半小时、拆子任务（建议，采纳后才有子任务：`apply_suggestions`）、习惯打卡 / 计数 / 取消 / 新建、倒数日、农历生日、开始专注、打开模块（要确认）、模块没开时先问再打开再打卡。用例可以设 `modules`（打开哪些模块，默认只有专注）和世界里的 `habits`、`countdowns`；断言多了习惯、倒数日、建议卡片、专注、模块、确认、调了哪些工具、回答里有什么。每条从同一份初始数据（加可选的 `setup`）开始，跑完检查数据库的最终状态（格式见 `EvalTests.swift` 开头）。确认一律全选（`"confirm": "none"` 的全拒），追问按 `answers` 回答。
+`apple/scripts/ai-eval.sh` 拿 `OpenTodoAssistantTests/Eval/cases.json` 里的 65 条中文指令跑真模型，覆盖建任务、口述、改期、批量、确认、完成和跳过、追问、上下文、删除和恢复、子任务、清单，以及（第 2 期的 15 条）统计、排今天、整理过期、我有半小时、拆子任务（建议，采纳后才有子任务：`apply_suggestions`）、习惯打卡 / 计数 / 取消 / 新建、倒数日、农历生日、开始专注、打开模块（要确认）、模块没开时先问再打开再打卡，还有三条用按钮发出的原话（`plan-button`、`tidy-button` 采纳全部建议后查没有任务被标成完成、今天的重复任务没动；`review-ai` 是回顾页“让 AI 看看”的那段数字）。用例可以设 `modules`（打开哪些模块，默认只有专注）和世界里的 `habits`、`countdowns`；断言多了习惯、倒数日、建议卡片、专注、模块、确认、调了哪些工具、回答里有什么。每条从同一份初始数据（加可选的 `setup`）开始，跑完检查数据库的最终状态（格式见 `EvalTests.swift` 开头）。确认一律全选（`"confirm": "none"` 的全拒），追问按 `answers` 回答。
 
 ```sh
 OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-flash apple/scripts/ai-eval.sh
 apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 ```
 
-要花钱：不设 `OT_AI_EVAL=1`（脚本会设）和这三个变量时 `swift test` 自动跳过，只检查用例格式和断言检查器。可选：`OT_AI_SMART_MODEL`、`OT_AI_TIER=smart`、`OT_AI_EXTRA`（JSON，合并进请求体）、`OT_AI_EVAL_MIN`（低于这个通过率算失败）。每条打 ✓ / ✗ 和原因，最后一行是通过率，详细报告写到 `apple/.derived/ai-eval.json`（每条的步骤、改动和回答）。
+要花钱：不设 `OT_AI_EVAL=1`（脚本会设）和这三个变量时 `swift test` 自动跳过，只检查用例格式和断言检查器。可选：`OT_AI_SMART_MODEL`、`OT_AI_TIER=smart`、`OT_AI_EXTRA`（JSON，合并进请求体）、`OT_AI_EVAL_MIN`（低于这个通过率算失败）。每条打 ✓ / ✗、用时和原因，最后一行是通过率，详细报告写到 `apple/.derived/ai-eval.json`（每条的用时 `seconds`、步骤、改动、建议和回答）。
 
 要连带服务端一起测（应用实际走的路：会话令牌、额度、服务端的模型和额外参数），改设 `OT_AI_BASE_URL=<服务器地址> OT_AI_SERVER_TOKEN=<登录令牌>`，不用 `OT_AI_KEY` 和 `OT_AI_MODEL`；每次请求都占这个账号当天的额度。
 
@@ -737,6 +737,7 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 | 2026-12-03 | 2026-12-03.4 | 46/47、47/47 | 46/47（一条约 7 秒） |
 | 2026-12-03 | 2026-12-03.5 | 62/62、61/62、62/62（偶发：create-daily 被当成建习惯、complete-repeating 只说没做，重跑都过） | 计划和统计 6 条：6/6、6/6（一条约 10 秒；smart 档的 `max_tokens` 加到 8192 以前，排今天偶尔想太久、回空） |
 | 2026-12-03 | 2026-12-03.7（给了建议卡片时回答只说一两句结论） | 62/62 | 计划和统计 6 条：6/6 |
+| 2026-12-03 | 2026-12-03.8（按钮改用 fast；排今天不建议完成、不列不用动的；加按钮原话的 plan-button、tidy-button、review-ai 三条） | 63/65（两条偶发，重跑都过）；经服务器按钮那几条 3–9 秒 | 经服务器 plan-today 20 秒（所以按钮不再用它） |
 
 ## 11. 踩过的坑
 

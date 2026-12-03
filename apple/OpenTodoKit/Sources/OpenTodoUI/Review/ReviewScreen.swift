@@ -10,7 +10,7 @@
 //   - 一直拖着的: long overdue, or a month in 收集箱, each with 改到今天,
 //     清日期 and 删除;
 //   - 让 AI 看看: only when pressed (it costs a request), the totals —
-//     never a task — to the assistant on the smart model, for three
+//     never a task — to the assistant on the fast model, for three
 //     observations and three suggestions (a suggestion card).
 //
 // Everything is worked out here (`ReviewSummary`); nothing is stored.

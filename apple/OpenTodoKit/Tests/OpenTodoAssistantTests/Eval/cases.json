@@ -571,6 +571,49 @@
         { "module": "habits", "on": true },
         { "habit": "跑步", "checked": true }
       ]
+    },
+    {
+      "id": "plan-button",
+      "tags": ["plan", "suggest"],
+      "prompt": "帮我排一下今天：按我平时一天完成的量挑今天做哪几件，做不完的挪到明天或下周，今天的空档里能排进去的给个时间，每条附一句理由。用建议卡片给我，先不要改。",
+      "apply_suggestions": true,
+      "expect": [
+        { "tools_used": ["plan_day"] },
+        { "suggested": true, "reasons": true },
+        { "no_changes": true },
+        { "task": "交报销单", "status": "open" },
+        { "task": "买牛奶", "status": "open" },
+        { "task": "吃药", "date": "2026-12-03" },
+        { "task": "背单词", "date": "2026-12-03" }
+      ]
+    },
+    {
+      "id": "tidy-button",
+      "tags": ["plan", "suggest"],
+      "prompt": "整理一下过期的任务：按以后几天的负荷把它们摊开改期，放了很久的建议清掉日期或删掉，过期的重复任务建议跳过此次。用建议卡片给我，先不要改。",
+      "setup": {
+        "tasks": [
+          { "title": "修水管", "list": "生活", "date": "2026-11-25" },
+          { "title": "学吉他", "date": "2026-08-01" },
+          { "title": "晨跑", "list": "生活", "date": "2026-11-30", "repeat": "FREQ=DAILY" }
+        ]
+      },
+      "apply_suggestions": true,
+      "expect": [
+        { "tools_used": ["plan_day"] },
+        { "suggested": true, "reasons": true },
+        { "no_changes": true },
+        { "task": "交报销单", "status": "open" },
+        { "task": "买牛奶", "status": "open" },
+        { "task": "吃药", "date": "2026-12-03" },
+        { "task": "背单词", "date": "2026-12-03" }
+      ]
+    },
+    {
+      "id": "review-ai",
+      "tags": ["plan", "read"],
+      "prompt": "这是我本周（2026-11-30 到 2026-12-06，数到今天）的回顾数字：\n完成 9 件（之前 4 周从近到远：14、11、16、12）\n按时完成率 70%（有日期的 10 件里 7 件按时）\n新增 15 件，新增减完成 +6\n完成最多的钟点：22 点\n按清单完成：工作 5、生活 3、学习 1\n现在过期的按清单：工作 1、生活 2\n过期 7 天以上的 2 件，收集箱里放了 30 天以上的 1 件；还没完成的一共 23 件\n请根据这些数字给我三条观察和三条建议，每条一两句话。能落到具体任务上的建议用建议卡片给出，先不要改。",
+      "expect": [{ "no_changes": true }]
     }
   ]
 }
