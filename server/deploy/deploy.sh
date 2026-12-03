@@ -22,7 +22,7 @@ if [ "$SETUP" = "--setup" ]; then
   if [ ! -e /etc/opentodo/env ]; then
     sudo install -d -o root -g root -m 0755 /etc/opentodo
     sudo install -o root -g root -m 0600 /dev/null /etc/opentodo/env
-    echo '# OPENTODO_AI_KEY=  (empty = AI off); optional: OPENTODO_AI_BASE_URL, OPENTODO_AI_MODEL_FAST, OPENTODO_AI_MODEL_SMART, OPENTODO_AI_DAILY_LIMIT, OPENTODO_AI_GLOBAL_DAILY_LIMIT, OPENTODO_AI_MAX_TOKENS, OPENTODO_AI_TZ' |
+    echo '# OPENTODO_AI_KEY=  (empty = AI off); optional: OPENTODO_AI_BASE_URL, OPENTODO_AI_MODEL_FAST, OPENTODO_AI_MODEL_SMART, OPENTODO_AI_DAILY_LIMIT, OPENTODO_AI_GLOBAL_DAILY_LIMIT, OPENTODO_AI_FAST_EXTRA, OPENTODO_AI_SMART_EXTRA, OPENTODO_AI_MAX_TOKENS, OPENTODO_AI_TZ' |
       sudo tee -a /etc/opentodo/env >/dev/null
   fi
 fi

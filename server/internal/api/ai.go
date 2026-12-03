@@ -120,17 +120,27 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("Authorization", "Bearer "+s.ai.Key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
+	// Upstream failing before it answers doesn't use up the user's quota.
+	// (A client that leaves first keeps its count: upstream may have
+	// started work already.)
+	refund := func() {
+		if err := s.store.RefundAIRequest(context.WithoutCancel(r.Context()), user.ID, day); err != nil {
+			s.log.Error("refund ai request", "err", err)
+		}
+	}
 	resp, err := s.client.Do(req)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return // the client left
 		}
+		refund()
 		s.log.Warn("ai upstream unreachable", "err", err)
 		writeError(w, http.StatusBadGateway, "ai_upstream", "连不上 AI 服务，稍后再试")
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		refund()
 		s.log.Warn("ai upstream error", "status", resp.StatusCode)
 		status, code, msg := ai.UpstreamError(resp.StatusCode)
 		writeError(w, status, code, msg)

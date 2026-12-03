@@ -60,7 +60,8 @@ func main() {
 	}
 	if aiConf.Enabled() {
 		log.Info("ai relay on", "base", aiConf.BaseURL, "fast", aiConf.ModelFast, "smart", aiConf.ModelSmart,
-			"daily_limit", aiConf.DailyLimit, "global_daily_limit", aiConf.GlobalDailyLimit, "tz", aiConf.Location.String())
+			"daily_limit", aiConf.DailyLimit, "global_daily_limit", aiConf.GlobalDailyLimit, "tz", aiConf.Location.String(),
+			"fast_extra", aiConf.FastExtra, "smart_extra", aiConf.SmartExtra)
 	} else {
 		log.Info("ai relay off (OPENTODO_AI_KEY not set)")
 	}

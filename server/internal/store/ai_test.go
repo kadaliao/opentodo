@@ -58,4 +58,20 @@ func TestReserveAIRequestIsAtomic(t *testing.T) {
 	if rem, granted, _ := st.ReserveAIRequest(ctx, u.ID, "2026-12-04", limit, 100); !granted || rem != limit-1 {
 		t.Fatalf("next day: remaining %d, granted %v", rem, granted)
 	}
+
+	// Refunds take one request back and stop at zero; tokens stay.
+	for range limit + 2 {
+		if err := st.RefundAIRequest(ctx, u.ID, day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if usage, _ = st.AIUsage(ctx, u.ID, day); usage != (store.AIUsage{Requests: 0, InputTokens: 8, OutputTokens: 10}) {
+		t.Fatalf("after refunds: %+v", usage)
+	}
+	if err := st.RefundAIRequest(ctx, u.ID, "2026-01-01"); err != nil { // no row: nothing to do
+		t.Fatal(err)
+	}
+	if rem, granted, _ := st.ReserveAIRequest(ctx, u.ID, day, limit, 100); !granted || rem != limit-1 {
+		t.Fatalf("after refunds: remaining %d, granted %v", rem, granted)
+	}
 }

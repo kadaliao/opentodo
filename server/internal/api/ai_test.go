@@ -360,9 +360,10 @@ func TestAIRewritesRequest(t *testing.T) {
 		maxTokens float64
 	}{
 		{map[string]any{"max_tokens": 100000, "model": "gpt-x", "temperature": 2, "stream": false,
+			"thinking": map[string]any{"type": "enabled"}, "reasoning_effort": "max",
 			"stream_options": map[string]any{"include_usage": false}, "tools": tools, "tool_choice": "auto",
 			"parallel_tool_calls": false, "messages": messages}, "fast-model", 4096},
-		{map[string]any{"tier": "smart", "max_tokens": 100}, "smart-model", 100},
+		{map[string]any{"tier": "smart", "max_tokens": 100, "thinking": map[string]any{"type": "disabled"}}, "smart-model", 100},
 		{map[string]any{"tier": "fast"}, "fast-model", 4096},
 	}
 	for i, tc := range cases {
@@ -383,6 +384,15 @@ func TestAIRewritesRequest(t *testing.T) {
 				t.Errorf("case %d: %s was forwarded", i, k)
 			}
 		}
+		// The tier's extra fields come from the server, whatever the client sent.
+		thinking, _ := got["thinking"].(map[string]any)
+		if tc.model == "smart-model" {
+			if thinking["type"] != "enabled" || got["reasoning_effort"] != "high" {
+				t.Errorf("case %d: smart extras = %v, %v", i, got["thinking"], got["reasoning_effort"])
+			}
+		} else if thinking["type"] != "disabled" || got["reasoning_effort"] != nil {
+			t.Errorf("case %d: fast extras = %v, %v", i, got["thinking"], got["reasoning_effort"])
+		}
 		if i == 0 {
 			// messages, tools and the tool fields arrive exactly as sent.
 			for k, want := range map[string]any{"messages": messages, "tools": tools, "tool_choice": "auto", "parallel_tool_calls": false} {
@@ -398,6 +408,23 @@ func TestAIRewritesRequest(t *testing.T) {
 		} else if _, ok := got["tools"]; ok {
 			t.Errorf("case %d: tools sent though the client gave none", i)
 		}
+	}
+}
+
+func TestAIExtrasFromConfig(t *testing.T) {
+	e := newAIServer(t, func(c *ai.Config) {
+		c.FastExtra = map[string]json.RawMessage{}
+		c.SmartExtra = map[string]json.RawMessage{"top_p": json.RawMessage(`0.5`), "vendor": json.RawMessage(`{"a":[1,"<b>"]}`)}
+	}, nil)
+	c := register(t, e.srv, "a@example.com")
+	readAll(t, c.post("/v1/ai/chat", chatBody(map[string]any{"thinking": map[string]any{"type": "enabled"}})))
+	if got := e.up.lastBody(); got["thinking"] != nil || got["top_p"] != nil {
+		t.Errorf("fast with no extras sent %v / %v", got["thinking"], got["top_p"])
+	}
+	readAll(t, c.post("/v1/ai/chat", chatBody(map[string]any{"tier": "smart", "top_p": 0.9})))
+	got := e.up.lastBody()
+	if vendor, _ := json.Marshal(got["vendor"]); got["top_p"] != 0.5 || string(vendor) != `{"a":[1,"\u003cb\u003e"]}` {
+		t.Errorf("smart extras: top_p %v, vendor %s", got["top_p"], vendor)
 	}
 }
 
@@ -544,6 +571,37 @@ func TestAIUpstreamErrors(t *testing.T) {
 	resp := c.post("/v1/ai/chat", chatBody(nil))
 	if resp.StatusCode != 502 || errorCode(t, resp) != "ai_upstream" {
 		t.Errorf("unreachable upstream: %d", resp.StatusCode)
+	}
+	// None of the failed requests used up quota.
+	if u, _ := e.st.AIUsage(context.Background(), userID(t, c), "2026-12-03"); u.Requests != 0 {
+		t.Errorf("failed requests counted: %+v", u)
+	}
+}
+
+// A request upstream turned down is given back, so the last one of the day
+// can be tried again; one that got an answer stays counted.
+func TestAIUpstreamFailureRefundsQuota(t *testing.T) {
+	e := newAIServer(t, func(c *ai.Config) { c.DailyLimit = 1 }, nil)
+	c := register(t, e.srv, "a@example.com")
+	e.up.setHandle(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	if resp := c.post("/v1/ai/chat", chatBody(nil)); resp.StatusCode != 502 || errorCode(t, resp) != "ai_upstream" {
+		t.Fatalf("upstream 503: %d", resp.StatusCode)
+	}
+	var st struct{ Remaining int }
+	if c.do("GET", "/v1/ai/status", nil, &st); st.Remaining != 1 {
+		t.Fatalf("remaining after a failed request = %d", st.Remaining)
+	}
+	e.up.setHandle(nil)
+	resp := c.post("/v1/ai/chat", chatBody(nil))
+	if resp.StatusCode != 200 || resp.Header.Get("X-AI-Remaining") != "0" {
+		t.Fatalf("retry: %d, remaining %q", resp.StatusCode, resp.Header.Get("X-AI-Remaining"))
+	}
+	readAll(t, resp)
+	if resp := c.post("/v1/ai/chat", chatBody(nil)); resp.StatusCode != 429 || errorCode(t, resp) != "ai_quota" {
+		t.Fatalf("after the day's one answer: %d", resp.StatusCode)
+	}
+	if u, _ := e.st.AIUsage(context.Background(), userID(t, c), "2026-12-03"); u.Requests != 1 {
+		t.Fatalf("requests = %d", u.Requests)
 	}
 }
 

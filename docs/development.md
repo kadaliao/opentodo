@@ -220,7 +220,7 @@ Swift 版的数据库在 App Group 容器里（macOS：`~/Library/Group Containe
   sudo systemctl restart opentodo
   sudo journalctl -u opentodo -n 5    # 应该看到 "ai relay on"，日志里不会出现密钥
   ```
-  改额度、换模型也是改这个文件再重启。用量在库里的 `ai_usage` 表（只有次数和 token 数，没有内容）。
+  改额度、换模型也是改这个文件再重启。两档的额外参数（默认 fast 关思考、smart 开思考）写成一行 JSON，systemd 的环境文件里要整个加单引号，例如 `OPENTODO_AI_SMART_EXTRA='{"thinking":{"type":"enabled"},"reasoning_effort":"max"}'`；写错了服务起不来，`journalctl` 里会说是哪个变量。换成不认识 `thinking` 的厂商时两个都设成 `'{}'`。用量在库里的 `ai_usage` 表（只有次数和 token 数，没有内容）。
 - 看日志：`ssh <主机> sudo journalctl -u opentodo -f`。
 - 从备份恢复：
   ```sh

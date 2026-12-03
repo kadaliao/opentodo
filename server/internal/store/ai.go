@@ -65,3 +65,11 @@ func (s *Store) AIRequestsOn(ctx context.Context, day string) (int, error) {
 		`SELECT COALESCE(SUM(requests), 0) FROM ai_usage WHERE day = ?`, day).Scan(&n)
 	return n, err
 }
+
+// RefundAIRequest gives back a request counted by ReserveAIRequest, when
+// upstream failed before answering. It never goes below zero.
+func (s *Store) RefundAIRequest(ctx context.Context, userID, day string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE ai_usage SET requests = MAX(requests - 1, 0) WHERE user_id = ? AND day = ?`, userID, day)
+	return err
+}

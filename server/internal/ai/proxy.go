@@ -22,22 +22,10 @@ type chatRequest struct {
 	ParallelToolCalls json.RawMessage `json:"parallel_tool_calls"`
 }
 
-type upstreamRequest struct {
-	Model             string          `json:"model"`
-	Messages          json.RawMessage `json:"messages"`
-	Tools             json.RawMessage `json:"tools,omitempty"`
-	ToolChoice        json.RawMessage `json:"tool_choice,omitempty"`
-	ParallelToolCalls json.RawMessage `json:"parallel_tool_calls,omitempty"`
-	MaxTokens         int             `json:"max_tokens"`
-	Stream            bool            `json:"stream"`
-	StreamOptions     struct {
-		IncludeUsage bool `json:"include_usage"`
-	} `json:"stream_options"`
-}
-
 // UpstreamBody turns a client request into the body sent upstream: the
-// tier's model, max_tokens no higher than the configured cap, and a stream
-// that ends with a usage chunk. Errors are meant for the client.
+// tier's model and extra fields, max_tokens no higher than the configured
+// cap, and a stream that ends with a usage chunk. Errors are meant for the
+// client.
 func (c Config) UpstreamBody(body []byte) ([]byte, error) {
 	var req chatRequest
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -50,19 +38,26 @@ func (c Config) UpstreamBody(body []byte) ([]byte, error) {
 	if t := bytes.TrimSpace(req.Messages); len(t) == 0 || t[0] != '[' || bytes.Equal(t, []byte("[]")) {
 		return nil, errors.New("messages must be a non-empty array")
 	}
-	out := upstreamRequest{
-		Model:             model,
-		Messages:          req.Messages,
-		Tools:             dropNull(req.Tools),
-		ToolChoice:        dropNull(req.ToolChoice),
-		ParallelToolCalls: dropNull(req.ParallelToolCalls),
-		MaxTokens:         c.MaxTokens,
-		Stream:            true,
-	}
+	maxTokens := c.MaxTokens
 	if req.MaxTokens != nil && *req.MaxTokens > 0 {
-		out.MaxTokens = min(*req.MaxTokens, c.MaxTokens)
+		maxTokens = min(*req.MaxTokens, c.MaxTokens)
 	}
-	out.StreamOptions.IncludeUsage = true
+	out := map[string]any{}
+	for k, v := range c.Extra(req.Tier) {
+		out[k] = v // FromEnv keeps the fields below out of extras
+	}
+	out["model"] = model
+	out["messages"] = req.Messages
+	for k, v := range map[string]json.RawMessage{
+		"tools": req.Tools, "tool_choice": req.ToolChoice, "parallel_tool_calls": req.ParallelToolCalls,
+	} {
+		if v = dropNull(v); len(v) > 0 {
+			out[k] = v
+		}
+	}
+	out["max_tokens"] = maxTokens
+	out["stream"] = true
+	out["stream_options"] = map[string]bool{"include_usage": true}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)

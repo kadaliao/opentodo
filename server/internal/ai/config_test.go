@@ -16,6 +16,10 @@ func TestFromEnvDefaults(t *testing.T) {
 		c.DailyLimit != 200 || c.GlobalDailyLimit != 5000 || c.MaxTokens != 4096 || c.Location.String() != "Asia/Shanghai" {
 		t.Fatalf("defaults: %+v", c)
 	}
+	if string(c.FastExtra["thinking"]) != `{"type":"disabled"}` || len(c.FastExtra) != 1 ||
+		string(c.SmartExtra["thinking"]) != `{"type":"enabled"}` || string(c.SmartExtra["reasoning_effort"]) != `"high"` {
+		t.Fatalf("default extras: %s / %s", c.FastExtra, c.SmartExtra)
+	}
 	// 16:30 UTC is already the next day in Shanghai.
 	if d := c.Day(time.Date(2026, 12, 3, 16, 30, 0, 0, time.UTC)); d != "2026-12-04" {
 		t.Fatalf("Day = %s", d)
@@ -28,6 +32,7 @@ func TestFromEnvOverrides(t *testing.T) {
 		"OPENTODO_AI_MODEL_FAST": "f", "OPENTODO_AI_MODEL_SMART": "s",
 		"OPENTODO_AI_DAILY_LIMIT": "3", "OPENTODO_AI_GLOBAL_DAILY_LIMIT": "9",
 		"OPENTODO_AI_MAX_TOKENS": "100", "OPENTODO_AI_TZ": "UTC",
+		"OPENTODO_AI_FAST_EXTRA": "{}", "OPENTODO_AI_SMART_EXTRA": ` {"top_p": 0.5} `,
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -36,10 +41,18 @@ func TestFromEnvOverrides(t *testing.T) {
 		c.DailyLimit != 3 || c.GlobalDailyLimit != 9 || c.MaxTokens != 100 || c.Location != time.UTC {
 		t.Fatalf("overrides: %+v", c)
 	}
+	if len(c.FastExtra) != 0 || len(c.SmartExtra) != 1 || string(c.SmartExtra["top_p"]) != "0.5" {
+		t.Fatalf("extras: %s / %s", c.FastExtra, c.SmartExtra)
+	}
 	for _, bad := range []map[string]string{
 		{"OPENTODO_AI_DAILY_LIMIT": "0"},
 		{"OPENTODO_AI_MAX_TOKENS": "lots"},
 		{"OPENTODO_AI_TZ": "Mars/Base"},
+		{"OPENTODO_AI_FAST_EXTRA": `{"thinking":`},
+		{"OPENTODO_AI_FAST_EXTRA": `["thinking"]`},
+		{"OPENTODO_AI_SMART_EXTRA": `null`},
+		{"OPENTODO_AI_SMART_EXTRA": `{"model":"x"}`},
+		{"OPENTODO_AI_SMART_EXTRA": `{"stream":false,"max_tokens":9}`},
 	} {
 		if _, err := FromEnv(env(bad)); err == nil {
 			t.Errorf("%v: no error", bad)

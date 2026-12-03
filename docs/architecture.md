@@ -194,8 +194,9 @@ AI 助手的多轮对话和工具调用都在客户端跑（最新的数据在�
 | `POST /v1/ai/chat` | 需要登录。请求体最多 512 KB；只认 `tier`（`fast` / `smart`，默认 `fast`）、`max_tokens`，`messages`、`tools`、`tool_choice`、`parallel_tool_calls` 原样透传（里面厂商的额外字段，比如 `reasoning_content`，照样带过去），其他字段（包括 `model`、`temperature`）一律丢掉。成功时回 `text/event-stream`，逐行透传上游的 SSE（每个事件都 flush），响应头 `X-AI-Remaining` 是今天还剩几次 |
 | `GET /v1/ai/status` | 需要登录。`{"enabled":bool,"remaining":int,"limit":int}`；服务器没配密钥时 `enabled` 为假 |
 
-- 服务端改写请求：`model` 按 `tier` 换成配置里的模型，`max_tokens` 取客户端给的和上限中较小的（没给就用上限），强制 `stream: true` 和 `stream_options.include_usage`。
-- 额度按次数算，**转发前就占**：一条 `INSERT … ON CONFLICT DO UPDATE … RETURNING requests` 加一，同一个短事务里再查当天所有人的总数，超了个人或全局额度就回滚、不转发（流中途断了收不到 usage，所以不能等结束再计）。上游出错不退次数。流结束时按最后一块的 `usage` 补记 token 数。表 `ai_usage(user_id, day, requests, input_tokens, output_tokens)`，`day` 是 `OPENTODO_AI_TZ` 时区的 `YYYY-MM-DD`，零点重置。
+- 服务端改写请求：`model` 按 `tier` 换成配置里的模型，并入这一档的额外参数（`OPENTODO_AI_FAST_EXTRA` / `OPENTODO_AI_SMART_EXTRA`），`max_tokens` 取客户端给的和上限中较小的（没给就用上限），强制 `stream: true` 和 `stream_options.include_usage`。客户端自己传的 `thinking`、`reasoning_effort` 之类照样丢掉，思考开不开只由服务端按档位定。
+- 额外参数的默认值照 DeepSeek 文档：不传 `thinking` 时默认就思考，所以 fast 显式关掉（`{"thinking":{"type":"disabled"}}`），smart 打开（`{"thinking":{"type":"enabled"},"reasoning_effort":"high"}`，`high` 是文档里的默认强度）。客户端要注意 smart 档在思考模式下的两条限制：带 `tools` 的对话，之后每次请求都要把助手消息里的 `reasoning_content` 原样传回去，否则上游回 400；`tool_choice` 不能是 `required` 或指定某个工具。思考的 token 很可能也算在 `max_tokens` 里，smart 档嫌 4096 不够就调大 `OPENTODO_AI_MAX_TOKENS`。
+- 额度按次数算，**转发前就占**：一条 `INSERT … ON CONFLICT DO UPDATE … RETURNING requests` 加一，同一个短事务里再查当天所有人的总数，超了个人或全局额度就回滚、不转发（流中途断了收不到 usage，所以不能等结束再计）。上游在发出任何流数据之前就失败（返回非 2xx、连不上）时把这一次退回去（`requests` 减一，不低于 0）；客户端自己先断开的不退，上游可能已经开始算了。流结束时按最后一块的 `usage` 补记 token 数。表 `ai_usage(user_id, day, requests, input_tokens, output_tokens)`，`day` 是 `OPENTODO_AI_TZ` 时区的 `YYYY-MM-DD`，零点重置。
 - 另有内存里的限流（按用户）：同时最多 2 个请求、每分钟 20 个（令牌桶），超了回 429 `ai_busy`。重启后清零。
 - 存储层只有一个数据库连接，流式传输期间不开事务。全局写超时是 60 秒，转发的这一个请求单独放宽到 5 分钟；客户端断开时上游请求跟着取消。
 - 请求和回答的内容不落盘、不写日志；上游出错只记状态码。
@@ -225,7 +226,11 @@ AI 助手的多轮对话和工具调用都在客户端跑（最新的数据在�
 | `OPENTODO_AI_MODEL_SMART` | `deepseek-v4-pro` | `tier: smart` 用的模型 |
 | `OPENTODO_AI_DAILY_LIMIT` | 200 | 每人每天的上游请求次数 |
 | `OPENTODO_AI_GLOBAL_DAILY_LIMIT` | 5000 | 所有人加起来每天的次数 |
+| `OPENTODO_AI_FAST_EXTRA` | `{"thinking":{"type":"disabled"}}` | 并进 fast 档每个上游请求的顶层字段，JSON 对象；`{}` 表示不加 |
+| `OPENTODO_AI_SMART_EXTRA` | `{"thinking":{"type":"enabled"},"reasoning_effort":"high"}` | 同上，smart 档 |
 | `OPENTODO_AI_MAX_TOKENS` | 4096 | `max_tokens` 的上限 |
 | `OPENTODO_AI_TZ` | `Asia/Shanghai` | 额度按哪个时区的“一天”算 |
+
+两个 `EXTRA` 启动时校验：不是 JSON 对象，或者想改服务端自己管的字段（`model`、`messages`、`tools`、`tool_choice`、`parallel_tool_calls`、`max_tokens`、`stream`、`stream_options`），服务就不启动。换别的厂商时，它不认识 `thinking` 的话把两个都设成 `{}`。
 
 每分钟和同时进行的上限可以用命令行参数 `-ai-per-minute`、`-ai-concurrent` 改。DeepSeek 的 `deepseek-chat` / `deepseek-reasoner` 两个老名字 2026-07-24 已停用，所以默认用现在的名字；换厂商时改上面的变量即可。
