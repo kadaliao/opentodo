@@ -61,12 +61,13 @@ import Testing
 }
 
 @Test(arguments: ["home", "smart:today", "list:a:b", "tag:工作", "filter:f1", "task:t1",
-                  "calendar", "calendar:month", "timeline", "settings", "settings:account", "prefs:denied", "list-editor:work:symbol", "account:signedIn"])
+                  "calendar", "calendar:month", "timeline", "settings", "settings:account", "prefs:denied", "list-editor:work:symbol", "account:signedIn",
+                  "assistant:idle", "assistant:confirm", "settings:assistant"])
 func routesRoundTrip(_ text: String) {
     #expect(DebugRoute(text)?.text == text)
 }
 
-@Test(arguments: ["", "list", "list:", "home:x", "settings:a", "calendar:"])
+@Test(arguments: ["", "list", "list:", "home:x", "settings:a", "calendar:", "assistant:nope"])
 func rejectsMalformedRoutes(_ text: String) {
     #expect(DebugRoute(text) == nil)
 }

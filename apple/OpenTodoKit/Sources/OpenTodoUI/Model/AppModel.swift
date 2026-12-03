@@ -7,6 +7,7 @@
 //     model.present     Presentation    dialogs and sheets to show
 //     model.search      SearchState     the search field
 //     model.taskList    TaskListState   folded groups, 显示已完成, quick add focus
+//     model.assistant   AssistantModel  the AI assistant's panel (Assistant/)
 //
 // A new feature adds its own `@Observable` class in its own file and one
 // `let` here, so features don't step on each other.
@@ -64,6 +65,8 @@ public final class AppModel {
     public let calendar = CalendarModel(anchor: .today())
     /// Habits, focus, countdowns, the matrix (Efficiency/App/EfficiencyModel.swift).
     public let efficiency = EfficiencyModel()
+    /// The AI assistant: its conversation, panel and voice (Assistant/AssistantModel.swift).
+    public let assistant = AssistantModel()
 
     // MARK: Where we are
 
@@ -112,6 +115,7 @@ public final class AppModel {
         self.settings = settings ?? LocalSettings(repo.database)
         self.now = now ?? LocalDateTime.now(in: repo.timeZone)
         self.prepare = prepare
+        assistant.app = self
     }
 
     /// Prepares the database, starts watching it and keeps `now` current.

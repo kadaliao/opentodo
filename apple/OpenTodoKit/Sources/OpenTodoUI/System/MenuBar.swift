@@ -1,10 +1,12 @@
 // macOS: the menu bar window (MenuBarExtra, window style): today's tasks
 // (tick to finish, click to open the task in the main window), a quick-add
-// line for today, and today's focus time (unless 专注 is off). 设置 →
-// 快速添加 turns it off.
+// line for today, today's focus time (unless 专注 is off), and a
+// microphone for the AI assistant (unless it's off). 设置 → 快速添加 turns
+// the window off.
 
 #if os(macOS)
 import AppKit
+import OpenTodoAssistant
 import OpenTodoSystem
 import SwiftUI
 
@@ -35,6 +37,7 @@ struct MenuBarContent: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var focusSeconds = 0
+    @AppStorage(AIPrefs.enabled) private var assistantOn = true
 
     /// At 标准; it grows with 界面大小.
     static let width: CGFloat = 340
@@ -127,6 +130,15 @@ struct MenuBarContent: View {
                 .help("打开专注")
             }
             Spacer()
+            if assistantOn {
+                Button {
+                    AssistantPanelController.shared.listen()
+                } label: {
+                    Image(systemName: "mic")
+                }
+                .help("对 AI 助手说一句（说完会自动发送）")
+                .accessibilityLabel("对 AI 助手说话")
+            }
             Button {
                 openURL(AppLink.today.url())
             } label: {

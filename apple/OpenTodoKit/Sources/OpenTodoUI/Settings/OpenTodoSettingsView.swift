@@ -15,7 +15,7 @@ import OpenTodoDomain
 import SwiftUI
 
 public enum SettingsTab: String, CaseIterable, Hashable, Sendable {
-    case general, tasks, notifications, focus, quickAdd, account, about
+    case general, tasks, notifications, focus, quickAdd, assistant, account, about
 }
 
 public struct OpenTodoSettingsView: View {
@@ -49,6 +49,12 @@ public struct OpenTodoSettingsView: View {
     public var body: some View {
         content
             .task { await reminders?.refreshPermission() }
+            .onChange(of: SettingsNavigation.shared.requests, initial: true) {
+                if let wanted = SettingsNavigation.shared.requested {
+                    SettingsNavigation.shared.requested = nil
+                    tab = wanted
+                }
+            }
     }
 
     #if os(macOS)
@@ -64,6 +70,7 @@ public struct OpenTodoSettingsView: View {
                     Tab("专注", systemImage: "timer", value: .focus) { pane(for: .focus) }
                 }
                 Tab("快速添加", systemImage: "keyboard", value: .quickAdd) { pane(for: .quickAdd) }
+                Tab("AI 助手", systemImage: "sparkles", value: .assistant) { pane(for: .assistant) }
                 if sync != nil {
                     Tab("账号", systemImage: "person.crop.circle", value: .account) { pane(for: .account) }
                 }
@@ -79,6 +86,7 @@ public struct OpenTodoSettingsView: View {
         case .notifications: pane { notifications }
         case .focus: pane { focus }
         case .quickAdd: IntegrationSettingsPane().frame(width: 520 * s)
+        case .assistant: pane { AssistantSettingsSections(sync: sync) }
         case .account:
             if let sync { AccountPane(sync: sync).frame(width: 520 * s, height: 420 * s) }
         case .about:
@@ -107,6 +115,17 @@ public struct OpenTodoSettingsView: View {
                         SwiftUI.TimelineView(.periodic(from: .now, by: 30)) { context in
                             AccountSettingsRow(account: sync.account, status: sync.status, progress: sync.progress, now: context.date)
                         }
+                    }
+                }
+            }
+            Section {
+                NavigationLink {
+                    AssistantSettingsScreen(sync: sync)
+                } label: {
+                    Label {
+                        Text("AI 助手")
+                    } icon: {
+                        Image(systemName: "sparkles").foregroundStyle(Palette.accent)
                     }
                 }
             }

@@ -16,7 +16,8 @@
 //     SystemServices.shared.onAssistantHoldBegan = { … start listening … }
 //     SystemServices.shared.onAssistantHoldEnded = { … stop and send … }
 //
-// Unset, a tap or a hold does nothing. A scripted debug run (with
+// Unset, a tap or a hold does nothing; `start` sets them to the global
+// assistant panel (`AssistantPanelController`). A scripted debug run (with
 // `-OTDatabasePath`) registers neither shortcut.
 
 #if os(macOS)
@@ -56,6 +57,7 @@ public final class SystemServices {
         guard defaultsObserver == nil else { return }
         self.services = services
         self.debug = debug
+        AssistantPanelController.shared.install()
         updateHotKeys()
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
@@ -73,6 +75,9 @@ public final class SystemServices {
         self.services = services
         let model = AppModel(repo: services.repo, settings: services.settings, services: services)
         model.select(.smart(.inbox))
+        model.assistant.isAccessory = true
+        let debug = self.debug
+        model.assistant.makeVoice = { VoiceCapture.forLaunch(debug) }
         if case .system("quickpanel")? = debug?.open { model.taskList.prefill = debug?.quickAddText }
         _model = model
         SystemSync.shared.register(model)

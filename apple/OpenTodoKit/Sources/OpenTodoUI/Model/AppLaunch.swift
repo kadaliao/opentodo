@@ -70,6 +70,7 @@ extension AppModel {
         if services.database.url == nil { model.notices.show("打不开数据库，这次的改动不会保存") }
         if let route = debug?.open { model.applyWhenLoaded(route) }
         model.taskList.prefill = debug?.quickAddText
+        model.assistant.makeVoice = { VoiceCapture.forLaunch(debug) }
         return model
     }
 }

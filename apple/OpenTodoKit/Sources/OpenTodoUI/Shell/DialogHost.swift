@@ -45,6 +45,7 @@ struct DialogHost: ViewModifier {
             .sheet(isPresented: $present.quickAdd) { QuickAddSheet() }
             #if os(iOS)
             .sheet(isPresented: $present.settings) { SettingsSheet() }
+            .sheet(item: $present.assistant) { AssistantSheet(typing: $0.typing) }
             #endif
     }
 
