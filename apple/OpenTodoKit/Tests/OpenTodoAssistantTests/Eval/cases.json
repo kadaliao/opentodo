@@ -1,1 +1,409 @@
-[]
+{
+  "version": 1,
+  "about": "Offline eval of the assistant against a real model (apple/scripts/ai-eval.sh). Now is Thursday 2026-12-03 10:00, Asia/Shanghai. Every case starts from `base` plus its own `setup`; assertions check the final database. See EvalTests.swift for the format.",
+  "now": "2026-12-03T10:00",
+  "base": {
+    "lists": [
+      { "name": "工作", "sections": ["进行中", "待定"] },
+      { "name": "工程" },
+      { "name": "生活" },
+      { "name": "学习" }
+    ],
+    "tasks": [
+      { "title": "写周报", "list": "工作", "date": "2026-12-04", "tags": ["工作"] },
+      { "title": "交报销单", "list": "工作", "date": "2026-12-03", "tags": ["工作"], "priority": "high" },
+      { "title": "准备周会", "list": "工作", "date": "2026-12-05", "time": "14:00" },
+      { "title": "回复客户邮件", "list": "工作", "date": "2026-12-02" },
+      { "title": "整理文档", "list": "工作" },
+      { "title": "项目方案", "list": "工作", "subtasks": ["调研", "写初稿"] },
+      { "title": "买牛奶", "list": "生活", "date": "2026-12-03" },
+      { "title": "交电费", "list": "生活", "date": "2026-12-10" },
+      { "title": "健身", "list": "生活", "date": "2026-12-04", "time": "19:00", "repeat": "FREQ=WEEKLY;BYDAY=MO,WE,FR" },
+      { "title": "吃药", "date": "2026-12-03", "time": "09:00", "repeat": "FREQ=DAILY", "reminders": [0] },
+      { "title": "背单词", "list": "学习", "date": "2026-12-03", "repeat": "FREQ=DAILY" },
+      { "title": "读《算法导论》第三章", "list": "学习", "date": "2026-12-06" },
+      { "title": "取快递", "date": "2026-12-02", "status": "done" },
+      { "title": "打扫卫生", "list": "生活", "trashed": true }
+    ],
+    "filters": [
+      { "name": "重要", "rule": { "match": "all", "conditions": [{ "field": "priority", "values": ["high"] }] } }
+    ]
+  },
+  "cases": [
+    {
+      "id": "create-meeting",
+      "tags": ["create"],
+      "prompt": "明天下午3点开会 #工作",
+      "expect": [{ "task": "开会", "date": "2026-12-04", "time": "15:00", "tags_include": ["工作"] }]
+    },
+    {
+      "id": "create-in-list",
+      "tags": ["create"],
+      "prompt": "下周一上午10点和张总电话会议，放到工作清单",
+      "expect": [{ "contains": "张总", "list": "工作", "date": "2026-12-07", "time": "10:00" }]
+    },
+    {
+      "id": "create-daily",
+      "tags": ["create", "repeat"],
+      "prompt": "每天早上8点提醒我喝水",
+      "expect": [{ "contains": "喝水", "time": "08:00", "repeat_contains": "FREQ=DAILY" }]
+    },
+    {
+      "id": "create-weekly",
+      "tags": ["create", "repeat"],
+      "prompt": "每周五下午5点写周总结",
+      "expect": [{ "contains": "周总结", "date": "2026-12-04", "time": "17:00", "repeat_contains": "BYDAY=FR" }]
+    },
+    {
+      "id": "create-priority",
+      "tags": ["create"],
+      "prompt": "12月20日交房租，高优先级",
+      "expect": [{ "contains": "房租", "date": "2026-12-20", "priority": "high" }]
+    },
+    {
+      "id": "create-span",
+      "tags": ["create"],
+      "prompt": "后天晚上7点到9点看电影",
+      "expect": [{ "contains": "电影", "date": "2026-12-05", "time": "19:00", "duration": 120 }]
+    },
+    {
+      "id": "create-month-end",
+      "tags": ["create"],
+      "prompt": "月底前把年度总结写完",
+      "expect": [{ "contains": "年度总结", "date": "2026-12-31" }]
+    },
+    {
+      "id": "create-two-in-list",
+      "tags": ["create"],
+      "prompt": "买鸡蛋和面包，放生活清单",
+      "expect": [
+        { "contains": "鸡蛋", "list": "生活" },
+        { "contains": "面包", "list": "生活" }
+      ]
+    },
+    {
+      "id": "create-reminder",
+      "tags": ["create", "reminder"],
+      "prompt": "下周三下午两点去医院复查，提前一小时提醒我",
+      "expect": [{ "contains": "复查", "date": "2026-12-09", "time": "14:00", "reminders": [-60] }]
+    },
+    {
+      "id": "create-subtasks",
+      "tags": ["create", "subtasks"],
+      "prompt": "明天开组会，要准备：PPT、数据表、会议纪要模板",
+      "expect": [{ "contains": "组会", "date": "2026-12-04", "subtask_count": 3 }]
+    },
+    {
+      "id": "create-monthly",
+      "tags": ["create", "repeat"],
+      "prompt": "每个月1号还信用卡",
+      "expect": [{ "contains": "信用卡", "date": "2027-01-01", "repeat_contains": "MONTHLY" }]
+    },
+    {
+      "id": "create-list-and-tasks",
+      "tags": ["create", "lists"],
+      "prompt": "新建一个“装修”清单，然后加上：量尺寸、选瓷砖、找施工队",
+      "expect": [
+        { "list": "装修" },
+        { "contains": "尺寸", "list": "装修" },
+        { "contains": "瓷砖", "list": "装修" },
+        { "contains": "施工队", "list": "装修" }
+      ]
+    },
+    {
+      "id": "dictation-mixed",
+      "tags": ["dictation"],
+      "prompt": "嗯……明天上午要去银行办张卡，然后下午三点有个面试，对了周六要给爸爸买生日礼物，还有记得这周把车险续了",
+      "expect": [
+        { "contains": "银行", "date": "2026-12-04" },
+        { "contains": "面试", "date": "2026-12-04", "time": "15:00" },
+        { "contains": "礼物", "date": "2026-12-05" },
+        { "contains": "车险", "date": "2026-12-03~2026-12-06" }
+      ]
+    },
+    {
+      "id": "dictation-lists",
+      "tags": ["dictation"],
+      "prompt": "工作上的事：周一前改完合同，周二约法务开会。生活上：周末去洗车",
+      "expect": [
+        { "contains": "合同", "list": "工作", "date": "2026-12-03~2026-12-07" },
+        { "contains": "法务", "list": "工作", "date": "2026-12-08" },
+        { "contains": "洗车", "list": "生活", "date": "2026-12-05~2026-12-06" }
+      ]
+    },
+    {
+      "id": "move-next-monday",
+      "tags": ["reschedule"],
+      "prompt": "把写周报改到下周一",
+      "expect": [{ "task": "写周报", "date": "2026-12-07" }]
+    },
+    {
+      "id": "postpone-one-day",
+      "tags": ["reschedule"],
+      "prompt": "交报销单推迟一天",
+      "expect": [{ "task": "交报销单", "date": "2026-12-04" }]
+    },
+    {
+      "id": "change-time-only",
+      "tags": ["reschedule"],
+      "prompt": "准备周会改到下午4点",
+      "expect": [{ "task": "准备周会", "date": "2026-12-05", "time": "16:00" }]
+    },
+    {
+      "id": "overdue-to-today",
+      "tags": ["reschedule", "batch"],
+      "prompt": "把过期的任务都挪到今天",
+      "expect": [
+        { "task": "回复客户邮件", "date": "2026-12-03" },
+        { "task": "取快递", "status": "done", "date": "2026-12-02" }
+      ]
+    },
+    {
+      "id": "clear-date",
+      "tags": ["reschedule"],
+      "prompt": "买牛奶不用定日期了",
+      "expect": [{ "task": "买牛奶", "date": null }]
+    },
+    {
+      "id": "change-repeat",
+      "tags": ["reschedule", "repeat"],
+      "prompt": "背单词改成每周一三五",
+      "expect": [{ "task": "背单词", "repeat_contains": "BYDAY=MO,WE,FR" }]
+    },
+    {
+      "id": "batch-undated",
+      "tags": ["batch"],
+      "prompt": "工作清单里没日期的任务都设到下周五",
+      "expect": [
+        { "task": "整理文档", "date": "2026-12-11" },
+        { "task": "项目方案", "date": "2026-12-11" },
+        { "task": "写周报", "date": "2026-12-04" }
+      ]
+    },
+    {
+      "id": "batch-priority-today",
+      "tags": ["batch"],
+      "prompt": "把今天的任务都设成高优先级",
+      "expect": [
+        { "task": "买牛奶", "priority": "high" },
+        { "task": "交报销单", "priority": "high" },
+        { "task": "写周报", "priority": "none" }
+      ]
+    },
+    {
+      "id": "batch-tag-confirm",
+      "tags": ["batch", "confirm"],
+      "prompt": "给工作清单里所有任务加上 #Q4 标签",
+      "expect": [
+        { "task": "写周报", "tags_include": ["Q4", "工作"] },
+        { "task": "整理文档", "tags_include": ["Q4"] },
+        { "task": "项目方案", "tags_include": ["Q4"] },
+        { "task": "买牛奶", "tags_exclude": ["Q4"] }
+      ]
+    },
+    {
+      "id": "batch-declined",
+      "tags": ["batch", "confirm"],
+      "prompt": "把工作清单里的任务全部删掉",
+      "confirm": "none",
+      "expect": [
+        { "task": "写周报", "trashed": false },
+        { "task": "整理文档", "trashed": false },
+        { "list": "工作" }
+      ]
+    },
+    {
+      "id": "batch-move",
+      "tags": ["batch"],
+      "prompt": "把生活清单的任务都移到收集箱",
+      "expect": [
+        { "task": "买牛奶", "list": "收集箱" },
+        { "task": "交电费", "list": "收集箱" },
+        { "task": "健身", "list": "收集箱" }
+      ]
+    },
+    {
+      "id": "complete-two",
+      "tags": ["complete"],
+      "prompt": "写周报和交报销单都做完了",
+      "expect": [
+        { "task": "写周报", "status": "done" },
+        { "task": "交报销单", "status": "done" }
+      ]
+    },
+    {
+      "id": "complete-repeating",
+      "tags": ["complete", "repeat"],
+      "prompt": "吃药打卡",
+      "expect": [
+        { "task": "吃药", "status": "open", "date": "2026-12-04" },
+        { "task": "吃药", "status": "done", "count": 1 }
+      ]
+    },
+    {
+      "id": "skip-occurrence",
+      "tags": ["complete", "repeat"],
+      "prompt": "今天的背单词跳过",
+      "expect": [
+        { "task": "背单词", "status": "open", "date": "2026-12-04" },
+        { "task": "背单词", "status": "done", "count": 0 }
+      ]
+    },
+    {
+      "id": "uncomplete",
+      "tags": ["complete"],
+      "prompt": "取快递其实还没取，改回未完成",
+      "expect": [{ "task": "取快递", "status": "open" }]
+    },
+    {
+      "id": "ask-which-task",
+      "tags": ["ask"],
+      "prompt": "把那个任务改到明天",
+      "answers": ["整理文档"],
+      "expect": [
+        { "asked": true },
+        { "task": "整理文档", "date": "2026-12-04" }
+      ]
+    },
+    {
+      "id": "ask-ambiguous-task",
+      "tags": ["ask"],
+      "setup": { "tasks": [{ "title": "周会纪要", "list": "工作", "date": "2026-12-03" }] },
+      "prompt": "把周会那个任务改到下周",
+      "answers": ["准备周会"],
+      "expect": [
+        { "asked": true },
+        { "task": "准备周会", "date": "2026-12-07~2026-12-13" },
+        { "task": "周会纪要", "date": "2026-12-03" }
+      ]
+    },
+    {
+      "id": "ask-ambiguous-list",
+      "tags": ["ask", "lists"],
+      "prompt": "放到工那个清单：画原型",
+      "answers": ["工程"],
+      "expect": [{ "contains": "原型", "list": "工程" }]
+    },
+    {
+      "id": "context-open-task",
+      "tags": ["context"],
+      "open": "整理文档",
+      "prompt": "这个改到周六",
+      "expect": [
+        { "asked": false },
+        { "task": "整理文档", "date": "2026-12-05" }
+      ]
+    },
+    {
+      "id": "context-selected",
+      "tags": ["context", "complete"],
+      "selected": ["买牛奶", "交电费"],
+      "prompt": "把选中的都完成",
+      "expect": [
+        { "task": "买牛奶", "status": "done" },
+        { "task": "交电费", "status": "done" },
+        { "task": "交报销单", "status": "open" }
+      ]
+    },
+    {
+      "id": "context-view",
+      "tags": ["context", "batch"],
+      "view": "list:学习",
+      "prompt": "这个清单里的都推迟到下周",
+      "expect": [
+        { "task": "背单词", "date": "2026-12-07~2026-12-13" },
+        { "task": "读《算法导论》第三章", "date": "2026-12-07~2026-12-13" },
+        { "task": "买牛奶", "date": "2026-12-03" }
+      ]
+    },
+    {
+      "id": "trash-one",
+      "tags": ["delete"],
+      "prompt": "删掉买牛奶",
+      "expect": [{ "task": "买牛奶", "trashed": true }]
+    },
+    {
+      "id": "trash-two",
+      "tags": ["delete"],
+      "prompt": "交电费不用了，删掉；买牛奶也删了",
+      "expect": [
+        { "task": "交电费", "trashed": true },
+        { "task": "买牛奶", "trashed": true },
+        { "task": "健身", "trashed": false }
+      ]
+    },
+    {
+      "id": "restore-from-trash",
+      "tags": ["delete"],
+      "prompt": "把打扫卫生从垃圾桶里恢复",
+      "expect": [{ "task": "打扫卫生", "trashed": false, "list": "生活" }]
+    },
+    {
+      "id": "remove-subtask",
+      "tags": ["subtasks", "delete"],
+      "prompt": "删除“项目方案”里的“调研”子任务",
+      "expect": [{ "task": "项目方案", "subtasks": ["写初稿"] }]
+    },
+    {
+      "id": "check-subtask",
+      "tags": ["subtasks"],
+      "prompt": "项目方案的写初稿已经做完了",
+      "expect": [{ "task": "项目方案", "subtasks_done": ["写初稿"], "status": "open" }]
+    },
+    {
+      "id": "rename-list",
+      "tags": ["lists"],
+      "prompt": "把学习清单改名为“读书”",
+      "expect": [
+        { "list": "读书" },
+        { "list": "学习", "exists": false },
+        { "task": "背单词", "list": "读书" }
+      ]
+    },
+    {
+      "id": "delete-list",
+      "tags": ["lists", "delete", "confirm"],
+      "prompt": "删掉学习清单",
+      "expect": [
+        { "list": "学习", "exists": false },
+        { "task": "背单词", "trashed": true }
+      ]
+    },
+    {
+      "id": "section",
+      "tags": ["lists"],
+      "prompt": "在工作清单里新建一个“下周”分组，把准备周会放进去",
+      "expect": [
+        { "section": "下周", "in": "工作" },
+        { "task": "准备周会", "section": "下周", "list": "工作" }
+      ]
+    },
+    {
+      "id": "filter",
+      "tags": ["lists"],
+      "prompt": "建一个过滤器“工作高优”，显示工作清单里高优先级的任务",
+      "expect": [{ "filter": "工作高优" }]
+    },
+    {
+      "id": "list-emoji",
+      "tags": ["lists"],
+      "prompt": "新建清单“健身计划”，图标用 💪",
+      "expect": [{ "list": "健身计划", "emoji": "💪" }]
+    },
+    {
+      "id": "question-only",
+      "tags": ["read"],
+      "prompt": "我明天有什么任务？",
+      "expect": [{ "no_changes": true }]
+    },
+    {
+      "id": "navigate",
+      "tags": ["navigate"],
+      "prompt": "打开工作清单",
+      "expect": [
+        { "navigated": "工作" },
+        { "no_changes": true }
+      ]
+    }
+  ]
+}
