@@ -378,8 +378,9 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
         let file = try Eval.load()
         let now = try Eval.now(file)
         let client = OpenAICompatibleClient(
-            endpoint: .custom(baseURL: settings.baseURL, key: settings.key, fastModel: settings.model, smartModel: settings.smartModel,
-                              fastExtra: settings.extra, smartExtra: settings.extra),
+            endpoint: settings.serverToken.map { .server(url: settings.baseURL, token: $0) }
+                ?? .custom(baseURL: settings.baseURL, key: settings.key, fastModel: settings.model, smartModel: settings.smartModel,
+                           fastExtra: settings.extra, smartExtra: settings.extra),
             timeout: 120
         )
         let cases = file.cases.filter { settings.only.isEmpty || settings.only.contains($0.id) }
@@ -442,18 +443,24 @@ struct EvalSettings: Sendable {
     var only: Set<String>
     var reportPath: String?
     var minRate: Double?
+    /// Through an OpenTodo server (`OT_AI_BASE_URL` is its address) with a
+    /// session token: the app's own path, quota and all.
+    var serverToken: String?
 
     static var current: EvalSettings? {
         let env = ProcessInfo.processInfo.environment
         func value(_ name: String) -> String? { env[name].flatMap { $0.isEmpty ? nil : $0 } }
-        guard value("OT_AI_EVAL") == "1", let base = value("OT_AI_BASE_URL"), let key = value("OT_AI_KEY"),
-              let model = value("OT_AI_MODEL") else { return nil }
+        guard value("OT_AI_EVAL") == "1", let base = value("OT_AI_BASE_URL") else { return nil }
+        let token = value("OT_AI_SERVER_TOKEN")
+        guard token != nil || (value("OT_AI_KEY") != nil && value("OT_AI_MODEL") != nil) else { return nil }
+        let model = token == nil ? value("OT_AI_MODEL")! : "服务器 \(base)"
         return EvalSettings(
-            baseURL: base, key: key, model: model, smartModel: value("OT_AI_SMART_MODEL") ?? model,
+            baseURL: base, key: value("OT_AI_KEY") ?? "", model: model, smartModel: value("OT_AI_SMART_MODEL") ?? model,
             tier: value("OT_AI_TIER").flatMap(LLMTier.init(rawValue:)) ?? .fast,
             extra: value("OT_AI_EXTRA").flatMap { JSONValue(parsing: $0)?.object } ?? JSONObject(),
             only: Set((value("OT_AI_EVAL_CASES") ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }),
-            reportPath: value("OT_AI_EVAL_REPORT"), minRate: value("OT_AI_EVAL_MIN").flatMap(Double.init)
+            reportPath: value("OT_AI_EVAL_REPORT"), minRate: value("OT_AI_EVAL_MIN").flatMap(Double.init),
+            serverToken: token
         )
     }
 }

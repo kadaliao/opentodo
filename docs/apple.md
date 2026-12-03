@@ -556,6 +556,8 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 
 要花钱：不设 `OT_AI_EVAL=1`（脚本会设）和这三个变量时 `swift test` 自动跳过，只检查用例格式和断言检查器。可选：`OT_AI_SMART_MODEL`、`OT_AI_TIER=smart`、`OT_AI_EXTRA`（JSON，合并进请求体）、`OT_AI_EVAL_MIN`（低于这个通过率算失败）。每条打 ✓ / ✗ 和原因，最后一行是通过率，详细报告写到 `apple/.derived/ai-eval.json`（每条的步骤、改动和回答）。
 
+要连带服务端一起测（应用实际走的路：会话令牌、额度、服务端的模型和额外参数），改设 `OT_AI_BASE_URL=<服务器地址> OT_AI_SERVER_TOKEN=<登录令牌>`，不用 `OT_AI_KEY` 和 `OT_AI_MODEL`；每次请求都占这个账号当天的额度。
+
 跑 fast 档时带上 `OT_AI_EXTRA='{"thinking":{"type":"disabled"}}'`，smart 档（`OT_AI_MODEL=deepseek-v4-pro OT_AI_TIER=smart`）带 `'{"thinking":{"type":"enabled"},"reasoning_effort":"high"}'`，和服务端的默认一致。模型有随机性，同一版提示两次结果会差一两条，单条失败先重跑那一条再下结论。
 
 | 日期 | 提示版本 | deepseek-flash | deepseek-v4-pro（smart） |
