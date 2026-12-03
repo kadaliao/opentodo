@@ -72,7 +72,9 @@ if args.first == "--shot" {
     guard let base = which == "settings" ? byArea.last : byArea.first else { fail("no window") }
     // What sticks out of the base window: popovers and sheets that touch it.
     var crop = base.bounds
-    for w in wins where w.number != base.number && w.bounds.intersects(base.bounds.insetBy(dx: -40, dy: -40)) {
+    // (For `settings`, not the main window behind it.)
+    for w in wins where w.number != base.number && w.bounds.intersects(base.bounds.insetBy(dx: -40, dy: -40))
+        && (which != "settings" || !w.isNormal) {
         crop = crop.union(w.bounds)
     }
     crop = crop.insetBy(dx: -24, dy: -24)
@@ -84,7 +86,9 @@ if args.first == "--shot" {
     do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) } catch {
         fail("no shareable content: \(error)")
     }
-    let stack = wins.filter { $0.number == base.number || crop.intersects($0.bounds) }.reversed()
+    let stack = wins.filter {
+        $0.number == base.number || (crop.intersects($0.bounds) && (which != "settings" || !$0.isNormal))
+    }.reversed()
     var scale: CGFloat = 2
     if let first = content.windows.first(where: { $0.windowID == CGWindowID(base.number) }) {
         scale = CGFloat(SCContentFilter(desktopIndependentWindow: first).pointPixelScale)
