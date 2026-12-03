@@ -243,7 +243,7 @@ struct AssistantFloatingView: View {
                 openSettings()
             }
         )
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .assistantPanelBackground()
         .onHover { controller.hover($0) }
         .onChange(of: model.assistant.input) { controller.activity() }
     }

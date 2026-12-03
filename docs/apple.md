@@ -543,10 +543,10 @@ await session.setConfirmThreshold(config.confirmThreshold)
 | 文件 | 内容 |
 |---|---|
 | `AssistantModel.swift` | `model.assistant`。拿着一个 `AssistantSession`，把事件攒成 `AssistantTurn`（`AssistantTurn.swift`），`phase` 由最后一句推出来：在听（语音开着）→ 空闲（还没说过）→ 待确认 → 在问 → 在想（没结束）→ 出错（出错且没改到东西，取消不算）→ 结果。实现 `UIBridge`：窗口里 `switchTo` / `select` / `revealTask` / `openCalendar`；`isAccessory`（菜单栏的隐形模型，全局浮窗用它）时改成打开 `AppLink`。注入点（测试和调试路由换掉）：`makeClient`、`loadConfig`、`makeVoice`、`openLink`、`onTurnFinished`、`onRequestClose` |
-| `AssistantPanel.swift` | 共用的面板，两种样式：`.floating`（Mac 的 ⌘K 和全局浮窗：一行大输入框，下面是对话，按内容长高，到 `maxBodyHeight` 以后滚动）、`.sheet`（iOS：对话在上，输入行贴底，空着时给几个例句）。输入行：图标、输入框（听的时候换成带高亮的实时转写和音量）、上下文标签（“正在看：工作 · 已选 3 个”，× 去掉，关掉面板恢复）、一个按钮（麦克风 / 发送 / 停止） |
+| `AssistantPanel.swift` | 共用的面板（Mac 的底是 `assistantPanelBackground()`：厚材质上再盖一层窗口底色加细边，像 Spotlight，后面的列表不透出来），两种样式：`.floating`（Mac 的 ⌘K 和全局浮窗：一行大输入框，下面是对话，按内容长高，到 `maxBodyHeight` 以后滚动）、`.sheet`（iOS：对话在上，输入行贴底，空着时给几个例句）。输入行：图标、输入框（听的时候换成带高亮的实时转写和音量）、上下文标签（“正在看：工作 · 已选 3 个”，× 去掉，关掉面板恢复）、一个按钮（麦克风 / 发送 / 停止） |
 | `AssistantCards.swift` | 改动卡片（每行是 `TaskRow` 加改动标记；点行打开，取消右边的勾撤回这一行，底部“撤销全部”）、确认卡片（每行可勾，“执行 N 项”是默认按钮，Mac 上回车；“取消”Esc）、追问（选项按钮，Mac 上 ⌘1–9）、建议（三条以内是“接着做”的一排按钮，多了是可勾的清单）、出错卡片 |
 | `AssistantParts.swift` | 步骤标签、改动标记、音量条、带快速添加高亮的指令文字、输入行末尾的按钮 |
-| `AssistantHost.swift` | Mac：`.searchOverlay` 浮在窗口上（和搜索互斥）；iOS：`AssistantSheet`（`Presentation.assistant`，由 `DialogHost` 弹出；为打字打开是大尺寸加键盘，为听打开是中尺寸，卡片多了自动放大）。`AppModel.presentAssistant(typing:)`、`toggleAssistant()`（⌘K） |
+| `AssistantHost.swift` | Mac：`.searchOverlay` 浮在窗口上（和搜索互斥）；iOS：`AssistantSheet`（`Presentation.assistant`，由 `DialogHost` 弹出；为打字打开是全高加键盘，否则高度按内容量（面板用 `onFitHeight` 报出对话加输入条的高度，做成 `.height` 档，另留 `.large`），最多到屏幕的 82%，再高的结果或确认卡片直接全高；右上角是中性的关闭按钮 `Button(role: .close)`，不用绿色对勾）。`AppModel.presentAssistant(typing:)`、`toggleAssistant()`（⌘K） |
 | `AssistantAccessory.swift` | iOS 标签栏上方的 `tabViewBottomAccessory`：“问点什么…”加麦克风。轻点打开面板（键盘起来）；点麦克风打开面板并开始听，说完停一下就发送；按住 0.3 秒开始听（震一下），转写显示在条上，上滑超过 60 点变成“松开手指，取消”，松开发送并打开面板看结果。AI 助手关着时整条不显示 |
 | `AssistantSettings.swift` | 设置 → AI 助手（Mac 一个标签页，iOS 设置里一行，面板的“打开 AI 设置”也到这里）：开关、服务（OpenTodo 服务器显示今天剩余次数 / 自定义地址、两档模型名、钥匙串里的密钥、折起来的额外参数）、确认门槛、识别语言（`OTVoiceLocale`）、隐私说明 |
 | `System/AssistantFloatingPanel.swift` | Mac 全局浮窗（`AssistantPanelController`）：非激活的 `NSPanel`，在鼠标所在屏幕上方，长高时顶边不动。快捷键轻按 → 指令条（再按收起）；按住 → 浮出并开始听，松开发送；菜单栏麦克风 → 听，说完自动发送。结束后鼠标移开 4 秒淡出，鼠标回来就停住；Esc 先取消正在听 / 拒绝确认，再按关掉；什么都没问就点别处，直接收起 |
@@ -559,6 +559,7 @@ await session.setConfirmThreshold(config.confirmThreshold)
 - 一句只是打开了某个视图或任务，面板自己收起。
 - 显示最近 4 句，前面的压成一行；闲置 10 分钟再说话从新对话开始；“新对话”清掉会话记忆。
 - 新建任务的改动标记带时间（“明天, 下午3:00”），和修改的标记一样用 `fullDueLabel`。
+- 调试剧本的回答从这一轮工具真正返回的结果拼出来（`ScriptedLLMClient.toolErrors` / `doneCount`），日期只用“明天”“后天”这种哪天截图都一样的说法；`AssistantModelTests` 检查回答、改动行和数据对得上。
 
 调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（设置页摆在窗口上）。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
 

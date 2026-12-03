@@ -380,11 +380,28 @@ private typealias C = ScriptedLLMClient
         switch state {
         case .result:
             try await assistantWait { a.phase == .result }
-            let steps = a.current?.steps.filter(\.step.isError) ?? []
+            let turn = try #require(a.current)
+            let steps = turn.steps.filter(\.step.isError)
             #expect(steps.isEmpty, "\(steps.map(\.step.label))")
-            #expect(a.current?.changes.count == 3 && a.current?.suggestions.first?.items.count == 2)
-        case .confirm: try await assistantWait { a.phase == .confirming }
-        case .question: try await assistantWait { a.phase == .asking }
+            #expect(!turn.steps.contains { $0.step.label.contains("出错") })
+            #expect(turn.changes.count == 3 && turn.suggestions.first?.items.count == 2)
+            // The answer, the rows and the demo data agree.
+            let report = try #require(turn.changes.first { $0.targetId == "report" })
+            #expect(report.marks.contains { $0.hasSuffix("→ 后天, 下午3:00") }, "\(report.marks)")
+            #expect(turn.changes.first { $0.title == "和设计组开会" }?.marks.contains("明天, 下午3:00") == true)
+            #expect(turn.changes.first { $0.title == "交水电费" }?.marks.contains("后天") == true)
+            #expect(turn.text.contains("推到了后天") && !turn.text.contains("没改成"))
+            #expect(m.task("report")?.dueDate == m.today + 2)
+        case .confirm:
+            try await assistantWait { a.phase == .confirming }
+            let count = try #require(a.current?.confirmation?.items.count)
+            a.confirm()
+            try await assistantWait { a.phase == .result }
+            #expect(a.current?.changes.count == count && a.current?.text == "好了，\(count) 个任务挪到了下周一。")
+        case .question:
+            try await assistantWait { a.phase == .asking }
+            // Both options are among what was found.
+            #expect(a.current?.steps.first?.step.label.hasSuffix("（2）") == true, "\(a.current?.steps.first?.step.label ?? "")")
         case .thinking:
             try await assistantWait { a.current?.steps.first?.running == false }
             #expect(a.phase == .thinking)

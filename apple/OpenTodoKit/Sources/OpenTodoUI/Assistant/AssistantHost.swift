@@ -37,7 +37,7 @@ struct AssistantHost: ViewModifier {
                         openSettings()
                     }
                 )
-                .glassEffect(.regular, in: .rect(cornerRadius: 24))
+                .assistantPanelBackground()
             }
             #endif
             .onChange(of: assistant.isPresented) { _, shown in
@@ -96,22 +96,37 @@ final class SettingsNavigation {
 }
 
 #if os(iOS)
-/// The iOS sheet: the panel, a title, 新对话 and 完成; its settings link
-/// pushes 设置 → AI 助手 in the sheet.
+/// The iOS sheet: the panel, a title, 新对话 and a close button; its
+/// settings link pushes 设置 → AI 助手 in the sheet.
+///
+/// Opened to type it's full height (the keyboard needs the room);
+/// otherwise it's as tall as what it shows — the words heard, a card — so a
+/// short answer doesn't sit under an empty half sheet. It can always be
+/// pulled up to full height.
 struct AssistantSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var showsSettings = false
-    @State private var detent: PresentationDetent
+    @State private var expanded: Bool
+    /// The content's height, title bar included.
+    @State private var fitHeight: CGFloat = 220
     let typing: Bool
+
+    /// Room for the navigation bar above the content.
+    static let titleBar: CGFloat = 64
+    static let minFit: CGFloat = 180
+    /// Above this the fitted detent stops growing (the content scrolls, or
+    /// the sheet goes to full height for a card).
+    static let maxFitFraction: CGFloat = 0.82
 
     init(typing: Bool) {
         self.typing = typing
-        _detent = State(initialValue: typing ? .large : .medium)
+        _expanded = State(initialValue: typing)
     }
 
     var body: some View {
         let a = model.assistant
+        let fit = PresentationDetent.height(fitHeight)
         NavigationStack {
             AssistantPanel(
                 style: .sheet,
@@ -121,30 +136,41 @@ struct AssistantSheet: View {
                     dismiss()
                     model.revealTask(id)
                 },
-                onOpenSettings: { showsSettings = true }
+                onOpenSettings: { showsSettings = true },
+                onFitHeight: { content in
+                    let height = (content + Self.titleBar).rounded()
+                    let cap = Self.maxFitFraction * screenHeight
+                    // Taller than the cap: a big card wants the whole sheet.
+                    if height > cap, !expanded, a.phase == .confirming || a.phase == .result { expanded = true }
+                    let fitted = min(max(height, Self.minFit), cap)
+                    if abs(fitted - fitHeight) > 1 { fitHeight = fitted }
+                }
             )
             .navigationTitle("AI 助手")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button("新对话", systemImage: "square.and.pencil") { a.newConversation() }
                         .disabled(a.turns.isEmpty || a.isRunning)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成", systemImage: "checkmark") { dismiss() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .close) { dismiss() }
                 }
             }
             .navigationDestination(isPresented: $showsSettings) {
                 AssistantSettingsScreen(sync: model.services?.sync)
             }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
-        .onChange(of: a.phase) { _, phase in
-            // Cards need the room.
-            if phase == .confirming || phase == .result, a.current.map({ $0.changes.count > 2 || $0.confirmation != nil }) == true {
-                detent = .large
-            }
-        }
+        .presentationDetents([fit, .large], selection: Binding(
+            get: { expanded ? .large : fit },
+            set: { expanded = $0 == .large }
+        ))
+        .animation(.snappy(duration: 0.25), value: fitHeight)
+        .onChange(of: showsSettings) { _, shown in if shown { expanded = true } }
+    }
+
+    private var screenHeight: CGFloat {
+        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.height ?? 800
     }
 }
 #endif

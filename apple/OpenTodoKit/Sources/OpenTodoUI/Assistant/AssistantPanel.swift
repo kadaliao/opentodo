@@ -37,6 +37,12 @@ public struct AssistantPanel: View {
     /// The tallest the conversation gets (floating) before it scrolls.
     var maxBodyHeight: CGFloat = 460
 
+    /// iOS: the height the sheet's content wants (conversation and input
+    /// bar), for a detent that fits it.
+    var onFitHeight: ((CGFloat) -> Void)?
+    @State private var sheetContentHeight: CGFloat = 0
+    @State private var sheetBarHeight: CGFloat = 0
+
     /// Puts the cursor in the field when it shows (iOS: only when opened
     /// to type, not to follow what listening sent).
     var focusesOnAppear = true
@@ -45,8 +51,10 @@ public struct AssistantPanel: View {
     @State private var bodyHeight: CGFloat = 0
 
     public init(style: Style, maxBodyHeight: CGFloat = 460, focusesOnAppear: Bool = true, onClose: @escaping () -> Void,
-                onOpenTask: @escaping (String) -> Void, onOpenSettings: (() -> Void)? = nil) {
+                onOpenTask: @escaping (String) -> Void, onOpenSettings: (() -> Void)? = nil,
+                onFitHeight: ((CGFloat) -> Void)? = nil) {
         self.style = style
+        self.onFitHeight = onFitHeight
         self.focusesOnAppear = focusesOnAppear
         self.maxBodyHeight = maxBodyHeight
         self.onClose = onClose
@@ -120,6 +128,10 @@ public struct AssistantPanel: View {
             }
             .padding(.horizontal, 16 * s)
             .padding(.vertical, 12 * s)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                sheetContentHeight = $0
+                onFitHeight?(sheetContentHeight + sheetBarHeight)
+            }
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
@@ -136,6 +148,10 @@ public struct AssistantPanel: View {
             }
             .padding(.horizontal, 12 * s)
             .padding(.bottom, 8 * s)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                sheetBarHeight = $0
+                onFitHeight?(sheetContentHeight + sheetBarHeight)
+            }
         }
     }
 
@@ -432,3 +448,20 @@ struct TurnView: View {
             ?? AttributedString(text)
     }
 }
+
+#if os(macOS)
+extension View {
+    /// The Mac panel's backing, like Spotlight's: a thick material with the
+    /// window colour over it, so the list behind doesn't show through, and
+    /// a hairline edge. Clear in light and dark.
+    func assistantPanelBackground(cornerRadius: CGFloat = 24) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background {
+            shape.fill(.thickMaterial)
+                .overlay(shape.fill(Color(nsColor: .windowBackgroundColor).opacity(0.72)))
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+    }
+}
+#endif

@@ -91,6 +91,28 @@ public nonisolated final class ScriptedLLMClient: LLMClient {
         return nil
     }
 
+    /// What this turn's tool results said went wrong.
+    public static func toolErrors(in request: LLMRequest) -> [String] {
+        turnResults(request).flatMap { json in
+            (json["errors"]?.arrayValue ?? []).map { $0["error"]?.stringValue ?? $0.encoded() }
+        }
+    }
+
+    /// How many changes this turn's tool results made.
+    public static func doneCount(in request: LLMRequest) -> Int {
+        turnResults(request).reduce(0) { $0 + ($1["done"]?.arrayValue?.count ?? 0) }
+    }
+
+    /// The tool results since the person last spoke.
+    private static func turnResults(_ request: LLMRequest) -> [JSONValue] {
+        var results: [JSONValue] = []
+        for message in request.messages.reversed() {
+            if case .user = message { break }
+            if case .tool(_, let content) = message, let json = JSONValue(parsing: content) { results.append(json) }
+        }
+        return results
+    }
+
     /// The `ref`s of the tasks the last tool result listed.
     public static func lastTaskRefs(_ request: LLMRequest) -> [String] {
         for message in request.messages.reversed() {
@@ -117,12 +139,14 @@ extension AssistantModel {
                 .hang,
             ])
         case .result:
-            return ("明天下午3点和设计组开会 #工作，周五前交水电费，季度总结改到周五", [
+            // 明天、后天 read the same whatever day the demo data starts on,
+            // so the answer, the card's rows and the toast agree.
+            return ("明天下午3点和设计组开会 #工作，后天交水电费，季度总结推到后天", [
                 .events(C.call("find_tasks", #"{"query":"总结"}"#) + [.finished("tool_calls")]),
                 .respond { request in
                     let report = C.ref(titled: "写第四季度工作总结", in: request) ?? "t1"
-                    return C.call("create_tasks", #"{"tasks":[{"title":"和设计组开会","when":"明天下午3点","tags":["工作"],"list":"工作"},{"title":"交水电费","when":"周五","list":"生活"}]}"#)
-                        + C.call("update_tasks", #"{"updates":[{"task":"\#(report)","when":"周五"}]}"#)
+                    return C.call("create_tasks", #"{"tasks":[{"title":"和设计组开会","when":"明天下午3点","tags":["工作"],"list":"工作"},{"title":"交水电费","when":"后天","list":"生活"}]}"#)
+                        + C.call("update_tasks", #"{"updates":[{"task":"\#(report)","when":"后天"}]}"#)
                         + [.finished("tool_calls")]
                 },
                 .respond { request in
@@ -135,7 +159,14 @@ extension AssistantModel {
                     ]}
                     """#) + [.finished("tool_calls")]
                 },
-                C.say("好了：新建了两个任务，“写第四季度工作总结”改到了周五。"),
+                .respond { request in
+                    // Said from what the tools reported, not assumed.
+                    let failed = C.toolErrors(in: request)
+                    let text = failed.isEmpty
+                        ? "好了：明天下午3点的“和设计组开会”和后天的“交水电费”已经建好，“写第四季度工作总结”推到了后天。"
+                        : "有 \(failed.count) 处没改成：\(failed.joined(separator: "；"))"
+                    return [.text(text), .finished("stop")]
+                },
             ])
         case .confirm:
             return ("把工作清单里的任务都挪到下周一", [
@@ -144,11 +175,15 @@ extension AssistantModel {
                     let updates = C.lastTaskRefs(request).map { #"{"task":"\#($0)","when":"下周一"}"# }.joined(separator: ",")
                     return C.call("update_tasks", #"{"updates":[\#(updates)]}"#) + [.finished("tool_calls")]
                 },
-                C.say("已经挪到下周一。"),
+                .respond { request in
+                    let failed = C.toolErrors(in: request)
+                    let moved = C.doneCount(in: request)
+                    return [.text(failed.isEmpty ? "好了，\(moved) 个任务挪到了下周一。" : "挪了 \(moved) 个，有 \(failed.count) 个没挪成。"), .finished("stop")]
+                },
             ])
         case .question:
             return ("周报改到明天", [
-                .events(C.call("find_tasks", #"{"query":"总结"}"#) + [.finished("tool_calls")]),
+                .events(C.call("find_tasks", #"{"query":"季度"}"#) + [.finished("tool_calls")]),
                 .events(C.call("ask_user", #"{"question":"你说的“周报”是哪一个？","options":["写第四季度工作总结","做季度汇报的幻灯片"]}"#)
                     + [.finished("tool_calls")]),
                 C.say("好的。"),
