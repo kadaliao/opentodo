@@ -1,5 +1,6 @@
 // Short numbers for what the model talks about: tasks `t1`, `t2` …, lists
-// `l1` …, sections `s1` …, filters `f1` …, subtasks `c1` …, each standing
+// `l1` …, sections `s1` …, filters `f1` …, subtasks `c1` …, habits `h1` …,
+// countdowns `d1` …, each standing
 // for a UUID. Short ids cost fewer tokens than UUIDs and the model can't
 // copy them wrong. A ref stays the same for the whole conversation
 // (`AssistantSession`), so “the second one” a turn ago is still `t2`.
@@ -13,7 +14,7 @@ import OpenTodoDomain
 
 public struct RefTable: Sendable, Hashable {
     public enum Kind: String, Sendable, Hashable, CaseIterable {
-        case task = "t", list = "l", section = "s", filter = "f", subtask = "c"
+        case task = "t", list = "l", section = "s", filter = "f", subtask = "c", habit = "h", countdown = "d"
     }
 
     private var refsById: [String: String] = [:]

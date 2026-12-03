@@ -107,6 +107,9 @@ public struct TurnResult: Sendable, Hashable {
     /// Set when the turn failed or was cancelled; the changes made before
     /// that stay (and can be undone).
     public var error: AssistantError?
+    /// A focus the turn started and left running (the `focus` tool): not
+    /// undoable, so the card offers 停止 (`UIBridge.stopFocus`) instead.
+    public var focus: FocusRequest? = nil
 }
 
 public enum AgentEvent: Sendable, Hashable {
@@ -281,6 +284,8 @@ public actor AssistantSession {
         lastActivity = now
         executor.context = context
         executor.changedWithoutConfirmation = []
+        executor.focusStarted = nil
+        executor.moduleOverrides = [:]
         let (contextText, refs) = await ContextBuilder.build(context, refs: executor.refs)
         executor.refs = refs
 
@@ -356,7 +361,8 @@ public actor AssistantSession {
         running = nil
         runningTurn = nil
         if let failure { events.yield(.failed(failure)) }
-        events.yield(.turnFinished(TurnResult(turn: turn, changeSet: changes, remaining: remaining, text: finalText, error: failure)))
+        events.yield(.turnFinished(TurnResult(turn: turn, changeSet: changes, remaining: remaining, text: finalText, error: failure,
+                                              focus: executor.focusStarted)))
         events.finish()
     }
 

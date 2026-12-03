@@ -199,10 +199,13 @@ extension EfficiencyRepo {
 
     public func addCountdownRecorded(
         id: String? = nil, title: String, kind: CountdownKind = .countdown, date: Day, lunar: Bool = false,
-        repeats: CountdownRepeat = .none, emoji: String? = nil, showInToday: Bool = false, reminders: [Int] = []
+        repeats: CountdownRepeat = .none, emoji: String? = nil, showInToday: Bool = false, reminders: [Int] = [],
+        pinned: Bool = false
     ) async throws -> (id: String, diff: RowDiff) {
-        let c = makeCountdown(id: id, title: title, kind: kind, date: date, lunar: lunar, repeats: repeats, emoji: emoji, color: nil,
-                              showInToday: showInToday, reminders: reminders)
+        var made = makeCountdown(id: id, title: title, kind: kind, date: date, lunar: lunar, repeats: repeats, emoji: emoji, color: nil,
+                                 showInToday: showInToday, reminders: reminders)
+        if pinned { made.pinnedAt = now }
+        let c = made
         let diff = try await database.recordedValue({ _ in Touch() }) { db in
             try c.insert(db)
             return ((), Touch(countdowns: [c.id]))

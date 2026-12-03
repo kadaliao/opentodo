@@ -31,6 +31,7 @@
 //   completedAt`).
 // - Lying around: open tasks overdue by more than `overdueDays` (by their
 //   last day), and open tasks in 收集箱 created `inboxDays` or more ago.
+//   Also every open overdue task now, by list (哪个清单拖得最多).
 //
 // Focus time and habit rates come from the efficiency module's own
 // functions (`focusSummary` / `focusSeries`, `streak`,
@@ -199,6 +200,8 @@ public struct TaskStats: Sendable, Hashable {
     public var created: Int
     /// Open tasks now (not in the trash).
     public var openNow: Int
+    /// Open tasks overdue now, by list, most first.
+    public var overdueByList: [KeyCount]
     /// Overdue for a long time, longest first.
     public var longOverdue: [StaleTask]
     /// In 收集箱 for a long time, longest first.
@@ -250,6 +253,7 @@ public func taskStats(
     var onTime = OnTimeRate()
     var created = 0
     var openNow = 0
+    var overdueByList: [String: Int] = [:]
     var longOverdue: [StaleTask] = []
     var oldInInbox: [StaleTask] = []
 
@@ -287,6 +291,7 @@ public func taskStats(
         if isOpen(t) {
             openNow += 1
             if let due = t.dueDate, isOverdue(t, now) {
+                overdueByList[t.listId, default: 0] += 1
                 let days = spanLastDay(due, t.dueTime, t.duration).days(to: today)
                 if days > options.overdueDays { longOverdue.append(StaleTask(taskId: t.id, days: days)) }
             }
@@ -317,6 +322,7 @@ public func taskStats(
         onTime: onTime,
         created: created,
         openNow: openNow,
+        overdueByList: counts(overdueByList),
         longOverdue: stale(longOverdue),
         oldInInbox: stale(oldInInbox)
     )

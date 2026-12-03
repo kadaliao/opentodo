@@ -146,6 +146,7 @@ struct TaskStatsTests {
         #expect(s.longOverdue == [StaleTask(taskId: "over40", days: 40), StaleTask(taskId: "over10", days: 10)])
         #expect(s.oldInInbox.map(\.taskId) == ["inbox45"])
         #expect(s.oldInInbox.first?.days == 45)
+        #expect(s.overdueByList == [KeyCount(key: inboxListId, count: 2), KeyCount(key: "L-work", count: 1)])
     }
 
     @Test("habits over a week: done and due days, archived habits left out")

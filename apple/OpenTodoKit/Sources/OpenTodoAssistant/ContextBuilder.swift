@@ -137,7 +137,7 @@ public enum ContextBuilder {
         return (h < 10 ? "0" : "") + "\(h):" + (m < 10 ? "0" : "") + "\(m)"
     }
 
-    private static func moduleName(_ m: FeatureModule) -> String {
+    static func moduleName(_ m: FeatureModule) -> String {
         switch m {
         case .matrix: "四象限"
         case .focus: "专注"
