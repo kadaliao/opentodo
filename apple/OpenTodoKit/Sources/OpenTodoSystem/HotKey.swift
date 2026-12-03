@@ -1,8 +1,11 @@
-// A global keyboard shortcut (macOS 快速添加, ⌃⇧A out of the box): which
-// key, which modifiers, how it reads (⌃⇧A) and how it is stored in the
-// app's preferences. Registering it with the system is
+// The global keyboard shortcuts (macOS): 快速添加 (⌃⇧A out of the box)
+// and the AI assistant (⌃⇧Space; hold to talk, tap for the command bar).
+// Which key, which modifiers, how it reads (⌃⇧A), how it is stored in the
+// app's preferences, and which of the two get registered when both are
+// set to the same keys (`HotKeyPlan`). Registering them with the system is
 // `OpenTodoUI/System/GlobalHotKey.swift` (Carbon `RegisterEventHotKey`);
-// this part is plain values, for tests.
+// this part is plain values, for tests. Telling a hold from a tap is
+// `PushToTalk.swift`.
 
 import Foundation
 
@@ -31,6 +34,15 @@ public struct HotKey: Hashable, Sendable, Codable {
 
     /// ⌃⇧A: control-shift-A (kVK_ANSI_A is 0).
     public static let quickAddDefault = HotKey(keyCode: 0, modifiers: [.control, .shift], keyName: "A")
+
+    /// ⌃⇧Space: the AI assistant (kVK_Space is 49).
+    public static let assistantDefault = HotKey(keyCode: 49, modifiers: [.control, .shift], keyName: "Space")
+
+    /// The same keys as `other` — the name it was recorded with aside (the
+    /// system tells keys apart by code and modifiers only).
+    public func sameKeys(as other: HotKey) -> Bool {
+        keyCode == other.keyCode && modifiers == other.modifiers
+    }
 
     /// ⌃⌥⇧⌘ then the key, in the order the system's menus use.
     public var display: String {
@@ -106,8 +118,78 @@ public enum IntegrationPrefs {
     /// String, `HotKey.storage`; missing means ⌃⇧A.
     public static let hotKeyKey = "OTQuickAddHotKey"
 
+    /// Bool, default true: the AI assistant's shortcut.
+    public static let assistantHotKeyEnabledKey = "OTAssistantHotKeyEnabled"
+    /// String, `HotKey.storage`; missing means ⌃⇧Space.
+    public static let assistantHotKeyKey = "OTAssistantHotKey"
+
+    /// The quick-add shortcut; nil when it's turned off.
     public static func hotKey(_ defaults: UserDefaults = .standard) -> HotKey? {
-        guard defaults.object(forKey: hotKeyEnabledKey) as? Bool ?? true else { return nil }
-        return defaults.string(forKey: hotKeyKey).flatMap(HotKey.init(storage:)) ?? .quickAddDefault
+        stored(defaults, enabled: hotKeyEnabledKey, key: hotKeyKey, default: .quickAddDefault)
+    }
+
+    /// The assistant's shortcut; nil when it's turned off.
+    public static func assistantHotKey(_ defaults: UserDefaults = .standard) -> HotKey? {
+        stored(defaults, enabled: assistantHotKeyEnabledKey, key: assistantHotKeyKey, default: .assistantDefault)
+    }
+
+    private static func stored(_ defaults: UserDefaults, enabled: String, key: String, default fallback: HotKey) -> HotKey? {
+        guard defaults.object(forKey: enabled) as? Bool ?? true else { return nil }
+        return defaults.string(forKey: key).flatMap(HotKey.init(storage:)) ?? fallback
+    }
+}
+
+/// Which global shortcut is which: the id it is registered under (Carbon's
+/// `EventHotKeyID.id`), so one event handler can tell them apart.
+public enum HotKeyRole: UInt32, Sendable, Hashable, CaseIterable {
+    case quickAdd = 1
+    case assistant = 2
+}
+
+/// What became of one shortcut.
+public enum HotKeyStatus: Sendable, Hashable {
+    /// Turned off in 设置 (or a scripted debug run, which registers none).
+    case off
+    case registered
+    /// The system refused it: another app has the combination.
+    case taken
+    /// Set to the same keys as the other shortcut, which keeps them.
+    case duplicate
+}
+
+/// The shortcuts to register, given the wanted ones: when both are set to
+/// the same keys, 快速添加 (the older) keeps them and the assistant's is
+/// left out, marked a duplicate — not something another app took.
+public struct HotKeyPlan: Hashable, Sendable {
+    public var quickAdd: HotKey?
+    public var assistant: HotKey?
+    /// The assistant's shortcut is the same as quick add's.
+    public var assistantDuplicate: Bool
+
+    public init(quickAdd: HotKey?, assistant: HotKey?) {
+        self.quickAdd = quickAdd
+        if let q = quickAdd, let a = assistant, q.sameKeys(as: a) {
+            self.assistant = nil
+            assistantDuplicate = true
+        } else {
+            self.assistant = assistant
+            assistantDuplicate = false
+        }
+    }
+
+    /// The shortcut to register for `role`.
+    public subscript(role: HotKeyRole) -> HotKey? {
+        switch role {
+        case .quickAdd: quickAdd
+        case .assistant: assistant
+        }
+    }
+
+    /// The status of `role`, given whether registering it worked (ignored
+    /// when there was nothing to register).
+    public func status(_ role: HotKeyRole, registered: Bool) -> HotKeyStatus {
+        if role == .assistant && assistantDuplicate { return .duplicate }
+        guard self[role] != nil else { return .off }
+        return registered ? .registered : .taken
     }
 }

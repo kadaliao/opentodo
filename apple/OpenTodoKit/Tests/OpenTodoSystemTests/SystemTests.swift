@@ -303,6 +303,157 @@ private final class BundleToken {}
         d.set(false, forKey: IntegrationPrefs.hotKeyEnabledKey)
         #expect(IntegrationPrefs.hotKey(d) == nil)
     }
+
+    @Test func theAssistantsDefault() {
+        let k = HotKey.assistantDefault
+        #expect(k.display == "⌃⇧Space")
+        #expect(k.keyCode == 49 && k.isValid)
+        #expect(!k.sameKeys(as: .quickAddDefault))
+        #expect(HotKey(storage: k.storage) == k)
+    }
+
+    @Test func assistantPrefsAreTheirOwn() {
+        let d = UserDefaults(suiteName: "hotkey-test-\(UUID())")!
+        #expect(IntegrationPrefs.assistantHotKey(d) == .assistantDefault)
+        d.set("3:8:F", forKey: IntegrationPrefs.assistantHotKeyKey)
+        #expect(IntegrationPrefs.assistantHotKey(d)?.display == "⌘F")
+        #expect(IntegrationPrefs.hotKey(d) == .quickAddDefault) // the other one untouched
+        d.set("garbage", forKey: IntegrationPrefs.assistantHotKeyKey)
+        #expect(IntegrationPrefs.assistantHotKey(d) == .assistantDefault)
+        d.set(false, forKey: IntegrationPrefs.assistantHotKeyEnabledKey)
+        #expect(IntegrationPrefs.assistantHotKey(d) == nil)
+        #expect(IntegrationPrefs.hotKey(d) == .quickAddDefault)
+        d.set(false, forKey: IntegrationPrefs.hotKeyEnabledKey)
+        d.set(true, forKey: IntegrationPrefs.assistantHotKeyEnabledKey)
+        #expect(IntegrationPrefs.hotKey(d) == nil)
+        #expect(IntegrationPrefs.assistantHotKey(d) == .assistantDefault) // still the unreadable text
+    }
+
+    @Test func eachRoleHasItsOwnId() {
+        #expect(HotKeyRole.quickAdd.rawValue == 1)
+        #expect(HotKeyRole.assistant.rawValue == 2)
+    }
+}
+
+@Suite struct HotKeyPlans {
+    @Test func bothDifferent() {
+        let plan = HotKeyPlan(quickAdd: .quickAddDefault, assistant: .assistantDefault)
+        #expect(plan[.quickAdd] == .quickAddDefault && plan[.assistant] == .assistantDefault)
+        #expect(!plan.assistantDuplicate)
+        #expect(plan.status(.quickAdd, registered: true) == .registered)
+        #expect(plan.status(.assistant, registered: false) == .taken)
+    }
+
+    @Test func theSameKeysGoToQuickAdd() {
+        // Recorded with a different name, still the same keys.
+        let same = HotKey(keyCode: 0, modifiers: [.control, .shift], keyName: "a")
+        let plan = HotKeyPlan(quickAdd: .quickAddDefault, assistant: same)
+        #expect(plan[.quickAdd] == .quickAddDefault)
+        #expect(plan[.assistant] == nil)
+        #expect(plan.assistantDuplicate)
+        #expect(plan.status(.assistant, registered: false) == .duplicate)
+        #expect(plan.status(.quickAdd, registered: false) == .taken)
+    }
+
+    @Test func noDuplicateWhenQuickAddIsOff() {
+        let plan = HotKeyPlan(quickAdd: nil, assistant: .quickAddDefault)
+        #expect(plan[.assistant] == .quickAddDefault && !plan.assistantDuplicate)
+        #expect(plan.status(.quickAdd, registered: false) == .off)
+        #expect(plan.status(.assistant, registered: true) == .registered)
+    }
+
+    @Test func offIsOff() {
+        let plan = HotKeyPlan(quickAdd: nil, assistant: nil)
+        #expect(plan.status(.quickAdd, registered: false) == .off)
+        #expect(plan.status(.assistant, registered: false) == .off)
+    }
+
+    @Test func otherModifiersAreOtherKeys() {
+        let plan = HotKeyPlan(quickAdd: .quickAddDefault,
+                              assistant: HotKey(keyCode: 0, modifiers: [.control, .option], keyName: "A"))
+        #expect(!plan.assistantDuplicate && plan[.assistant] != nil)
+    }
+}
+
+// MARK: - Hold to talk
+
+@Suite struct PushToTalkTests {
+    @Test func aQuickPressIsATap() {
+        var p = PushToTalk()
+        p.press(at: 10)
+        #expect(p.holdDeadline.map { abs($0 - 10.3) < 1e-9 } == true)
+        #expect(p.release(at: 10.1) == .tap)
+        #expect(!p.isDown)
+        // The timer set for that press runs later and finds nothing.
+        #expect(p.timerFired(at: 10.3) == nil)
+    }
+
+    @Test func aHoldBeginsAtTheThresholdAndEndsOnRelease() {
+        var p = PushToTalk()
+        p.press(at: 0)
+        #expect(p.timerFired(at: 0.3) == .holdBegan)
+        #expect(p.isHolding && p.holdDeadline == nil)
+        #expect(p.timerFired(at: 0.6) == nil) // only once
+        #expect(p.release(at: 2) == .holdEnded)
+        #expect(!p.isDown)
+    }
+
+    @Test func aTimerAHairEarlyStillCounts() {
+        var p = PushToTalk()
+        p.press(at: 1)
+        #expect(p.timerFired(at: 1.298) == .holdBegan)
+    }
+
+    @Test func aTimerTooEarlyDoesNothing() {
+        var p = PushToTalk()
+        p.press(at: 1)
+        #expect(p.timerFired(at: 1.2) == nil)
+        #expect(p.release(at: 1.25) == .tap)
+    }
+
+    @Test func autoRepeatIsIgnored() {
+        var p = PushToTalk()
+        p.press(at: 0)
+        p.press(at: 0.25) // repeat: doesn't restart the clock
+        #expect(p.holdDeadline == 0.3)
+        #expect(p.timerFired(at: 0.3) == .holdBegan)
+        p.press(at: 0.5) // repeat while holding
+        #expect(p.isHolding)
+        #expect(p.release(at: 1) == .holdEnded)
+    }
+
+    @Test func aReleaseWithoutAPressIsIgnored() {
+        var p = PushToTalk()
+        #expect(p.release(at: 5) == nil)
+        #expect(p.timerFired(at: 5) == nil)
+    }
+
+    @Test func aStaleTimerFromThePressBeforeIsIgnored() {
+        var p = PushToTalk()
+        p.press(at: 0)
+        #expect(p.release(at: 0.1) == .tap)
+        p.press(at: 0.2)
+        #expect(p.timerFired(at: 0.3) == nil) // the first press's timer
+        #expect(p.timerFired(at: 0.5) == .holdBegan) // the second's
+        #expect(p.release(at: 0.9) == .holdEnded)
+    }
+
+    @Test func aLateTimerAfterTheReleaseMakesItATap() {
+        // Main thread busy: the release comes before the timer ran.
+        var p = PushToTalk()
+        p.press(at: 0)
+        #expect(p.release(at: 0.5) == .tap)
+        #expect(p.timerFired(at: 0.51) == nil)
+    }
+
+    @Test func resetForgetsThePress() {
+        var p = PushToTalk()
+        p.press(at: 0)
+        #expect(p.timerFired(at: 0.3) == .holdBegan)
+        p.reset()
+        #expect(!p.isDown)
+        #expect(p.release(at: 1) == nil)
+    }
 }
 
 // MARK: - Spotlight
