@@ -22,7 +22,7 @@ apple/
                             Shell/（外壳、对话框、菜单命令）、Components/、Tasks/、Schedule/、Batch/、Search/、Filters/、
                             Board/、Drag/、Timeline/、Calendar/、Efficiency/、Settings/、Account/、System/
     Sources/OpenTodoSystem/ 应用和扩展共用的系统集成部分：应用链接、小组件内容、扩展写库、分享转任务、全局快捷键的值
-    Sources/OpenTodoAssistant/ AI 助手：模型客户端、工具、执行、撤销、会话循环（第 10 节），不含界面
+    Sources/OpenTodoAssistant/ AI 助手：模型客户端、工具、执行、撤销、会话循环（第 10 节），不含界面（界面在 OpenTodoUI/Assistant/）
     Tests/                  每个库一个测试目标（Swift Testing）：OpenTodoDomainTests / OpenTodoDataTests / OpenTodoUITests / OpenTodoSystemTests / OpenTodoAssistantTests
   UITestsIOS/               iOS 的 XCUITest（在模拟器里点界面）
   scripts/                  generate.sh、build.sh、shot.sh（还有 shot.sh 用的 windowid.swift）、make_icon.swift（应用图标）、release.sh（发布，第 9 节）、ai-eval.sh（AI 助手评测，第 10 节）
@@ -105,7 +105,7 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 | 数据和同步 | 完成 | 数据库（schema 8）、迁移、TaskRepo、EfficiencyRepo、本机设置、同步、钥匙串、提醒调度、AppServices；同步集成测试对着真实 Go 服务跑 |
 | 界面 | 完成 | 任务模块（侧栏、列表、快速添加、详情、菜单、多选和批量）、日期对话框、看板、时间线、日历、搜索和过滤器、效率模块、设置和账号，都接在真实数据上（第 7、8 节） |
 | 系统集成 | 完成 | App Group、小组件、菜单栏小窗、全局快捷键快速添加、分享扩展、快捷指令、Spotlight（第 9 节） |
-| AI 助手 | 核心完成，界面没接 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、离线评测（第 10 节）；聊天界面、设置页、Siri 入口还没做 |
+| AI 助手 | 核心和界面完成 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。Siri 入口还没做，Mac 真窗口截图要在屏幕没锁时补 |
 | 验收 | 模拟器和 Mac 真窗口都逐屏看过，真机还没看 | 和 Flutter 版逐项对照的结果在 [apple-parity.md](apple-parity.md)（“还没补的”“待确认”）。2026-11-26 在 iPhone 17 和 iPad Air 13 寸模拟器上，用演示数据和 `-OTOpen` 路由把主要界面逐屏截了浅色、深色（iPhone 另抽查了最大的动态字体），修了这几类问题：启动路由丢失（种子数据没写完就交出空快照）、内容被导航栏压住（时间线）、标题被别的视图的标题顶掉（日历）、窄屏挤在一起（周视图日期头；窄屏不再提供周和多周）、功能入口看不见（效率模块的切换菜单）、看起来像不能点（过滤器的菜单和选中状态）、popover 太矮（iPad 日期对话框）。同一天收尾时在 Mac 上用 `screencapture -l` 截了集成后的真窗口（任务三栏、清单分组、详情、多选和批量面板、看板、时间线、搜索、过滤器、日期对话框、日历七种视图和卡片、效率四个模块、设置各页、账号、菜单栏小窗和快速添加面板；浅色、深色，1180 宽为主、760 宽抽查），又修了：侧栏的账号行和列表叠在一起、搜索按钮位置、没开详情也显示“关闭详情”、选中行绿底绿字、效率模块的次要按钮挤在工具栏中间、时间线常常打开在十年前、窗口 760 宽时三栏互相压住、窄窗口日历的工具栏全收进 »、批量面板的图标风格；iPad 深色过了一遍。iOS 界面冒烟测试（[development.md](development.md) 第 7 节）跑通。还没做的：真机（通知按钮、手势）和 apple-parity.md 的 8 行待确认 |
 
 ## 7. 界面结构和共用组件
@@ -128,7 +128,8 @@ Search/      搜索（macOS 浮层、iOS 标签页；SearchApp 接进 AppModel�
 Filters/     过滤器编辑器、可单独嵌入的规则编辑器
 Board/ Drag/ 看板、列表和看板的拖动    Timeline/   时间线（TaskTimeline 接进列表区域）
 Calendar/    日历（CalendarWiring 接进 AppModel）    Efficiency/ 四象限、专注、习惯、倒数日（Efficiency/App 接进应用）
-Settings/ Account/  设置的各页、账号和登录         System/     菜单栏窗口、全局快速添加（第 9 节）
+Settings/ Account/  设置的各页、账号和登录         System/     菜单栏窗口、全局快速添加和 AI 浮窗（第 9 节）
+Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入条、设置页、调试路由）和 Voice/ 语音（第 10 节）
 ```
 
 ### 窗口的结构
@@ -146,7 +147,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
   - 应用层面的对话框（确认、单行输入、清单编辑、从菜单打开的日期对话框、过滤器编辑器、设置、快速添加）都经 `model.present` 由 `DialogHost` 显示；组件内部指着自己控件的弹出框（日期对话框的 popover、批量面板的标签、看板分组的改名等）留在组件里。
   - 工具栏：每个模块只在自己的视图上加按钮，外壳不加通用按钮（Mac 的搜索在侧栏顶上）。
 - **菜单栏命令**（`AppCommands`，经 `.focusedSceneValue(\.appModel, …)` 找到当前窗口，文件头有完整的表）：
-  - 文件 › 新建任务 ⌘N、新建清单 ⇧⌘N；编辑 › 搜索 ⌘F（⌘A、Esc 归列表和日历自己）。
+  - 文件 › 新建任务 ⌘N、新建清单 ⇧⌘N；编辑 › 搜索 ⌘F、AI 助手 ⌘K（AI 助手关着时灰掉；⌘A、Esc 归列表和日历自己）。
   - 显示 › 各模块 ⌘1–⌘6；任务模块的显示为列表 / 看板 / 时间线 ⌃⌘1–3、显示已完成 ⇧⌘H；日历的日 / 3天 / 周 / 月 / 日程 ⌃⌘1–5、年、多周；放大 ⌘+（⌘= 也行，`InterfaceSizeKeys`）、缩小 ⌘-、实际大小 ⌘0（界面大小，不要窗口在前台）。
   - 前往 › 今天 / 明天 / 最近7天 / 收集箱 ⇧⌘1–4、各清单、已完成、垃圾桶；日历的回到今天 ⌃⌘T、上一页 ⌃⌘←、下一页 ⌃⌘→。
   - 任务 › 完成 ⌘↩、日期（今天 ⌃⌘T、明天 ⌃⌘M、下周一、选择日期… ⌘D、清除日期）、优先级 ⌥⌘1/2/3/0、置顶 ⇧⌘P、跳过此次、创建副本、删除 ⌘⌫。对打开的任务（在日历里是日历打开的），有多选时完成、优先级、删除对所选的。
@@ -178,6 +179,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 | `model.taskList`（`TaskListState`） | 分组折叠、显示已完成、快速添加的焦点 |
 | `model.calendar`（`CalendarModel`） | 日历的模式、锚点、打开的任务、手机上的页面栈（`Calendar/CalendarWiring.swift` 接到数据） |
 | `model.efficiency`（`EfficiencyModel`） | 效率模块：上次用的模块、要打开的习惯 / 倒数日（`Efficiency/App/`） |
+| `model.assistant`（`AssistantModel`） | AI 助手：会话、这几句的状态（在听 / 在想 / 待确认 / 在问 / 结果 / 出错）、语音、撤销、实现 `UIBridge`（`Assistant/`，第 10 节） |
 
 新功能照这个样子加自己的子模型，不往 `AppModel` 里塞字段，几个人同时加也不会改到同一处。
 
@@ -370,14 +372,14 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 ### macOS：菜单栏和快捷键
 
-- 菜单栏小窗（`MenuBarExtra`，窗口样式）：今天的任务（勾选完成、点一下在主窗口打开）、一行快速添加（加到今天）、今天的专注时长（专注关着时没有）。
+- 菜单栏小窗（`MenuBarExtra`，窗口样式）：今天的任务（勾选完成、点一下在主窗口打开）、一行快速添加（加到今天）、今天的专注时长（专注关着时没有）、底部一个麦克风（AI 助手关着时没有）：点了浮出 AI 浮窗开始听，说完停一下自动发送。
 - 全局快捷键有两个，用 Carbon 的 `RegisterEventHotKey`（沙盒里能用，不要辅助功能权限）：
   - **快速添加**，默认 ⌃⇧A。按下后屏幕上方浮出一行快速添加（非激活的 `NSPanel`，像 Spotlight），就是任务模块的快速添加输入框，带解析高亮；回车添加到收集箱（写了日期就按日期）并消失，Esc 或点别处取消。
   - **AI 助手**，默认 ⌃⇧Space（`HotKey.assistantDefault`）：按住说话、松开发送，轻按打开指令条。
 - `GlobalHotKey`：每个快捷键用自己的 ID 注册（`HotKeyRole`：快速添加 1、AI 助手 2，签名都是 `'OTqa'`）。整个应用只装一个事件处理函数，同时收按下和松开（`kEventHotKeyPressed` / `kEventHotKeyReleased`），用 `GetEventParameter(kEventParamDirectObject, typeEventHotKeyID)` 读出是哪个键再分发；不是自己的键返回 `eventNotHandledErr`。以前所有键共用 ID 1、每个键各装一个处理函数，后装的会把两个键都吃掉。
 - **按住说话的判定**是纯值 `PushToTalk`（`OpenTodoSystem`，时间由调用方传）：按下后 0.3 秒内松开是 `.tap`；按住到 0.3 秒（`SystemServices` 按下时起一个计时器）是 `.holdBegan`，开始录音；之后松开是 `.holdEnded`，结束并发送。按住时键盘自动重复的按下、没按下就来的松开、上一次按下留下的计时器都忽略；计时器还没跑（主线程忙）就松开的，算轻按。
 - `SystemServices` 两个快捷键各记各的状态（`HotKeyStatus`：关着 / 已注册 / 被别的应用占用 / 重复）。两个设成同一组键时快速添加保留，AI 助手的不注册、记成“重复”（`HotKeyPlan`），设置里提示“和快速添加的快捷键重复”，不说成被别的应用占用。改设置时先注销变了的、再注册新的，所以两个键可以互换。
-- AI 助手快捷键的动作是注入的回调：`SystemServices.shared.onAssistantTap`（打开指令条）、`onAssistantHoldBegan`（开始听）、`onAssistantHoldEnded`（结束并发送），由助手面板接上；没接时按了什么也不做。
+- AI 助手快捷键的动作是注入的回调：`SystemServices.shared.onAssistantTap`（打开指令条）、`onAssistantHoldBegan`（开始听）、`onAssistantHoldEnded`（结束并发送）。`SystemServices.start` 里由 `AssistantPanelController.shared.install()`（`System/AssistantFloatingPanel.swift`）接上；AI 助手关着时按了什么也不做。
 - 设置 → 快速添加：菜单栏开关；快速添加、AI 助手各一组：开关、快捷键录制（`HotKeyRecorder`，“恢复默认”回到各自的默认键）、冲突提示。存在本机 UserDefaults（`IntegrationPrefs`：`OTQuickAddHotKey(Enabled)`、`OTAssistantHotKey(Enabled)`），不同步。
 - 脚本启动的调试版（带 `-OTDatabasePath`）两个快捷键都不注册，免得抢走用户的键。截图用 `-OTOpen system:menubar|quickpanel|settings` 把它们摆进主窗口。
 
@@ -430,11 +432,11 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 - `OpenTodoUITests`：`AppLinkOpenTests`（链接打开哪个视图、日历的锚点和模式）、`VoiceTests`（语音）。
 - 小组件的样子和分享扩展要在模拟器或真机上看（小组件预览截不了图）；macOS 的菜单栏小窗、快速添加面板、设置用上面的调试路由截图。
 
-## 10. AI 助手（OpenTodoAssistant）
+## 10. AI 助手（OpenTodoAssistant 和界面）
 
 一句话说要做的事（“明天下午3点开会 #工作”“把工作清单里没日期的都挪到下周五”），助手在本机跑一个循环：系统提示 + 对话历史 + 此刻的上下文 + 这句话 → 模型 → 模型要调的工具在本机执行 → 结果回给模型 → …… 直到模型不再调工具，最多 8 次请求。写操作都走 `TaskRepo`，同步、提醒、小组件照常跟着变。模型走 OpenAI 兼容的 Chat Completions 流式接口：默认走自己的服务端（`/v1/ai/chat`，按账号计次数），也可以填用户自己的地址和密钥。
 
-这一层只有逻辑，没有界面：界面 worker 照这一节接。
+`OpenTodoAssistant` 这一层只有逻辑；界面在 `OpenTodoUI/Assistant/`，见本节的“界面”。
 
 ### 结构
 
@@ -535,6 +537,37 @@ await session.setConfirmThreshold(config.confirmThreshold)
 - 不发 `tool_choice`（不用 `required`，也不指定工具）。
 - 自定义地址那一路，每档有一个可选的“额外参数”JSON（`customFastExtra` / `customSmartExtra`，默认空），合并进请求体（不能盖掉 `messages` / `tools` / `stream`），用户可以自己开关思考、调温度。
 - 历史只在一轮完整结束后才记；没完成的一轮（取消、出错、超过 8 步）只记一句“这一轮没有完成……已经做了：……”。历史超过 60 条从最早的整轮开始丢。
+
+### 界面（`OpenTodoUI/Assistant/`）
+
+| 文件 | 内容 |
+|---|---|
+| `AssistantModel.swift` | `model.assistant`。拿着一个 `AssistantSession`，把事件攒成 `AssistantTurn`（`AssistantTurn.swift`），`phase` 由最后一句推出来：在听（语音开着）→ 空闲（还没说过）→ 待确认 → 在问 → 在想（没结束）→ 出错（出错且没改到东西，取消不算）→ 结果。实现 `UIBridge`：窗口里 `switchTo` / `select` / `revealTask` / `openCalendar`；`isAccessory`（菜单栏的隐形模型，全局浮窗用它）时改成打开 `AppLink`。注入点（测试和调试路由换掉）：`makeClient`、`loadConfig`、`makeVoice`、`openLink`、`onTurnFinished`、`onRequestClose` |
+| `AssistantPanel.swift` | 共用的面板，两种样式：`.floating`（Mac 的 ⌘K 和全局浮窗：一行大输入框，下面是对话，按内容长高，到 `maxBodyHeight` 以后滚动）、`.sheet`（iOS：对话在上，输入行贴底，空着时给几个例句）。输入行：图标、输入框（听的时候换成带高亮的实时转写和音量）、上下文标签（“正在看：工作 · 已选 3 个”，× 去掉，关掉面板恢复）、一个按钮（麦克风 / 发送 / 停止） |
+| `AssistantCards.swift` | 改动卡片（每行是 `TaskRow` 加改动标记；点行打开，取消右边的勾撤回这一行，底部“撤销全部”）、确认卡片（每行可勾，“执行 N 项”是默认按钮，Mac 上回车；“取消”Esc）、追问（选项按钮，Mac 上 ⌘1–9）、建议（三条以内是“接着做”的一排按钮，多了是可勾的清单）、出错卡片 |
+| `AssistantParts.swift` | 步骤标签、改动标记、音量条、带快速添加高亮的指令文字、输入行末尾的按钮 |
+| `AssistantHost.swift` | Mac：`.searchOverlay` 浮在窗口上（和搜索互斥）；iOS：`AssistantSheet`（`Presentation.assistant`，由 `DialogHost` 弹出；为打字打开是大尺寸加键盘，为听打开是中尺寸，卡片多了自动放大）。`AppModel.presentAssistant(typing:)`、`toggleAssistant()`（⌘K） |
+| `AssistantAccessory.swift` | iOS 标签栏上方的 `tabViewBottomAccessory`：“问点什么…”加麦克风。轻点打开面板（键盘起来）；点麦克风打开面板并开始听，说完停一下就发送；按住 0.3 秒开始听（震一下），转写显示在条上，上滑超过 60 点变成“松开手指，取消”，松开发送并打开面板看结果。AI 助手关着时整条不显示 |
+| `AssistantSettings.swift` | 设置 → AI 助手（Mac 一个标签页，iOS 设置里一行，面板的“打开 AI 设置”也到这里）：开关、服务（OpenTodo 服务器显示今天剩余次数 / 自定义地址、两档模型名、钥匙串里的密钥、折起来的额外参数）、确认门槛、识别语言（`OTVoiceLocale`）、隐私说明 |
+| `System/AssistantFloatingPanel.swift` | Mac 全局浮窗（`AssistantPanelController`）：非激活的 `NSPanel`，在鼠标所在屏幕上方，长高时顶边不动。快捷键轻按 → 指令条（再按收起）；按住 → 浮出并开始听，松开发送；菜单栏麦克风 → 听，说完自动发送。结束后鼠标移开 4 秒淡出，鼠标回来就停住；Esc 先取消正在听 / 拒绝确认，再按关掉；什么都没问就点别处，直接收起 |
+
+几条规矩：
+
+- **撤销**：结果卡片自己的“撤销全部”和逐行撤回；窗口里一句改完，底部提示“AI：新建 2 个任务，修改 1 个任务”带“撤销”，同一个动作注册进 `UndoManager`（⌘Z）。一句还在处理时不能撤销（提示“上一句还没处理完，稍后再撤销”）。全局浮窗没有窗口，不弹提示、不进 ⌘Z，只有卡片上的按钮。
+- **用不了时不丢话**：没配置、没登录、次数用完、服务器关了、断网、服务出错这几种，而且这句一个改动都没做成，原话照快速添加的规则存进收集箱（`model.quickAdd(text, target: 收集箱)`），卡片上写明原因、显示存好的任务和“打开 AI 设置”。取消、超过步数、正忙不算。
+- **在确认卡片上接着说**（“不对，只改前两个”）：先拒绝这批，这一句结束后把新的话发出去。
+- 一句只是打开了某个视图或任务，面板自己收起。
+- 显示最近 4 句，前面的压成一行；闲置 10 分钟再说话从新对话开始；“新对话”清掉会话记忆。
+- 新建任务的改动标记带时间（“明天, 下午3:00”），和修改的标记一样用 `fullDueLabel`。
+
+调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（设置页摆在窗口上）。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
+
+```sh
+OT_TIME=10:30 apple/scripts/shot.sh macos assistant:result apple/.shots/mac-result.png      # 要屏幕录制权限，屏幕不能锁
+OT_TIME=10:30 apple/scripts/shot.sh ios OT-ai-ui assistant:confirm apple/.shots/ios-confirm.png
+```
+
+测试在 `OpenTodoUITests/AssistantModelTests.swift`：同一个 `ScriptedLLMClient` 对内存数据库和演示数据，覆盖事件到状态、上下文、确认（勾掉几项、Esc 拒绝、在确认上接着说）、追问、撤销接到提示和 `UndoManager`、逐行撤回、处理中不能撤销、几种错误存进收集箱、取消不存、`navigate` 打开视图 / 任务 / 日历、浮窗模型走链接、只打开东西时收起、建议、语音（假识别器）、上滑取消、新对话、每个调试剧本在演示数据上跑得通，以及快速添加认得识别器写的“下午 3:00”。
 
 ### 怎么测
 
