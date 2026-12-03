@@ -1,6 +1,6 @@
 // The AI assistant end to end on the simulator, against the real server and
 // its real model: sign in, say one thing, undo it, then one thing that has
-// to be confirmed. Costs a few of the account's daily requests and writes to
+// to be confirmed, then 今日计划's 帮我排一下 (a suggestion card). Costs a few of the account's daily requests and writes to
 // the account (and takes it back), so it only runs when asked:
 //
 //     apple/scripts/ai-smoke.sh            (docs/apple.md §10, “端到端”)
@@ -89,6 +89,52 @@ final class AssistantSmokeUITests: XCTestCase {
             shot("e2e-4-answered")
         }
         closeAssistant()
+
+        // 4. 今日计划: three tasks for today (typed, no model), 帮我排一下
+        //    on the card at the top of 今天 → a suggestion card; 不用了,
+        //    then the three go to the trash again.
+        let titles = ["冒烟·写周报", "冒烟·回客户邮件", "冒烟·整理桌面"]
+        app.open(URL(string: "opentodo-dev://today")!)
+        XCTAssertTrue(app.navigationBars["今天"].waitForExistence(timeout: 10), "今天")
+        for title in titles { quickAdd(title) }
+        let plan = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "帮我排一下")).firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 10), "the 今日计划 card")
+        shot("e2e-5-plan-card")
+        plan.tap()
+        let notNow = app.buttons["不用了"].firstMatch
+        let followUps = text(containing: "接着做")
+        let until = Date().addingTimeInterval(modelTimeout)
+        while Date() < until, !notNow.exists, !followUps.exists { _ = notNow.waitForExistence(timeout: 1) }
+        XCTAssertTrue(notNow.exists || followUps.exists, "帮我排一下 came back with a suggestion card")
+        waitForTurnEnd()
+        shot("e2e-6-plan-suggestions")
+        notNow.tapIfHittable()
+        closeAssistant()
+        for title in titles { trash(title) }
+    }
+
+    /// 新建任务 → the sheet's field → return (the sheet closes itself).
+    @MainActor
+    private func quickAdd(_ title: String) {
+        let add = app.buttons["新建任务"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10), "新建任务")
+        add.tap()
+        let field = app.textFields["添加任务"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the quick-add sheet")
+        field.typeText(title + "\n")
+        XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout: 10), "\(title) added")
+    }
+
+    /// The row's swipe action 删除.
+    @MainActor
+    private func trash(_ title: String) {
+        let row = app.staticTexts[title].firstMatch
+        guard row.waitForExistence(timeout: 5) else { return }
+        row.swipeLeft()
+        let delete = app.buttons["删除"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "删除 on \(title)")
+        delete.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 10), "\(title) deleted")
     }
 
     // MARK: Signing in
