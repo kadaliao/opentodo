@@ -2,7 +2,9 @@
 // each circle, its time on the right. The circle is a 完成 button
 // (`CompleteTaskIntent`, written here in the extension; the app syncs it
 // later); a line opens the task (medium and large — a small widget opens
-// 今天 as a whole). The timeline redraws when a task turns due and at
+// 今天 as a whole). Medium and large also have a mic in the header that
+// opens the AI assistant listening (`opentodo://assistant?listen=1`); the
+// small one has no room for it. The timeline redraws when a task turns due and at
 // midnight (`widgetRefreshTimes`).
 
 import AppIntents
@@ -113,6 +115,25 @@ struct TodayWidgetView: View {
     }
 
     private var header: some View {
+        HStack(spacing: 10) {
+            titleLine
+            // Medium and large: a mic that opens the AI assistant listening.
+            if !small { talkButton }
+        }
+    }
+
+    private var talkButton: some View {
+        Link(destination: WidgetLook.url(.assistant(listen: true))) {
+            Image(systemName: "mic.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(WidgetLook.accent)
+                .frame(width: 28, height: 28)
+                .background(WidgetLook.accent.opacity(0.15), in: Circle())
+        }
+        .accessibilityLabel("和 OpenTodo 说")
+    }
+
+    private var titleLine: some View {
         HStack(alignment: .firstTextBaseline) {
             Text("今天")
                 .font(small ? .headline : .title3.weight(.semibold))

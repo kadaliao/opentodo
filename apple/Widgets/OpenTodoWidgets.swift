@@ -1,5 +1,5 @@
-// The widget extension: 今天 (the day's tasks, with 完成 buttons), 快速添加,
-// 倒数日 and 习惯. Each reads the database the app shares through its App
+// The widget extension: 今天 (the day's tasks, with 完成 buttons and a mic),
+// 快速添加, 倒数日 and 习惯, and the “和 OpenTodo 说” control. Each reads the database the app shares through its App
 // Group, read-only (`WidgetStore`); what to show and when to redraw is
 // worked out in `OpenTodoSystem` (`todayWidget`, `widgetRefreshTimes`, …),
 // which has the tests. Taps open the app through `opentodo://` links.
@@ -15,6 +15,7 @@ struct OpenTodoWidgetBundle: WidgetBundle {
         QuickAddWidget()
         CountdownWidget()
         HabitsTodayWidget()
+        AssistantControl()
     }
 }
 
