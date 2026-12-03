@@ -65,7 +65,7 @@ public let priorityChoices: [(key: String, priority: Priority, label: String)] =
     ("none", .none, "无"),
 ]
 
-private func priorityKey(_ p: Priority) -> String {
+func priorityKey(_ p: Priority) -> String {
     (priorityChoices.first { $0.priority == p } ?? priorityChoices[priorityChoices.count - 1]).key
 }
 
