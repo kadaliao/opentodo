@@ -96,6 +96,8 @@ final class AssistantSmokeUITests: XCTestCase {
         let titles = ["冒烟·写周报", "冒烟·回客户邮件", "冒烟·整理桌面"]
         app.open(URL(string: "opentodo-dev://today")!)
         XCTAssertTrue(app.navigationBars["今天"].waitForExistence(timeout: 10), "今天")
+        // A run that stopped half-way may have left some in the account.
+        for title in titles { trash(title) }
         for title in titles { quickAdd(title) }
         let plan = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "帮我排一下")).firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 10), "the 今日计划 card")
@@ -125,16 +127,23 @@ final class AssistantSmokeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout: 10), "\(title) added")
     }
 
-    /// The row's swipe action 删除.
+    /// Every row titled `title` to the trash, by its swipe action 删除.
     @MainActor
     private func trash(_ title: String) {
-        let row = app.staticTexts[title].firstMatch
-        guard row.waitForExistence(timeout: 5) else { return }
-        row.swipeLeft()
-        let delete = app.buttons["删除"].firstMatch
-        XCTAssertTrue(delete.waitForExistence(timeout: 5), "删除 on \(title)")
-        delete.tap()
-        XCTAssertTrue(row.waitForNonExistence(timeout: 10), "\(title) deleted")
+        let rows = app.staticTexts.matching(NSPredicate(format: "label == %@", title))
+        var left = 5
+        while left > 0, rows.firstMatch.waitForExistence(timeout: 3) {
+            left -= 1
+            let before = rows.count
+            rows.firstMatch.swipeLeft()
+            let delete = app.buttons["删除"].firstMatch
+            XCTAssertTrue(delete.waitForExistence(timeout: 5), "删除 on \(title)")
+            delete.tap()
+            let until = Date().addingTimeInterval(10)
+            while Date() < until, rows.count >= before { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+            XCTAssertLessThan(rows.count, before, "\(title) deleted")
+        }
+        XCTAssertFalse(rows.firstMatch.exists, "every \(title) deleted")
     }
 
     // MARK: Signing in
