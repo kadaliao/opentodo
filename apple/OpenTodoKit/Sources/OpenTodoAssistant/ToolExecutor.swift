@@ -620,12 +620,14 @@ final class ToolExecutor {
                     throw ToolError("action 要是 create、update、delete，kind 要是 list、section、filter")
                 }
                 out.append(item)
-                labels.append("\(item.summary) \(item.title)")
+                // 删除清单 · 冒烟测试: the action without its details, then the name.
+                let verb = item.summary.split(separator: "（").first.map(String.init) ?? item.summary
+                labels.append("\(verb) · \(item.title)")
             } catch let e as ToolError {
                 errors.append(itemError(i, e, title: op["target"]?.stringValue ?? op["name"]?.stringValue))
             }
         }
-        let label = labels.count == 1 ? "清单 · \(labels[0])" : "清单 · \(out.count) 项"
+        let label = labels.count == 1 ? labels[0] : "清单 · \(out.count) 项"
         return WriteBatch(tool: .manageLists, label: label, items: out, errors: errors,
                           needsConfirmation: policy.needsConfirmation(.manageLists, existingTasks: 0, deletes: deletes))
     }
