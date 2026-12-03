@@ -252,7 +252,7 @@ Swift 版的数据库在 App Group 容器里（macOS：`~/Library/Group Containe
       -destination 'platform=iOS Simulator,name=OT-qa2' -derivedDataPath .derived \
       -only-testing:OpenTodoUITestsIOS/SmokeUITests
   ```
-  第一个用例要一分多钟（滑动列表、找元素都慢）。`xcodebuild test` 报 “Failed to prevent system sleep during UI testing” 时是 `coreaudiod` 的防休眠占用满了，先 `sudo killall coreaudiod`（apple.md 第 10 节）。
+  第一个用例要一分多钟（滑动列表、找元素都慢）。`xcodebuild test` 报 “Failed to prevent system sleep during UI testing” 时是 `coreaudiod` 的防休眠占用满了，先 `sudo killall coreaudiod`（apple.md 第 11 节）。
 - Swift 版还没在真机上验证的：
   - 通知上的“完成”“稍后提醒”，iPhone 真机上应用开着、在后台、被杀掉三种情况都要按一遍。
   - 第一次给 iPhone 真机编之前，要在开发者账号里注册 App Group（apple.md 第 9 节“真机签名”）。

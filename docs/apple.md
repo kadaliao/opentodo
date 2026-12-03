@@ -13,7 +13,7 @@ apple/
   Widgets/  ShareExtension/ 小组件扩展、分享扩展（第 9 节）
   Intents/                  App Intents，应用和小组件扩展都编进去
   Extensions/               扩展的 entitlements
-  OpenTodoKit/              Swift 包，四个库
+  OpenTodoKit/              Swift 包，五个库
     Sources/OpenTodoDomain/ 纯逻辑，只依赖 Foundation：数据模型（Models.swift）、Day / LocalDateTime（Day.swift）、
                             日期工具（Dates.swift）、农历、节假日、重复、提醒、快速添加、过滤器、搜索、视图分组、排序、日历、时间线
     Sources/OpenTodoData/   GRDB（SQLite）：数据库和迁移、TaskRepo / EfficiencyRepo（所有写操作的入口）、TaskData（界面读的快照）、
@@ -22,9 +22,10 @@ apple/
                             Shell/（外壳、对话框、菜单命令）、Components/、Tasks/、Schedule/、Batch/、Search/、Filters/、
                             Board/、Drag/、Timeline/、Calendar/、Efficiency/、Settings/、Account/、System/
     Sources/OpenTodoSystem/ 应用和扩展共用的系统集成部分：应用链接、小组件内容、扩展写库、分享转任务、全局快捷键的值
-    Tests/                  每个库一个测试目标（Swift Testing）：OpenTodoDomainTests / OpenTodoDataTests / OpenTodoUITests / OpenTodoSystemTests
+    Sources/OpenTodoAssistant/ AI 助手：模型客户端、工具、执行、撤销、会话循环（第 10 节），不含界面
+    Tests/                  每个库一个测试目标（Swift Testing）：OpenTodoDomainTests / OpenTodoDataTests / OpenTodoUITests / OpenTodoSystemTests / OpenTodoAssistantTests
   UITestsIOS/               iOS 的 XCUITest（在模拟器里点界面）
-  scripts/                  generate.sh、build.sh、shot.sh（还有 shot.sh 用的 windowid.swift）、make_icon.swift（应用图标）、release.sh（发布，第 9 节）
+  scripts/                  generate.sh、build.sh、shot.sh（还有 shot.sh 用的 windowid.swift）、make_icon.swift（应用图标）、release.sh（发布，第 9 节）、ai-eval.sh（AI 助手评测，第 10 节）
   .derived/                 build.sh 的 DerivedData 和日志，不进仓库
 ```
 
@@ -83,7 +84,7 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 
 - 脚本按自己所在的位置找路径，在哪个 worktree 里都能原样用。build.sh 失败时只打印错误，完整日志在 `.derived/build-<平台>.log`。
 - shot.sh 的环境变量：`OT_NO_BUILD=1` 不重新编；`OT_INTERFACE_SIZE=large` 界面大小（macOS，经 `-OTInterfaceSize`）；`OT_APPEARANCE=dark` 深色；`OT_SEED=` 不填演示数据（默认 `demo`）；`OT_QUICKADD=<文字>` 预填快速添加；`OT_SIM_TYPE` 新建模拟器的机型（默认 iPhone 18 Pro）。iOS 截图会把状态栏固定成 9:41、满电，模拟器截完不关。macOS 另有 `OT_WINDOW_SIZE=760x460` 窗口内容尺寸（默认 1180x760，经 `-OTWindowSize`，不用上次记住的大小）；`OT_MAC_METHOD=app` 用 ScreenCaptureKit 截应用自己的全部窗口，popover 和 sheet 叠在窗口上一起截出来（`OT_SHOT_WINDOW=settings` 截设置窗口，配 `settings:<页>` 路由：general / tasks / notifications / focus / quickAdd / account / about）。
-- macOS 截图有两种办法（`OT_MAC_METHOD`）：`window` 是 `screencapture -l<窗口号>`，要终端有“屏幕录制”权限，截出来和屏幕上一模一样（窗口不在前台，所以红绿灯是灰的）；`self` 是应用自己用 `-OTSnapshot` 把窗口画成 PNG，不要权限，但 AppKit 画不出 Liquid Glass 之类的材质，`NavigationSplitView` 的侧栏一整栏是空白。不指定时脚本先问系统有没有权限（`CGPreflightScreenCaptureAccess`），有就用 `window`，没有就退回 `self`。两种办法的限制见第 10 节。
+- macOS 截图有两种办法（`OT_MAC_METHOD`）：`window` 是 `screencapture -l<窗口号>`，要终端有“屏幕录制”权限，截出来和屏幕上一模一样（窗口不在前台，所以红绿灯是灰的）；`self` 是应用自己用 `-OTSnapshot` 把窗口画成 PNG，不要权限，但 AppKit 画不出 Liquid Glass 之类的材质，`NavigationSplitView` 的侧栏一整栏是空白。不指定时脚本先问系统有没有权限（`CGPreflightScreenCaptureAccess`），有就用 `window`，没有就退回 `self`。两种办法的限制见第 11 节。
 - macOS 调试版用 `open -g -n -F` 在后台启动（不抢前台、不恢复旧窗口），截完自动退出。脚本默认还带 `-OTHiddenWindows yes`：调试版的每个窗口（主窗口、设置、弹出框、sheet、面板）一出来就放到桌面图片下面一层（`DebugHiddenWindows`，交换了 `NSWindow.order(_:relativeTo:)`），用户看不见窗口开开关关，`screencapture -l` 和 ScreenCaptureKit 照样截得到。要看得见就 `OT_VISIBLE=1`。放到所有屏幕之外不行：窗口能挪出去，但两种截图方法都截不到（“could not create image from window”、SCStream -3811）。`OT_MAC_METHOD=app` 现在逐个窗口截（`desktopIndependentWindow`）再按位置叠起来；弹出框这样截，顶上的玻璃底会画成整个窗口的缩略图，要看弹出框用 `OT_VISIBLE=1`。
 - 经 ssh 登进来的会话（比如 herdr 远程连回本机）没有“屏幕录制”权限，`screencapture -l` 报 “could not create image from window”，脚本退回自绘；登录钥匙串在那种会话里也可能锁着，codesign 报 errSecInternalComponent，这时用 `OT_UNSIGNED=1 ./scripts/build.sh macos` 编不签名的调试版（没有沙盒和 App Group，带 `-OTDatabasePath` 的截图和自检够用）。真窗口截图要在本机终端（有屏幕录制权限的那个应用）里跑。
 - 脚本启动的窗口会排到别的窗口后面（`-OTWindowSize` 时，`DebugWindowSizer`），不挡用户正在用的窗口；用户在全屏应用里时它开在桌面那个空间，`screencapture -l` 照样截得到（`windowid` 也找别的空间里的窗口），但 `OT_MAC_METHOD=app`（ScreenCaptureKit）截不到，popover 和设置窗口要等用户回到桌面再截。屏幕锁着时什么都截不到（“could not create image from window”），要等解锁；判断锁屏看 `CGSessionCopyCurrentDictionary()` 的 `CGSSessionScreenIsLocked`。
@@ -91,9 +92,9 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 - Flutter 版的每个单元测试都要有对应的 Swift 测试（测试名和用例照搬），这是“行为一样”的凭据。
 - 界面改动要看截图：浅色、深色，手机和电脑。截图放 `apple/.shots/`（不进仓库）。
 - 别用模拟键盘鼠标去点真实窗口（会落进用户正在用的别的窗口）。要点界面，用模拟器里的 XCUITest，或者用 `-OTOpen` 直接打开那个状态再截图。
-- Mac 上要验证点了会怎样：用辅助功能接口操作藏在桌面后面的调试版窗口（选中列表行 `AXSelectedRows`、按按钮 `AXPress`、往输入框填字 `AXValue`），再读界面结构看结果，不碰真鼠标键盘。它不经过鼠标事件，单击被拦掉这类问题（第 10 节）查不出来；那种要在一个小程序里把视图放进窗口、在进程里合成点击：`NSApplication` 子类的 `isActive` 返回 true，窗口子类的 `isKeyWindow` / `isMainWindow` 返回 true，先 `makeKey()`，再 `postEvent` 按下和抬起（再去改 `NSApp.keyWindow` 反而一点都点不中）。终端没有“屏幕录制”权限时也只能这样看。
+- Mac 上要验证点了会怎样：用辅助功能接口操作藏在桌面后面的调试版窗口（选中列表行 `AXSelectedRows`、按按钮 `AXPress`、往输入框填字 `AXValue`），再读界面结构看结果，不碰真鼠标键盘。它不经过鼠标事件，单击被拦掉这类问题（第 11 节）查不出来；那种要在一个小程序里把视图放进窗口、在进程里合成点击：`NSApplication` 子类的 `isActive` 返回 true，窗口子类的 `isKeyWindow` / `isMainWindow` 返回 true，先 `makeKey()`，再 `postEvent` 按下和抬起（再去改 `NSApp.keyWindow` 反而一点都点不中）。终端没有“屏幕录制”权限时也只能这样看。
 - iOS 的界面测试（XCUITest）在工程的 `OpenTodoUITestsIOS` 目标里，代码在 `apple/UITestsIOS/<功能>/`，只放非手指不可的（拖动、长按、滑动），能在 AppModel 上说清的放包里的测试。用 `XCUIApplication.launchOpenTodo(route:)` 启动（新的临时库、`-OTSeed demo`、`-OTOpen` 路由），怎么加、怎么跑见 `UITestsIOS/Support/LaunchOpenTodo.swift`。
-- 几个人（agent）同时干活时各用各的 git worktree。**同一时间最多一个人开 iOS 模拟器**（名字 `OT-<自己的名字>`，不动别人的），其余只跑 `build.sh ios`；七个模拟器同时开把机器拖垮过（第 10 节）。
+- 几个人（agent）同时干活时各用各的 git worktree。**同一时间最多一个人开 iOS 模拟器**（名字 `OT-<自己的名字>`，不动别人的），其余只跑 `build.sh ios`；七个模拟器同时开把机器拖垮过（第 11 节）。
 
 ## 6. 做到哪了
 
@@ -104,6 +105,7 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 | 数据和同步 | 完成 | 数据库（schema 8）、迁移、TaskRepo、EfficiencyRepo、本机设置、同步、钥匙串、提醒调度、AppServices；同步集成测试对着真实 Go 服务跑 |
 | 界面 | 完成 | 任务模块（侧栏、列表、快速添加、详情、菜单、多选和批量）、日期对话框、看板、时间线、日历、搜索和过滤器、效率模块、设置和账号，都接在真实数据上（第 7、8 节） |
 | 系统集成 | 完成 | App Group、小组件、菜单栏小窗、全局快捷键快速添加、分享扩展、快捷指令、Spotlight（第 9 节） |
+| AI 助手 | 核心完成，界面没接 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、离线评测（第 10 节）；聊天界面、设置页、Siri 入口还没做 |
 | 验收 | 模拟器和 Mac 真窗口都逐屏看过，真机还没看 | 和 Flutter 版逐项对照的结果在 [apple-parity.md](apple-parity.md)（“还没补的”“待确认”）。2026-11-26 在 iPhone 17 和 iPad Air 13 寸模拟器上，用演示数据和 `-OTOpen` 路由把主要界面逐屏截了浅色、深色（iPhone 另抽查了最大的动态字体），修了这几类问题：启动路由丢失（种子数据没写完就交出空快照）、内容被导航栏压住（时间线）、标题被别的视图的标题顶掉（日历）、窄屏挤在一起（周视图日期头；窄屏不再提供周和多周）、功能入口看不见（效率模块的切换菜单）、看起来像不能点（过滤器的菜单和选中状态）、popover 太矮（iPad 日期对话框）。同一天收尾时在 Mac 上用 `screencapture -l` 截了集成后的真窗口（任务三栏、清单分组、详情、多选和批量面板、看板、时间线、搜索、过滤器、日期对话框、日历七种视图和卡片、效率四个模块、设置各页、账号、菜单栏小窗和快速添加面板；浅色、深色，1180 宽为主、760 宽抽查），又修了：侧栏的账号行和列表叠在一起、搜索按钮位置、没开详情也显示“关闭详情”、选中行绿底绿字、效率模块的次要按钮挤在工具栏中间、时间线常常打开在十年前、窗口 760 宽时三栏互相压住、窄窗口日历的工具栏全收进 »、批量面板的图标风格；iPad 深色过了一遍。iOS 界面冒烟测试（[development.md](development.md) 第 7 节）跑通。还没做的：真机（通知按钮、手势）和 apple-parity.md 的 8 行待确认 |
 
 ## 7. 界面结构和共用组件
@@ -134,7 +136,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 - **模块**：任务、日历、四象限、专注、习惯、倒数日（`AppModule`，这个顺序）。后四个能在设置里单独关掉（第 8 节“模块开关”），下面说的侧栏、菜单、标签都只列打开的（`model.enabledModules`）。
 - **macOS**（`Shell/MacShell.swift`）：整个窗口**只有一个侧栏**，不管右边显示什么它都不变：最上面是“搜索”（样子像搜索框，点了打开浮在窗口上的搜索，⌘F，任何模块都能用）；智能清单；日历、四象限、专注、习惯、倒数日各占一行，带图标和名字，行尾一个词说近况（习惯 `2/5`、`专注中`、有倒数日到了写“今天”；`moduleBadge`，鼠标停一下显示完整的一句和 ⌘ 数字）；然后是清单、过滤器、标签、已完成 / 垃圾桶；最底下是账号行。选中的是 `SidebarItem`（一个视图，或者一个模块）：`model.sidebarSelection` / `model.choose(_:)`。点视图就是任务模块，点模块行就是那个模块；“显示”菜单里每个模块一项 ⌘1–⌘6（⌘1 回到上次的视图；数字是固定的，关掉别的模块也不变）。唯一会出现和消失的是账号行上面的小月历：日历在屏幕上、窗口又够高（侧栏 620 点以上）时才有。
   - 整个窗口是**一个** `NavigationSplitView`（侧栏 + 右边），换模块只换右边，所以侧栏的宽度、滚动位置、选中都留着。不要再给哪个模块单独套一层分栏。
-  - 任务模块在右边自己分两半（`MacTasksSplit`）：`TaskListArea`，右边是详情（多选时是批量面板）。列表布局时详情一直在；看板和时间线要宽度，有任务打开（或多选）时才出现，标题行里有关闭按钮。中间的分隔线能拖（自己占 9 点宽，见第 10 节；详情 280–560，存在 `ot.taskDetailWidth`，双击回到 380，VoiceOver 里是一个可调的“详情宽度”），窗口窄时详情先让（`TaskSplitLogic.detailWidth`：列表至少 280，详情最少 220）。详情作为旁边的一栏时，“更多”菜单和关闭按钮在它自己的标题行里（环境值 `taskDetailChrome`，日历旁边的详情也是），窗口的工具栏只归列表：列表的按钮后面垫了一个和详情一样宽的空白项（`toolbarTrailingInset`），所以它们停在列表上方。
+  - 任务模块在右边自己分两半（`MacTasksSplit`）：`TaskListArea`，右边是详情（多选时是批量面板）。列表布局时详情一直在；看板和时间线要宽度，有任务打开（或多选）时才出现，标题行里有关闭按钮。中间的分隔线能拖（自己占 9 点宽，见第 11 节；详情 280–560，存在 `ot.taskDetailWidth`，双击回到 380，VoiceOver 里是一个可调的“详情宽度”），窗口窄时详情先让（`TaskSplitLogic.detailWidth`：列表至少 280，详情最少 220）。详情作为旁边的一栏时，“更多”菜单和关闭按钮在它自己的标题行里（环境值 `taskDetailChrome`，日历旁边的详情也是），窗口的工具栏只归列表：列表的按钮后面垫了一个和详情一样宽的空白项（`toolbarTrailingInset`），所以它们停在列表上方。
   - 日历在右边是 `CalendarPane`：日历，旁边是打开的任务或批量面板（放不下时改成 sheet / 底部操作栏）。要显示哪些清单、显示已完成 / 农历这些开关在工具栏的“更多”里。
   - 效率的四个模块各自占满右边（自己的 `NavigationStack`）。
   - 窗口最小 760×460，默认 1180×760。
@@ -156,7 +158,7 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 - **侧栏**（`Tasks/ViewsList.swift`，Mac 上也是整个窗口的侧栏，见上）：智能清单、（Mac：其他模块各一行）、清单（标题旁的 + 添加；右键 / 长按编辑、删除（先确认）；拖动排序）、过滤器（+ 和“编辑”打开过滤器编辑器）、标签、已完成 / 垃圾桶，每项带未完成数。Mac 上任务（列表、看板、时间线里拖起来的，多选的一起）能放到侧栏的行上（`Drag/SidebarDrop.swift`）：清单 / 收集箱是移过去，今天 / 明天是改日期（时间不变），标签是加上它，已完成是完成，垃圾桶是删除；最近7天和过滤器不收。侧栏在拖起来的那个拖放区域外面，拖的是什么经窗口的 `model.dragHandoff` 交过去（`DragSource` 开始拖时写），放下时核对收到的文字是不是这次拖的，别处拖来的文字不算。
 - **清单编辑**（`Tasks/ListEditor.swift`）：名称、图标、颜色。图标还存在 `emoji` 列里（表结构、同步格式都没变）：emoji 或自己输入的一两个字原样存，系统符号存成 `sf:<名字>`（`OpenTodoDomain/ListIcon.swift`，`list.icon` / `list.textEmoji`）；符号用清单的颜色（`color` 列）画。可选的符号和 emoji 按类别列在 `Components/ListIconCatalog.swift`，加符号前确认最低系统上有（`ListIconCatalogTests` 会逐个查）。在菜单和选择器里显示清单用 `listMenuLabel(l)`，拼进文字用 `l.textEmoji`，别直接用 `l.emoji`（会把 `sf:…` 原样显示出来）。Flutter 版把 `sf:` 开头的当成没有图标（`app/lib/domain/list_icon.dart`）。
-- **列表**（`TaskListArea` → `LayoutContent` → `TaskListView`）：按视图的 `ViewPrefs`（分组、排序、布局）显示，“显示选项”（⋯）里改，存在 `key_values`；“显示已完成”只在这个窗口有效（Flutter 版没有这一项，没存进 `ViewPrefs`）。分组可折叠；清单的自定义分组标题带 ⋯（重命名、上移、下移、删除分组）；今天 / 最近7天里空的日子也显示（不带数字、灰色）。垃圾桶有“清空”（先确认）和底部说明。拖动（`Drag/TaskListDrag.swift`）：排序靠每行右端的 ≡ 把手（`SortHandle`，两个平台一样）：按住它，任务只跟着上下走、不会左右漂，限在本分组的行之间，经过的行让开位置、松手滑进空出来的地方（和子任务一样用 `StackDrag` 算，`DragController.beginLift` / `moveLift(by:)` / `dropLift()`）。拖的时候本分组的行整组由拖放区域画在列表上面（`Lift.rows`、`liftPlaces`），列表自己的这几行藏起来、留在原处继续量位置（列表行挪出自己的格子会被裁掉，所以不在列表里挪）；松手后这层留到列表按新顺序排好（`settle()`，最多一秒）再撤，不会闪回原位。iOS 上这些拖着画的行也带 ≡（`SortHandleGlyph`，不然排序时一拖所有把手都闪没了），拖的过程有触感（`reorderFeedback`，`Components/ReorderStack.swift`，子任务和四象限也用：拿起一下、每越过一行一下 `.selection`、放下一下；任务列表按 `DragController.liftPosition` 触发）。同一分组内的排序只改 `sortOrder`（目标是 `.order`），跨好几天的任务在“今天”里排序不会被改日期。Mac 上鼠标停在手动排序分组的行上时显示把手，鼠标离开这一行进到行和行之间的空隙时把手不消失，到了下一行、分组标题或离开列表才换（`DragController.pointerRow`，和子任务一样一直看得见）；行的其他地方照旧能自由拖到别的位置、别的分组（改日期 / 清单 / 优先级）和侧栏，多选的一起走。iOS 和 iPadOS 上要先进“排序”：在手动排序的分组里长按任务行的右端（最后 64 点），这些行右边出现把手，右上角“完成”退出（离开这个视图也会退出）；长按行的其他地方还是菜单（第 10 节）。系统列表的 `onMove` 不再用：拖起来的行会左右漂（用户不要）。今天 / 明天 / 最近7天 / 标签 / 过滤器的排序选项里也有“自定义”（排在最后，默认还是时间）：在不是自定义的视图里按下把手，`model.sortByHand(view)` 先按看到的顺序重写这些任务的 `sortOrder`（`ordersFollowing`：只在它们自己原有的值之间重新分配，不影响别处），再把视图改成自定义，然后照常拖（`handleGroup`）。`sortOrder` 只有一个，所以在“今天”里排的顺序也会体现在各自清单的自定义顺序里。iOS 列表行里的手势读不到拖放区域的命名坐标系（读到的是自己的局部坐标），所以把手按位移算：从行的中线出发加上手指移动的距离。
+- **列表**（`TaskListArea` → `LayoutContent` → `TaskListView`）：按视图的 `ViewPrefs`（分组、排序、布局）显示，“显示选项”（⋯）里改，存在 `key_values`；“显示已完成”只在这个窗口有效（Flutter 版没有这一项，没存进 `ViewPrefs`）。分组可折叠；清单的自定义分组标题带 ⋯（重命名、上移、下移、删除分组）；今天 / 最近7天里空的日子也显示（不带数字、灰色）。垃圾桶有“清空”（先确认）和底部说明。拖动（`Drag/TaskListDrag.swift`）：排序靠每行右端的 ≡ 把手（`SortHandle`，两个平台一样）：按住它，任务只跟着上下走、不会左右漂，限在本分组的行之间，经过的行让开位置、松手滑进空出来的地方（和子任务一样用 `StackDrag` 算，`DragController.beginLift` / `moveLift(by:)` / `dropLift()`）。拖的时候本分组的行整组由拖放区域画在列表上面（`Lift.rows`、`liftPlaces`），列表自己的这几行藏起来、留在原处继续量位置（列表行挪出自己的格子会被裁掉，所以不在列表里挪）；松手后这层留到列表按新顺序排好（`settle()`，最多一秒）再撤，不会闪回原位。iOS 上这些拖着画的行也带 ≡（`SortHandleGlyph`，不然排序时一拖所有把手都闪没了），拖的过程有触感（`reorderFeedback`，`Components/ReorderStack.swift`，子任务和四象限也用：拿起一下、每越过一行一下 `.selection`、放下一下；任务列表按 `DragController.liftPosition` 触发）。同一分组内的排序只改 `sortOrder`（目标是 `.order`），跨好几天的任务在“今天”里排序不会被改日期。Mac 上鼠标停在手动排序分组的行上时显示把手，鼠标离开这一行进到行和行之间的空隙时把手不消失，到了下一行、分组标题或离开列表才换（`DragController.pointerRow`，和子任务一样一直看得见）；行的其他地方照旧能自由拖到别的位置、别的分组（改日期 / 清单 / 优先级）和侧栏，多选的一起走。iOS 和 iPadOS 上要先进“排序”：在手动排序的分组里长按任务行的右端（最后 64 点），这些行右边出现把手，右上角“完成”退出（离开这个视图也会退出）；长按行的其他地方还是菜单（第 11 节）。系统列表的 `onMove` 不再用：拖起来的行会左右漂（用户不要）。今天 / 明天 / 最近7天 / 标签 / 过滤器的排序选项里也有“自定义”（排在最后，默认还是时间）：在不是自定义的视图里按下把手，`model.sortByHand(view)` 先按看到的顺序重写这些任务的 `sortOrder`（`ordersFollowing`：只在它们自己原有的值之间重新分配，不影响别处），再把视图改成自定义，然后照常拖（`handleGroup`）。`sortOrder` 只有一个，所以在“今天”里排的顺序也会体现在各自清单的自定义顺序里。iOS 列表行里的手势读不到拖放区域的命名坐标系（读到的是自己的局部坐标），所以把手按位移算：从行的中线出发加上手指移动的距离。
 - **快速添加**（`QuickAddField`）：边输入边高亮识别出的日期、时间、重复、#标签、!优先级，末尾显示识别出的日期；回车添加，带上当前视图的默认值（`quickAddDefaults`），有日期时加上设置里的默认提醒；新任务不在当前视图里时提示加到了哪。Mac 和 iPad 在列表顶上（⌘N 让它获得焦点），iPhone 是导航栏“+”弹出的 sheet。
 - **详情**：标题、标签（点掉 / 添加）、描述（停 0.4 秒或离开时保存）；日期一行（点开日期对话框，重复和提醒的文字列在下面）；清单、优先级、置顶；子任务（勾选、改名、删除、拖动排序、添加；排序也是 ≡ 把手、只能上下：子任务排成表单里一行中的一摞（`ChecklistStack`），拖着的那条跟手上下走，经过的让开位置，松手写库；Mac 上一直是这一摞，鼠标停在行上显示把手；iOS 上点分组标题旁的“排序”（或长按菜单里的“排序”）才换成这一摞，平时是能左滑删除的普通行）；垃圾桶里的任务只读，可以恢复 / 永久删除。
 - **右键菜单 / 长按菜单**（`TaskMenu`，也是详情的“更多”）：完成；今天 / 明天 / 下周一 / 选择日期… / 清除日期 / 跳过此次；优先级；移到清单；标签；置顶；创建副本；删除。iOS 滑动：左滑出“完成”，右滑出“删除 / 置顶 / 明天”。完成重复任务、删除、跳过此次之后底部有提示，前两种带“撤销”。
@@ -428,7 +430,133 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 - `OpenTodoUITests`：`AppLinkOpenTests`（链接打开哪个视图、日历的锚点和模式）、`VoiceTests`（语音）。
 - 小组件的样子和分享扩展要在模拟器或真机上看（小组件预览截不了图）；macOS 的菜单栏小窗、快速添加面板、设置用上面的调试路由截图。
 
-## 10. 踩过的坑
+## 10. AI 助手（OpenTodoAssistant）
+
+一句话说要做的事（“明天下午3点开会 #工作”“把工作清单里没日期的都挪到下周五”），助手在本机跑一个循环：系统提示 + 对话历史 + 此刻的上下文 + 这句话 → 模型 → 模型要调的工具在本机执行 → 结果回给模型 → …… 直到模型不再调工具，最多 8 次请求。写操作都走 `TaskRepo`，同步、提醒、小组件照常跟着变。模型走 OpenAI 兼容的 Chat Completions 流式接口：默认走自己的服务端（`/v1/ai/chat`，按账号计次数），也可以填用户自己的地址和密钥。
+
+这一层只有逻辑，没有界面：界面 worker 照这一节接。
+
+### 结构
+
+| 位置 | 内容 |
+| --- | --- |
+| `OpenTodoDomain/Assistant/` | 纯函数：`WhenResolver`（`when` / `repeat` 交给快速添加解析，加上显式的 date / time / end / duration；读不完的说法报错让模型改用显式字段）、`ReminderPhrase`（“提前1天”“前一天晚上8点”→ 分钟偏移）、`TaskQuery`（`find_tasks` 的筛选和排序） |
+| `OpenTodoData/TaskRepo+Recorded.swift` | 带记录的写入：每个写操作在一个事务里做完，返回 `RowDiff`（改了哪些行，前后各是什么）；`restore(_:)` 按字段撤回，返回 `RestoreReport` |
+| `OpenTodoAssistant/` | 新库，依赖 Domain、Data、System，**默认不在主线程**（没有 `defaultIsolation(MainActor)`）。`OpenTodoUI` 依赖它 |
+
+`OpenTodoAssistant` 的文件：
+
+- `LLMClient.swift`：`LLMClient` 协议（`stream(_:) -> AsyncThrowingStream<LLMEvent, Error>`）、`OpenAICompatibleClient`（服务端 / 自定义两种 `Endpoint`）、SSE 解码（`ChatStreamDecoder`：工具调用的碎片按 index 拼起来，没收到 `[DONE]` 算网络错误）、`AssistantError`（每种错误一句中文 `message`）、`fetchAIStatus`（今天还剩几次）。
+- `AIConfig.swift`：设置（`AIConfig`，存 UserDefaults，键名在 `AIPrefs`）；自定义密钥存钥匙串 `<bundleId>.ai` / `key`（`AIKeyStore`），**不和登录令牌共用，取不到钥匙串就不存，不落数据库**；`makeLLMClient` 按设置造客户端。
+- `RefTable.swift`：给模型看的短号（任务 `t1`、清单 `l1`、分组 `s1`、过滤器 `f1`、子任务 `c1`，收集箱固定 `inbox`），一次对话里不变。
+- `ContextBuilder.swift`：把 `AssistantContext`（界面在主线程上拍的快照）写成一段文字：现在时刻、30 天内的节假日、正在看的视图、打开的和选中的任务、清单（带未完成数和分组）、常用标签、过滤器、打开的模块。有上限，同样的输入出同样的字（`@concurrent`，不在主线程上算）。
+- `Prompt.swift`：系统提示，带版本号 `AssistantPrompt.version`。
+- `Tools.swift`：12 个工具的固定 JSON Schema。
+- `ToolExecutor.swift`：执行工具调用，检查参数；参数不对就把错误写成文字回给模型（它会改了再调），不抛给界面。名字按短号 → 不分大小写的全名 → 搜索（含拼音）找，多个对得上就返回候选（`candidates`）。要动界面的事（打开某个视图）走 `UIBridge`。
+- `Policy.swift`：什么时候先问用户。
+- `ChangeSet.swift`：一轮改了什么（结果卡片的每一行）和撤销。
+- `AgentLoop.swift`：`AssistantSession`（actor）和它发出的事件。
+
+### 公开接口（界面要用的）
+
+```swift
+// 造会话：一个窗口一个，放在界面模型里
+let config = AIConfig.load()                                   // 设置页改完 config.save()
+let client = try makeLLMClient(config: config, account: account, keys: AIKeyStore.default())
+let session = AssistantSession(client: client, repo: repo, config: config, bridge: assistantModel)
+
+// 发一句话：context 在主线程上拍（TaskData、现在、视图、打开 / 选中的任务、打开的模块）
+let context = AssistantContext(data: data, now: now, timeZone: .current, viewName: "今天", view: .smart(.today),
+                               openTaskId: openId, selectedTaskIds: selected, modules: enabledModules)
+for await event in await session.send(text, context: context, tier: .fast) {   // 计划、复盘这类用 .smart
+    switch event {
+    case .stepStarted(let s), .stepFinished(let s): …      // 小标签：“查找 · 工作（6）”，s.isError 时标红
+    case .changed(let c): …                                // 结果卡片的一行：c.title、c.marks（“日期 → 下周一”）、c.task
+    case .needsConfirmation(let r): …                      // 确认卡片：r.items 每行可取消勾选
+    case .question(let q): …                               // 追问：q.question、q.options（可能为空，自由输入）
+    case .suggestion(let s): …                             // 建议卡片：采纳前什么都不写
+    case .text(let delta): …                               // 模型的回答，一段段来
+    case .remaining(let n): …                              // 今天还剩几次（只有服务端）
+    case .failed(let e): …                                 // e.message 是给用户看的中文
+    case .turnFinished(let r): …                           // 一定是最后一个：r.turn、r.changeSet（撤销全部用）、r.error
+    }
+}
+
+await session.confirm(id: r.id, accepted: [0, 2])          // 只做勾上的；decline(id:) 一个都不做
+await session.answer(id: q.id, text: "写周报")
+let applied = try await session.apply(suggestion: s.id, accepted: [0], context: context)   // 当成新的一轮，可撤销
+await session.cancel()                                     // 停掉请求和等待；已经写了的留着（能撤销）
+let report = try await session.undo(turn: r.turn)          // 撤销这一轮的全部；report.message 有“有 1 个任务之后改过，没有撤回。”
+let one = try await session.undoItem(turn: r.turn, change: c.id)
+await session.reset()                                      // 新对话（闲置 10 分钟也会自动重开）
+await session.setConfirmThreshold(config.confirmThreshold)
+```
+
+`UIBridge` 由界面实现（`@MainActor protocol UIBridge: AnyObject, Sendable`）：`navigate(to: NavigationTarget) -> String?`，打开了返回 nil，打不开返回原因。`NavigationTarget`：`.view(ViewRef)`、`.task(id)`、`.calendar(day:mode:)`。会话只弱引用它；Siri 那样没界面的地方不传，`navigate` 工具就回“这里做不了”。
+
+一次只跑一轮：跑着的时候再 `send` 直接得到 `.failed(.inProgress)` 加 `.turnFinished`；`undo` / `undoItem` / `apply` 抛 `AssistantError.inProgress`。
+
+`AssistantError`：`notConfigured`（没开 / 自定义没填全）、`signedOut`、`quota`（今天用完了）、`busy`、`disabled`（服务端关了）、`upstream(code)`（上游的问题：密钥、欠费、繁忙、找不到模型）、`badRequest`、`tooLarge`、`network`、`cancelled`、`badResponse`、`inProgress`、`tooManySteps`。
+
+### 工具
+
+| 工具 | 做什么 | 要确认吗（阈值默认 5） |
+| --- | --- | --- |
+| `find_tasks` | 按关键词、清单、标签、日期范围、优先级、状态、垃圾桶查；`scope` 可以是当前视图、选中的、打开的 | 不用 |
+| `get_task` | 一个任务的全部：备注、子任务、提醒 | 不用 |
+| `create_tasks` | 一次建多个：标题、备注、清单、分组、标签、子任务、置顶、日期字段 | 不用 |
+| `update_tasks` | 改多个：上面那些，加 `add_tags` / `remove_tags`、`clear_date`、`clear_repeat` | 超过阈值个任务 |
+| `complete_tasks` | 完成 / 取消完成 / 重复任务跳过此次 | 超过阈值 |
+| `trash_tasks` / `restore_tasks` | 进垃圾桶 / 恢复 | 超过阈值 |
+| `edit_subtasks` | 加、改（标题、勾选）、删子任务 | 不用 |
+| `manage_lists` | 清单、分组、过滤器的增、改、删 | **删的一定要确认** |
+| `navigate` | 打开视图、清单、标签、过滤器、任务、日历某天 | 不用 |
+| `ask_user` | 追问（可带选项） | — |
+| `suggest_changes` | 给建议卡片，每条是一个写工具调用，采纳了才执行 | — |
+
+日期字段（建和改共用）：`when`（“明天下午3点”“下周一到周三”，交给快速添加解析）、`repeat`（“每周一三五”）、显式的 `date` / `time` / `end_date` / `end_time` / `duration_minutes` / `all_day`、`reminders`（“准时”“提前30分钟”“前一天晚上8点”或分钟数）、`priority`。`when` 读不完（比如“明天下午”没说几点）就报错，提示里让模型改用显式字段。
+
+阈值 0 表示每个写操作都确认；阈值按一次工具调用里涉及的已有任务数算。
+
+### 撤销的规矩
+
+- 每个写工具的每一项是结果卡片的一行（`RecordedChange`），带它的 `RowDiff`。“撤销全部”倒着撤这一轮的每一行，在一个事务里；也可以只撤一行。
+- **按字段撤**：只把这次改过的字段改回去；某个字段之后又被别处（用户、同步）改过，就跳过那个字段，写进 `RestoreReport.skipped`，`message` 里说“有 N 个任务之后改过，没有撤回”。
+- 这次新建的行：撤销时标删除（tombstone）；之后改过的不删。新建的清单里后来又放了别的任务，清单留着（`keptLists`）。
+- 这次删掉的行（`deletedAt`）：撤销时清掉 `deletedAt`；同步后已经被物理删除的，按原样重新插回去，保留 `createdAt` 和 `serverVersion`。
+- 完成重复任务（会多出一条已完成的副本、原任务挪到下一次）：只要任务还停在那个“下一次”，就用 `undoRepeatCompletion` 撤回（删副本、日期挪回）；已经又往后挪了就跳过。
+- 每个撤回的行都换新的 `updatedAt` 并标 `dirty`，所以撤销本身也会同步出去。
+
+### 模型和请求的约定
+
+- 系统提示不变；上下文是历史后面单独一条 system 消息，**不放进系统提示**，这样服务商的前缀缓存一直能命中。
+- 默认 fast 档，计划、复盘这类用 smart 档（`send(_:context:tier:)`）。
+- smart 档在服务端开着 DeepSeek 的思考模式：流里的 `reasoning_content` 拼起来存在那条 assistant 消息上，下一次请求原样带回去（不带上游回 400）。fast 档没有这个字段就不带。
+- 不发 `tool_choice`（不用 `required`，也不指定工具）。
+- 自定义地址那一路，每档有一个可选的“额外参数”JSON（`customFastExtra` / `customSmartExtra`，默认空），合并进请求体（不能盖掉 `messages` / `tools` / `stream`），用户可以自己开关思考、调温度。
+- 历史只在一轮完整结束后才记；没完成的一轮（取消、出错、超过 8 步）只记一句“这一轮没有完成……已经做了：……”。历史超过 60 条从最早的整轮开始丢。
+
+### 怎么测
+
+- `swift test --filter OpenTodoAssistantTests`：
+  - `LLMClientTests`：URLProtocol 返回预先写好的字节，SSE 任意切块、工具调用碎片、没有 `[DONE]`、按错误码映射、两种 endpoint 的请求体、`reasoning_content` 带回、取消。
+  - `AgentLoopTests`：按剧本回答的假模型（`ScriptedClient`）对内存数据库（固定时钟 2026-12-03 周四 10:00）：建任务、口述五条、超过阈值确认三条、完成重复任务再撤销、删除再撤销、删清单确认再撤销、清单名有歧义、`when` 读不懂改用显式字段、8 步上限、取消、`ai_quota` 等。
+  - `PartsTests`：上下文文字稳定、工具定义是合法 JSON、`AIConfig` 存取、短号、确认策略。
+- 领域函数的测试在 `OpenTodoDomainTests/Assistant/`，带记录的写入和撤销在 `OpenTodoDataTests/RecordedWriteTests.swift`。
+- 改了提示或工具描述，把 `AssistantPrompt.version` 改一下，再跑一次评测比较通过率。
+
+### 评测
+
+`apple/scripts/ai-eval.sh` 拿 `OpenTodoAssistantTests/Eval/cases.json` 里的 47 条中文指令跑真模型，覆盖建任务、口述、改期、批量、确认、完成和跳过、追问、上下文、删除和恢复、子任务、清单。每条从同一份初始数据（加可选的 `setup`）开始，跑完检查数据库的最终状态（格式见 `EvalTests.swift` 开头）。确认一律全选（`"confirm": "none"` 的全拒），追问按 `answers` 回答。
+
+```sh
+OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-chat apple/scripts/ai-eval.sh
+apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
+```
+
+要花钱：不设 `OT_AI_EVAL=1`（脚本会设）和这三个变量时 `swift test` 自动跳过，只检查用例格式和断言检查器。可选：`OT_AI_SMART_MODEL`、`OT_AI_TIER=smart`、`OT_AI_EXTRA`（JSON，合并进请求体）、`OT_AI_EVAL_MIN`（低于这个通过率算失败）。每条打 ✓ / ✗ 和原因，最后一行是通过率，详细报告写到 `apple/.derived/ai-eval.json`。
+
+## 11. 踩过的坑
 
 **截图**
 - `-OTSnapshot` 的自绘（AppKit `cacheDisplay`）画不出 Liquid Glass 等材质，也画不出系统 `List`（底下是 `NSTableView`）和 `Form` 的内容：侧栏、任务列表、详情都是空白，只剩标题栏、工具栏和自己画的视图（日历、看板、时间线能画出来）。拿它只能确认路由打开了、数据到了（标题旁的“N 个任务”），不能拿来看列表的样子。
