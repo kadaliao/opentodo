@@ -226,10 +226,12 @@ extension ToolExecutor {
         }
         func row(_ c: PlanCandidate) -> JSONValue? {
             guard let t = tasksById[c.taskId] else { return nil }
-            return .fields([
+            var f: [(String, JSONValue)] = [
                 ("ref", .string(refs.ref(.task, t.id))), ("title", .string(t.title)), ("list", .string(listName(t.listId, listsById))),
                 ("score", .int(c.score)), ("why", .array(reasons(c.factors).map(JSONValue.string))),
-            ])
+            ]
+            if t.repeatRule != nil { f.append(("repeating", .bool(true))) }
+            return .fields(f)
         }
 
         var f: [(String, JSONValue)] = [("today", .string(dayText(today) + " " + clock(now.minuteOfDay)))]
@@ -250,6 +252,9 @@ extension ToolExecutor {
                                                 ("overdue_days", .int(r.overdueDays))]
                 if let d = r.date {
                     x.append(("suggest_date", .string(d.key)))
+                } else if r.repeating {
+                    x.append(("repeating", .bool(true)))
+                    x.append(("suggest", .string("重复任务，改日期会挪动整个系列：建议完成或跳过这一次（complete_tasks 的 done 或 skip）")))
                 } else {
                     x.append(("stale", .bool(true)))
                     x.append(("suggest", .string("放了很久：建议清掉日期（clear_date）或删除（trash_tasks）")))
@@ -264,7 +269,8 @@ extension ToolExecutor {
             f.append(("fits_\(minutes)_minutes", .array(fits.compactMap(row))))
             f.append(("fits_note", .string("没写时长的任务按 30 分钟算")))
         }
-        f.append(("note", .string("这些是本机算好的素材，不是改动。要排计划就用 suggest_changes 给建议，每条写 reason。")))
+        f.append(("note", .string("这些是本机算好的素材，不是改动。要排计划就用 suggest_changes 给建议，每条写 reason。"
+                                  + "标了 repeating 的是重复任务，改日期会挪动整个系列：建议里不要改它的日期或时间，过期了建议完成或跳过这一次。")))
         return ToolOutcome(content: JSONValue.fields(f).encoded(),
                            label: "计划 · 今天 \(dueToday.count) 件，过期 \(overdue.count) 件" + (pace.map { "，平时 \($0.label)" } ?? ""))
     }

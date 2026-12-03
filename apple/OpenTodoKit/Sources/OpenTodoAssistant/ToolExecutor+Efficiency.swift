@@ -27,9 +27,13 @@ extension ToolExecutor {
     }
 
     func requireModule(_ module: FeatureModule) throws {
-        guard isModuleOn(module) else {
-            throw ToolError("这个模块没开，问用户要不要打开（\(ContextBuilder.moduleName(module))；用户同意后用 change_settings 打开，会先让用户确认）")
-        }
+        guard isModuleOn(module) else { throw moduleOff(ContextBuilder.moduleName(module), habits: module == .habits) }
+    }
+
+    func moduleOff(_ name: String, habits: Bool = true) -> ToolError {
+        ToolError("这个模块没开，问用户要不要打开（\(name)；用户同意后用 change_settings 打开，会先让用户确认）。"
+                  + "如果用户说的其实是任务（“吃药打卡”而有“吃药”这个任务），就是完成任务，用 complete_tasks，不用问"
+                  + (habits ? "；“每天早上8点提醒我喝水”这种带时间、要提醒的事是重复任务，用 create_tasks 建，也不用问" : ""))
     }
 
     // MARK: Finding habits and countdowns
@@ -82,7 +86,7 @@ extension ToolExecutor {
         if kind == "habits" { try requireModule(.habits) }
         if kind == "countdowns" { try requireModule(.countdowns) }
         if kind == "all" && !habitsOn && !countdownsOn {
-            throw ToolError("这个模块没开，问用户要不要打开（习惯和倒数日都没开；用户同意后用 change_settings 打开，会先让用户确认）")
+            throw moduleOff("习惯和倒数日都没开")
         }
         efficiencyData = try await repo.database.readEfficiencyData()
         var f: [(String, JSONValue)] = [("today", .string(dayText(today)))]
@@ -133,10 +137,20 @@ extension ToolExecutor {
     // MARK: habit_checkin
 
     func habitCheckin(_ a: JSONValue) async throws -> ToolPlan {
-        try requireModule(.habits)
-        efficiencyData = try await repo.database.readEfficiencyData()
         let names = strings(a["habits"])
         guard !names.isEmpty else { throw ToolError("habits 是空的") }
+        efficiencyData = try await repo.database.readEfficiencyData()
+        // “吃药打卡” with a task 吃药 and no such habit: finishing the task.
+        let tasks = names.compactMap { n -> TodoTask? in
+            guard (try? habit(n)) == nil || !isModuleOn(.habits) else { return nil }
+            let open = data.tasks.filter { isOpen($0) && $0.deletedAt == nil }
+            return match(n.trimmed, open, name: \.title).first
+        }
+        if tasks.count == names.count {
+            throw ToolError("没有这个习惯，但有同名的任务：用户说的“打卡”是完成任务，用 complete_tasks",
+                            candidates: tasks.map { t in .fields([("ref", .string(refs.ref(.task, t.id))), ("title", .string(t.title))]) })
+        }
+        try requireModule(.habits)
         let action = a["action"]?.stringValue ?? "done"
         guard action == "done" || action == "undo" else { throw ToolError("action 要是 done 或 undo") }
         let day = try dayArgument(a["date"], default: today)
@@ -189,12 +203,19 @@ extension ToolExecutor {
                 let action = op["action"]?.stringValue ?? ""
                 let kind = op["kind"]?.stringValue ?? ""
                 guard kind == "habit" || kind == "countdown" else { throw ToolError("kind 要是 habit 或 countdown") }
+                if action == "create" && kind == "habit" && !isModuleOn(.habits) {
+                    throw ToolError("习惯模块没开。用户没明确说要建“习惯”的话（“每天早上8点提醒我喝水”），这是一个重复任务：用 create_tasks 建（when + repeat），不用问；"
+                                    + "用户明确要习惯时，再用 ask_user 问要不要打开习惯模块")
+                }
                 try requireModule(kind == "habit" ? .habits : .countdowns)
                 let target = op["target"]?.stringValue ?? ""
                 let item: WriteItem
                 switch (action, kind) {
                 case ("create", "habit"):
                     var d = HabitDraft(name: try newName(op))
+                    if let same = efficiencyData.habits.first(where: { $0.name == d.name }) {
+                        throw ToolError("已经有叫“\(d.name)”的习惯（\(refs.ref(.habit, same.id))\(same.archivedAt != nil ? "，归档了" : "")），不要重复建；要打卡用 habit_checkin")
+                    }
                     let edit = try habitEdit(op)
                     d.emoji = edit.emoji ?? nil
                     d.goalKind = edit.goalKind ?? .once

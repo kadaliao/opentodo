@@ -140,7 +140,12 @@ public actor AssistantSession {
     private let executor: ToolExecutor
 
     public var maxSteps: Int
+    /// The output budget of a fast request.
     public var maxTokens: Int
+    /// Of a smart one: its thinking counts against it, and a plan or a
+    /// review thinks long enough to run out of 2048 and come back empty.
+    /// The server caps it (8192 by default).
+    public var smartMaxTokens = 8192
     public var idleTimeout: TimeInterval
     /// Messages of past turns kept for follow-ups (at turn boundaries).
     public var maxHistoryMessages = 60
@@ -299,7 +304,7 @@ public actor AssistantSession {
             let request = LLMRequest(
                 tier: tier,
                 messages: [.system(AssistantPrompt.system)] + history + [.system(contextText)] + messages,
-                tools: AssistantTools.definitions, maxTokens: maxTokens
+                tools: AssistantTools.definitions, maxTokens: tier == .smart ? max(maxTokens, smartMaxTokens) : maxTokens
             )
             var replyText = "", reasoning = ""
             var calls: [LLMToolCall] = []

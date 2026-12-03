@@ -246,7 +246,7 @@ public enum AssistantTools {
             "include_archived": {"type": "boolean", "description": "也列出归档的习惯"}
         }}
         """#),
-        ToolSpec(name: .habitCheckin, description: "给习惯打卡或取消打卡。计数的习惯（喝水 8 杯）打卡一次加一步，或用 amount 加多少、用 value 直接设成多少。", parameters: #"""
+        ToolSpec(name: .habitCheckin, description: "给习惯模块里的习惯打卡或取消打卡（任务的“打卡”是完成任务，用 complete_tasks）。计数的习惯（喝水 8 杯）打卡一次加一步，或用 amount 加多少、用 value 直接设成多少。", parameters: #"""
         {"type": "object", "properties": {
             "habits": {"type": "array", "items": {"type": "string"}, "description": "习惯短号（h1）或名字"},
             "action": {"type": "string", "enum": ["done", "undo"], "description": "done 打卡（默认），undo 取消这天的打卡"},

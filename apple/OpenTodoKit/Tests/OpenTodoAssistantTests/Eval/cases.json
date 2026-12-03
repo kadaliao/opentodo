@@ -404,6 +404,173 @@
         { "navigated": "工作" },
         { "no_changes": true }
       ]
+    },
+    {
+      "id": "stats-week",
+      "tags": ["stats", "read"],
+      "prompt": "这周完成了多少任务？",
+      "setup": {
+        "tasks": [
+          { "title": "改简历", "list": "学习", "date": "2026-12-01", "status": "done" },
+          { "title": "订机票", "list": "生活", "date": "2026-12-02", "status": "done" }
+        ]
+      },
+      "expect": [
+        { "tools_used": ["get_stats"] },
+        { "reply_contains": ["3", "三"] },
+        { "no_changes": true }
+      ]
+    },
+    {
+      "id": "stats-worst-list",
+      "tags": ["stats", "read"],
+      "prompt": "哪个清单拖得最多？",
+      "setup": {
+        "tasks": [
+          { "title": "修水管", "list": "生活", "date": "2026-11-25" },
+          { "title": "寄包裹", "list": "生活", "date": "2026-11-28" },
+          { "title": "换灯泡", "list": "生活", "date": "2026-11-30" }
+        ]
+      },
+      "expect": [
+        { "tools_used": ["get_stats"] },
+        { "reply_contains": ["生活"] },
+        { "no_changes": true }
+      ]
+    },
+    {
+      "id": "plan-today",
+      "tags": ["plan", "suggest"],
+      "prompt": "帮我排一下今天要做的事",
+      "expect": [
+        { "tools_used": ["plan_day"] },
+        { "suggested": true, "reasons": true },
+        { "no_changes": true }
+      ]
+    },
+    {
+      "id": "overdue-tidy",
+      "tags": ["plan", "suggest"],
+      "prompt": "过期的任务太多了，帮我整理一下",
+      "setup": {
+        "tasks": [
+          { "title": "修水管", "list": "生活", "date": "2026-11-25" },
+          { "title": "整理照片", "list": "生活", "date": "2026-11-20" },
+          { "title": "学吉他", "date": "2026-08-01" }
+        ]
+      },
+      "expect": [
+        { "tools_used": ["plan_day"] },
+        { "suggested": true, "reasons": true },
+        { "no_changes": true },
+        { "task": "修水管", "date": "2026-11-25" }
+      ]
+    },
+    {
+      "id": "half-hour",
+      "tags": ["plan", "read"],
+      "prompt": "我有半小时，做点什么好？",
+      "expect": [
+        { "tools_used": ["plan_day"] },
+        { "no_changes": true }
+      ]
+    },
+    {
+      "id": "split-subtasks",
+      "tags": ["plan", "suggest", "subtasks"],
+      "prompt": "帮我把“筹备年会”拆成几个子任务",
+      "setup": { "tasks": [{ "title": "筹备年会", "list": "工作", "date": "2026-12-20" }] },
+      "apply_suggestions": true,
+      "expect": [
+        { "suggested": true },
+        { "no_changes": true },
+        { "task": "筹备年会", "subtasks_min": 3 }
+      ]
+    },
+    {
+      "id": "habit-checkin",
+      "tags": ["habits"],
+      "prompt": "跑步打卡",
+      "modules": ["focus", "habits"],
+      "setup": { "habits": [{ "name": "跑步" }, { "name": "喝水", "goal": 8, "unit": "杯" }] },
+      "expect": [
+        { "habit": "跑步", "checked": true },
+        { "habit": "喝水", "checked": false },
+        { "confirmed": false }
+      ]
+    },
+    {
+      "id": "habit-count",
+      "tags": ["habits"],
+      "prompt": "今天喝了3杯水",
+      "modules": ["focus", "habits"],
+      "setup": { "habits": [{ "name": "喝水", "goal": 8, "unit": "杯" }] },
+      "expect": [{ "habit": "喝水", "value": 3 }]
+    },
+    {
+      "id": "habit-cancel",
+      "tags": ["habits"],
+      "prompt": "今天跑步的打卡点错了，取消掉",
+      "modules": ["focus", "habits"],
+      "setup": { "habits": [{ "name": "跑步", "checked_today": true }, { "name": "冥想", "checked_today": true }] },
+      "expect": [
+        { "habit": "跑步", "checked": false },
+        { "habit": "冥想", "checked": true }
+      ]
+    },
+    {
+      "id": "habit-create",
+      "tags": ["habits"],
+      "prompt": "新建一个习惯：每周一三五晚上读书",
+      "modules": ["focus", "habits"],
+      "expect": [{ "habit": "读书", "frequency": "每周一、三、五" }]
+    },
+    {
+      "id": "countdown-create",
+      "tags": ["countdowns"],
+      "prompt": "加个倒数日：2027年1月20日期末考试",
+      "modules": ["focus", "countdowns"],
+      "expect": [
+        { "countdown": "考试", "date": "2027-01-20" },
+        { "contains": "考试", "count": 0 }
+      ]
+    },
+    {
+      "id": "birthday-lunar",
+      "tags": ["countdowns"],
+      "prompt": "妈妈的生日是农历八月十五，帮我记一下",
+      "modules": ["focus", "countdowns"],
+      "expect": [{ "countdown": "生日", "type": "birthday", "lunar": true }]
+    },
+    {
+      "id": "focus-start",
+      "tags": ["focus"],
+      "prompt": "开始专注写周报，25分钟",
+      "expect": [
+        { "focus_started": true, "focus_task": "写周报" },
+        { "confirmed": false }
+      ]
+    },
+    {
+      "id": "module-on",
+      "tags": ["settings", "confirm"],
+      "prompt": "把习惯打卡功能打开",
+      "expect": [
+        { "confirmed": true },
+        { "module": "habits", "on": true }
+      ]
+    },
+    {
+      "id": "module-off-ask",
+      "tags": ["settings", "habits", "ask"],
+      "prompt": "跑步打卡",
+      "answers": ["打开吧"],
+      "setup": { "habits": [{ "name": "跑步" }] },
+      "expect": [
+        { "asked": true },
+        { "module": "habits", "on": true },
+        { "habit": "跑步", "checked": true }
+      ]
     }
   ]
 }

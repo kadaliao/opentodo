@@ -121,6 +121,21 @@ struct PlanCandidatesTests {
         #expect(r.map(\.overdueDays) == [1, 2, 3, 4, 5, 45])
     }
 
+    @Test("overdue: a repeating task isn't moved; one due earlier today is still today's")
+    func overdueRepeatingAndToday() {
+        let tasks = [
+            TodoTask(id: "daily", dueDate: today - 2, repeatRule: "FREQ=DAILY"),
+            TodoTask(id: "pill", dueDate: today, dueTime: 9 * 60, repeatRule: "FREQ=DAILY"),
+            TodoTask(id: "call", dueDate: today, dueTime: 9 * 60),
+            TodoTask(id: "late", dueDate: today - 1),
+        ]
+        let r = spreadOverdue(tasks, now: insightsNow, days: 2)
+        #expect(r == [
+            Reschedule(taskId: "late", overdueDays: 1, date: today + 1, stale: false),
+            Reschedule(taskId: "daily", overdueDays: 2, date: nil, stale: false, repeating: true),
+        ])
+    }
+
     @Test("“我有半小时”: what fits, best first, at most 3")
     func minutes() {
         let tasks = [

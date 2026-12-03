@@ -251,20 +251,25 @@ public func freeSlots(
 // MARK: - Tidying overdue tasks
 
 /// A new day for an overdue task, or (lying there too long) the advice to
-/// drop its date or delete it.
+/// drop its date or delete it, or (a repeating one) to finish or skip
+/// this time.
 public struct Reschedule: Sendable, Hashable {
     public var taskId: String
     public var overdueDays: Int
-    /// Nil when `stale`.
+    /// Nil when `stale` or `repeating`.
     public var date: Day?
     /// Overdue `staleDays` or more: suggest clearing the date or deleting.
     public var stale: Bool
+    /// A repeating task: moving it moves the whole series, so finish or
+    /// skip this time instead.
+    public var repeating: Bool
 
-    public init(taskId: String, overdueDays: Int, date: Day?, stale: Bool) {
+    public init(taskId: String, overdueDays: Int, date: Day?, stale: Bool, repeating: Bool = false) {
         self.taskId = taskId
         self.overdueDays = overdueDays
         self.date = date
         self.stale = stale
+        self.repeating = repeating
     }
 }
 
@@ -272,7 +277,9 @@ public struct Reschedule: Sendable, Hashable {
 /// by load: each goes (higher priority first, then the more recent) to the
 /// day that has the fewest open tasks so far, the earliest of a tie; what
 /// is already due on those days counts. Overdue `staleDays` or more is
-/// flagged instead of moved. In the tasks' order of overdue days, fewest
+/// flagged instead of moved; so is a repeating task (`repeating`). One due
+/// today whose time has passed is still today's: it counts toward today's
+/// load and isn't listed. In the tasks' order of overdue days, fewest
 /// first.
 public func spreadOverdue(_ tasks: [TodoTask], now: LocalDateTime, days: Int = 5, staleDays: Int = 30) -> [Reschedule] {
     let today = now.day
@@ -281,8 +288,9 @@ public func spreadOverdue(_ tasks: [TodoTask], now: LocalDateTime, days: Int = 5
     var overdue: [(task: TodoTask, days: Int)] = []
     for t in tasks where isOpen(t) && t.deletedAt == nil {
         guard let due = t.dueDate else { continue }
-        if isOverdue(t, now) {
-            overdue.append((t, max(spanLastDay(due, t.dueTime, t.duration).days(to: today), 0)))
+        let days = max(spanLastDay(due, t.dueTime, t.duration).days(to: today), 0)
+        if isOverdue(t, now) && days > 0 {
+            overdue.append((t, days))
         } else {
             let i = today.days(to: due)
             if i >= 0 && i < span { load[i] += 1 }
@@ -295,6 +303,10 @@ public func spreadOverdue(_ tasks: [TodoTask], now: LocalDateTime, days: Int = 5
     }
     var out: [Reschedule] = []
     for (t, d) in overdue {
+        if t.repeatRule != nil {
+            out.append(Reschedule(taskId: t.id, overdueDays: d, date: nil, stale: false, repeating: true))
+            continue
+        }
         if d >= staleDays {
             out.append(Reschedule(taskId: t.id, overdueDays: d, date: nil, stale: true))
             continue

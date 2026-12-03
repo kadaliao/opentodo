@@ -158,6 +158,18 @@ struct InsightsToolTests {
         #expect(try await f.db.readEfficiencyData().countdowns.count == 1)
     }
 
+    @Test("“吃药打卡” with no habit 吃药 but a task: the tool points at complete_tasks")
+    func checkInTask() async throws {
+        let f = try await Fixture()
+        for modules in [[FeatureModule.focus], Self.all] {
+            let client = ScriptedClient([call("habit_checkin", #"{"habits":["吃药"]}"#), say("好。")])
+            _ = await run(f.session(client), "吃药打卡", try await f.context(modules: modules))
+            let r = client.requests[1].lastToolResults.first
+            #expect(r?["error"]?.stringValue?.contains("complete_tasks") == true)
+            #expect(r?["candidates"]?.arrayValue?.first?["title"]?.stringValue == "吃药")
+        }
+    }
+
     @Test("list_habits_countdowns: today's state, streaks, days to go")
     func listEfficiency() async throws {
         let f = try await Fixture()
@@ -245,7 +257,8 @@ struct InsightsToolTests {
           {"action":"create","kind":"countdown","name":"妈妈生日","type":"birthday","date":"1965-04-12"},
           {"action":"update","kind":"countdown","target":"春节","show_in_today":true},
           {"action":"archive","kind":"habit","target":"跑步"},
-          {"action":"create","kind":"habit","name":"冥想","frequency":"隔天"}
+          {"action":"create","kind":"habit","name":"冥想","frequency":"隔天"},
+          {"action":"create","kind":"habit","name":"喝水"}
         ]}
         """#
         let client = ScriptedClient([call("manage_habits_countdowns", args), say("好了。")])
@@ -266,7 +279,9 @@ struct InsightsToolTests {
             ["显示在今天"],
             ["归档"],
         ])
-        #expect(client.requests[1].lastToolResults.first?["errors"]?.arrayValue?.first?["error"]?.stringValue?.contains("frequency 看不懂") == true)
+        let errors = client.requests[1].lastToolResults.first?["errors"]?.arrayValue ?? []
+        #expect(errors.first?["error"]?.stringValue?.contains("frequency 看不懂") == true)
+        #expect(errors.last?["error"]?.stringValue?.hasPrefix("已经有叫“喝水”的习惯") == true)
 
         _ = try await session.undo(turn: try #require(events.result).turn)
         let after = try await f.db.readEfficiencyData()
@@ -411,6 +426,16 @@ struct InsightsToolTests {
         #expect(!p.needsConfirmation(.focus, existingTasks: 0))
         #expect(!p.needsConfirmation(.planDay, existingTasks: 0))
         #expect(Policy(threshold: 0).needsConfirmation(.habitCheckin, existingTasks: 0))
+    }
+
+    @Test("smart requests get room to think; fast ones keep 2048")
+    func tokenBudget() async throws {
+        let f = try await Fixture()
+        let client = ScriptedClient([say("好。"), say("好。")])
+        let session = f.session(client)
+        _ = await run(session, "排一下今天", try await f.context(), tier: .smart)
+        _ = await run(session, "好", try await f.context(), tier: .fast)
+        #expect(client.requests.map(\.maxTokens) == [8192, 2048])
     }
 
     @Test("the tool list: fixed, every name once")
