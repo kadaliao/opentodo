@@ -178,7 +178,9 @@ public actor AssistantSession {
     public func send(_ text: String, context: AssistantContext, tier: LLMTier = .fast) -> AsyncStream<AgentEvent> {
         let (stream, events) = AsyncStream.makeStream(of: AgentEvent.self)
         guard running == nil else {
+            let turn = TurnID()
             events.yield(.failed(.inProgress))
+            events.yield(.turnFinished(TurnResult(turn: turn, changeSet: ChangeSet(turn: turn), remaining: nil, text: "", error: .inProgress)))
             events.finish()
             return stream
         }

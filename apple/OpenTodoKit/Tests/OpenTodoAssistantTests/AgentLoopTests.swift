@@ -257,6 +257,7 @@ import OpenTodoDomain
         while client.requests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         let second = await run(session, "二", context)
         #expect(second.errors == [.inProgress])
+        #expect(second.result?.error == .inProgress)
         await #expect(throws: AssistantError.inProgress) { try await session.undo(turn: TurnID()) }
         await session.cancel()
         _ = await first.value
