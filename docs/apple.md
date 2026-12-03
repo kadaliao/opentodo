@@ -68,7 +68,7 @@ apple/
 - 深色模式、动态字体、VoiceOver 标签要正常。强调色是 `#14A38B`（Assets 里的 AccentColor），优先级颜色照 `app/lib/ui/theme.dart`。
 - 状态放在 `@Observable` 的模型里（`AppModel` 经 `.environment` 传下去），视图里不直接碰数据库；写操作都走 `TaskRepo`。
 - 竞品截图在 `reference/dida-app/`（不进仓库；用 worktree 时它只在主工作区里，位置见 `CLAUDE.local.md`），只看功能怎么组织；名字、图标、文案、配色不能用。
-- 调试入口（只在调试版里，应用外壳用 `#if DEBUG` 把 `DebugLaunch.current` 传给 `RootView`）：`-OTDatabasePath <文件>` 指定数据库（这时通知放内存、令牌放库里、不注册全局快捷键）、`-OTSeed demo` 填演示数据、`-OTOpen <路由>` 直接打开某个界面、`-OTAppearance light|dark`、`-OTQuickAdd <文字>` 预填快速添加、`-OTTime HH:MM` 应用的时钟停在今天的这个时刻（截图不随截的时间变，`shot.sh` 用 `OT_TIME` 传）、`-OTInterfaceSize small|standard|large|extraLarge`（macOS）这次运行用的界面大小（不管存的是什么）、`-OTHiddenWindows yes`（macOS）窗口都放到桌面后面（第 5 节）、`-OTSnapshot <png>`（macOS）窗口出来、数据到了以后自己画成 PNG 再退出。路由（`smart:today`、`list:<id>`、`task:<id>`、`calendar:month`，各功能的演示路由）的完整列表在 `OpenTodoUI/App/DebugLaunch.swift` 文件头。macOS 版开了沙盒，只能写自己的容器，所以文件参数写相对路径时落在应用的临时目录（`~/Library/Containers/com.liaoxingyi.opentodo.dev/Data/tmp/`），脚本都这么传。
+- 调试入口（只在调试版里，应用外壳用 `#if DEBUG` 把 `DebugLaunch.current` 传给 `RootView`）：`-OTDatabasePath <文件>` 指定数据库（这时通知放内存、令牌放库里、不注册全局快捷键）、`-OTSeed demo` 填演示数据、`-OTOpen <路由>` 直接打开某个界面、`-OTAppearance light|dark`、`-OTQuickAdd <文字>` 预填快速添加、`-OTFakeSpeech <文字>` 语音输入用假的识别（照这段文字一个字一个字出，第 9 节“语音”）、`-OTTime HH:MM` 应用的时钟停在今天的这个时刻（截图不随截的时间变，`shot.sh` 用 `OT_TIME` 传）、`-OTInterfaceSize small|standard|large|extraLarge`（macOS）这次运行用的界面大小（不管存的是什么）、`-OTHiddenWindows yes`（macOS）窗口都放到桌面后面（第 5 节）、`-OTSnapshot <png>`（macOS）窗口出来、数据到了以后自己画成 PNG 再退出。路由（`smart:today`、`list:<id>`、`task:<id>`、`calendar:month`，各功能的演示路由）的完整列表在 `OpenTodoUI/App/DebugLaunch.swift` 文件头。macOS 版开了沙盒，只能写自己的容器，所以文件参数写相对路径时落在应用的临时目录（`~/Library/Containers/com.liaoxingyi.opentodo.dev/Data/tmp/`），脚本都这么传。
 
 ## 5. 怎么验证
 
@@ -352,7 +352,15 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 ### 链接
 
-`opentodo://task/<id>`、`list/<id>`、`today`、`quickadd`、`habits`、`countdowns`、`focus`（`AppLink`）。小组件点任务、Spotlight 结果、“打开清单”快捷指令、菜单栏小窗点任务都走它，由根视图的 `SystemIntegration` 打开；习惯、倒数日、专注切到对应的效率模块（习惯小组件、倒数日小组件、菜单栏的“今日专注”），模块关着时留在原处。
+`opentodo://task/<id>`、`list/<id>`、`today`、`quickadd`、`habits`、`countdowns`、`focus`（`AppLink`）。小组件点任务、Spotlight 结果、“打开清单”快捷指令、菜单栏小窗点任务都走它，由根视图的 `SystemIntegration` 交给 `model.open(_:)` 打开；习惯、倒数日、专注切到对应的效率模块（习惯小组件、倒数日小组件、菜单栏的“今日专注”），模块关着时留在原处。
+
+给 AI 助手的 `navigate` 用的几种（Mac 上助手在全局浮窗里跑，用的是菜单栏那个看不见窗口的 `AppModel`，只能经链接打开主窗口）：
+
+- `opentodo://view/<smart>`：today / tomorrow / next7 / inbox / completed / trash（`SmartKind` 的名字），切到任务模块的那个视图。
+- `opentodo://tag/<名字>`、`opentodo://filter/<id>`：标签、过滤器。名字和 ID 做百分号编码。
+- `opentodo://calendar`：日历，停在上次的日子和模式；`opentodo://calendar/<YYYY-MM-DD>?mode=<模式>` 设锚点和模式（`CalendarMode` 的名字：day / threeDays / week / month / agenda / year / multiWeek，`threeDay` 也认），两个都可以单给（`calendar?mode=week`）。日期或模式不认识时整条链接不认。
+
+生成链接用 `AppLink.….url()`，别自己拼。
 
 ### App Intents
 
@@ -361,9 +369,30 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 ### macOS：菜单栏和快捷键
 
 - 菜单栏小窗（`MenuBarExtra`，窗口样式）：今天的任务（勾选完成、点一下在主窗口打开）、一行快速添加（加到今天）、今天的专注时长（专注关着时没有）。
-- 全局快捷键默认 ⌃⇧A，用 Carbon 的 `RegisterEventHotKey`（沙盒里能用，不要辅助功能权限）。按下后屏幕上方浮出一行快速添加（非激活的 `NSPanel`，像 Spotlight），就是任务模块的快速添加输入框，带解析高亮；回车添加到收集箱（写了日期就按日期）并消失，Esc 或点别处取消。快捷键被别的应用占用时设置里会提示。
-- 设置 → 快速添加：菜单栏开关、快捷键开关和录制。存在本机 UserDefaults（`IntegrationPrefs`），不同步。
-- 脚本启动的调试版（带 `-OTDatabasePath`）不注册全局快捷键，免得抢走用户的键。截图用 `-OTOpen system:menubar|quickpanel|settings` 把它们摆进主窗口。
+- 全局快捷键有两个，用 Carbon 的 `RegisterEventHotKey`（沙盒里能用，不要辅助功能权限）：
+  - **快速添加**，默认 ⌃⇧A。按下后屏幕上方浮出一行快速添加（非激活的 `NSPanel`，像 Spotlight），就是任务模块的快速添加输入框，带解析高亮；回车添加到收集箱（写了日期就按日期）并消失，Esc 或点别处取消。
+  - **AI 助手**，默认 ⌃⇧Space（`HotKey.assistantDefault`）：按住说话、松开发送，轻按打开指令条。
+- `GlobalHotKey`：每个快捷键用自己的 ID 注册（`HotKeyRole`：快速添加 1、AI 助手 2，签名都是 `'OTqa'`）。整个应用只装一个事件处理函数，同时收按下和松开（`kEventHotKeyPressed` / `kEventHotKeyReleased`），用 `GetEventParameter(kEventParamDirectObject, typeEventHotKeyID)` 读出是哪个键再分发；不是自己的键返回 `eventNotHandledErr`。以前所有键共用 ID 1、每个键各装一个处理函数，后装的会把两个键都吃掉。
+- **按住说话的判定**是纯值 `PushToTalk`（`OpenTodoSystem`，时间由调用方传）：按下后 0.3 秒内松开是 `.tap`；按住到 0.3 秒（`SystemServices` 按下时起一个计时器）是 `.holdBegan`，开始录音；之后松开是 `.holdEnded`，结束并发送。按住时键盘自动重复的按下、没按下就来的松开、上一次按下留下的计时器都忽略；计时器还没跑（主线程忙）就松开的，算轻按。
+- `SystemServices` 两个快捷键各记各的状态（`HotKeyStatus`：关着 / 已注册 / 被别的应用占用 / 重复）。两个设成同一组键时快速添加保留，AI 助手的不注册、记成“重复”（`HotKeyPlan`），设置里提示“和快速添加的快捷键重复”，不说成被别的应用占用。改设置时先注销变了的、再注册新的，所以两个键可以互换。
+- AI 助手快捷键的动作是注入的回调：`SystemServices.shared.onAssistantTap`（打开指令条）、`onAssistantHoldBegan`（开始听）、`onAssistantHoldEnded`（结束并发送），由助手面板接上；没接时按了什么也不做。
+- 设置 → 快速添加：菜单栏开关；快速添加、AI 助手各一组：开关、快捷键录制（`HotKeyRecorder`，“恢复默认”回到各自的默认键）、冲突提示。存在本机 UserDefaults（`IntegrationPrefs`：`OTQuickAddHotKey(Enabled)`、`OTAssistantHotKey(Enabled)`），不同步。
+- 脚本启动的调试版（带 `-OTDatabasePath`）两个快捷键都不注册，免得抢走用户的键。截图用 `-OTOpen system:menubar|quickpanel|settings` 把它们摆进主窗口。
+
+### 语音（`OpenTodoUI/Assistant/Voice/`，Swift 版）
+
+AI 助手的语音输入，设备上识别，音频不出设备。
+
+- **`VoiceCapture`**（`@Observable`，界面用的）：`start(contextualStrings:endsBySilence:)` 返回 `AsyncStream<VoiceEvent>`：`.partial(到目前为止的全文)`、`.level(0…1)`、`.downloading(0…1)`、`.final(全文)`、`.failed(VoiceFailure)`，最后一个是 `.final` 或 `.failed`（`cancel()` 时什么也不发，流直接结束）。`stop()` 结束并返回全文（失败或取消过返回 nil；还在准备、下载时停下返回空串）。同样的状态也在对象上（`phase`、`transcript`、`level`），`VoiceCapture.downloadingText(_:)` 给出“正在下载语音模型（42%）”。上下文词传清单名和标签名。
+  - 按住说话：`start()`，松开时 `await stop()`。轻按开始：`start(endsBySilence: true)`，说过话以后连续 1.5 秒电平低于阈值就自己结束；一直没说话 8 秒也结束（`SilenceRule`）。
+  - 一个面板一个 `VoiceCapture.forLaunch(debug)`：平时是真的识别，调试启动带 `-OTFakeSpeech <文字>` 时换成假的。
+- **`VoiceSource`** 协议是可以换掉的那一层：`start(_:send:)`（准备好、开始听以后返回，不能开始就抛 `VoiceFailure`）、`stop()`、`cancel()`。
+  - `SpeechVoiceSource`：先查麦克风和语音识别权限（没决定过就问；拒绝了报 `.permissionDenied`，文案指到系统设置）；`SpeechTranscriber` 在这台设备可用且支持这个语言时用它（`progressiveTranscription`），否则用 `DictationTranscriber`（`progressiveShortDictation`），都不支持报 `.unsupportedLanguage`；模型没装时用 `AssetInventory.assetInstallationRequest` 下载，报 `.downloading`；然后 `SpeechAnalyzer`（`AnalysisContext.contextualStrings[.general]` 放上下文词），喂麦克风的音频（转成 `bestAvailableAudioFormat`）。结果一句一句来：还在猜的那句（volatile）随时被替换，定下来的接到后面（`VoiceText.join`：中文直接接，英文单词之间加空格）。2026-12 在 macOS 27 SDK 上用合成的中文语音核对过：zh-CN 走 `SpeechTranscriber`，数字会写成“下午 3:00”。
+  - 采音 `AudioInput` 是 `nonisolated` 的类：`OpenTodoUI` 默认在主线程，`installTap` 的回调跑在音频线程，被推断成 `@MainActor` 会直接崩。它在音频线程里转格式、算电平（`VoiceLevel`：RMS 换成分贝，-50 dB → 0、-10 dB → 1），经 `@Sendable` 回调交出去，由 `SpeechVoiceSource` 回到主线程。权限请求（`VoicePermissions`）也是 `nonisolated`，理由一样。iOS 上开始时把 `AVAudioSession` 设成 record，结束后恢复原来的类别。
+  - `FakeVoiceSource("文字")`：一个字一个字吐 `.partial`（带电平），然后安静，等 `stop()` 或静音检测结束；`finishesByItself: true` 时自己发 `.final`。测试和 `-OTFakeSpeech` 用它。
+- 语言：`VoiceLocale.current()`，UserDefaults 的 `OTVoiceLocale`（本机，不同步；设置界面还没做），没有时取系统的第一语言；中文用 zh-CN（繁体 zh-TW、香港 zh-HK）。
+- 权限配置在 `project.yml`（App 的 Info.plist 是它生成的）：`NSMicrophoneUsageDescription`、`NSSpeechRecognitionUsageDescription`；macOS 的 `App/OpenTodo.entitlements`（手写的）加了 `com.apple.security.device.audio-input`。
+- 测试：`OpenTodoUITests/VoiceTests.swift`（电平、静音检测、语言、拼句子，`VoiceCapture` 对着假识别的各种时序）。真麦克风和真识别要在真机上说话才验证得了。
 
 ### 真机签名（第一次给 iPhone 编时，账号主人自己做）
 
@@ -395,7 +424,8 @@ Settings/ Account/  设置的各页、账号和登录         System/     菜单
 
 ### 测试和截图
 
-- `OpenTodoSystemTests`：链接解析、今天小组件显示哪些任务和刷新时刻、习惯 / 倒数日 / 专注的内容、分享内容转任务、扩展写库、快捷键的显示和存储、Spotlight 的内容。
+- `OpenTodoSystemTests`：链接解析、今天小组件显示哪些任务和刷新时刻、习惯 / 倒数日 / 专注的内容、分享内容转任务、扩展写库、快捷键的显示和存储、两个快捷键重复时的判断（`HotKeyPlan`）、按住说话的判定（`PushToTalk`）、Spotlight 的内容。
+- `OpenTodoUITests`：`AppLinkOpenTests`（链接打开哪个视图、日历的锚点和模式）、`VoiceTests`（语音）。
 - 小组件的样子和分享扩展要在模拟器或真机上看（小组件预览截不了图）；macOS 的菜单栏小窗、快速添加面板、设置用上面的调试路由截图。
 
 ## 10. 踩过的坑

@@ -7,6 +7,7 @@
 //   SharedWriter         writes from outside the app (widget buttons, share, intents)
 //   ChangeSignal         "the data changed" between processes
 //   shareDraft           shared text / links as a task
-//   HotKey               the global quick-add shortcut as a value
+//   HotKey               the global shortcuts (quick add, AI assistant) as values
+//   PushToTalk           hold-to-talk on the assistant's key: tap / hold began / hold ended
 
 @_exported import OpenTodoData
