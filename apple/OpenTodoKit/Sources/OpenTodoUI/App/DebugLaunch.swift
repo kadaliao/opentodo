@@ -71,7 +71,8 @@
 //     assistant[:<state>]      the AI assistant's panel on a scripted model:
 //                              idle, listening, thinking, result, confirm,
 //                              question, error; iOS also bar, hold; settings
-//                              (Assistant/AssistantDebug.swift)
+//                              (macOS: the 设置 window on AI 助手, as
+//                              settings:assistant) (Assistant/AssistantDebug.swift)
 //     selftest:<name>          runs a check on the real services and quits
 //                              (Settings/ServicesSelfTest.swift)
 //
@@ -215,7 +216,14 @@ public enum DebugRoute: Sendable, Hashable {
 
     /// The Settings window's tab a `settings:<tab>` route asks for.
     public var settingsTab: SettingsTab? {
-        if case .settings(let tab) = self { tab } else { nil }
+        switch self {
+        case .settings(let tab): tab
+        #if os(macOS)
+        // The Mac's 设置 window, on the AI 助手 tab.
+        case .assistant("settings"): .assistant
+        #endif
+        default: nil
+        }
     }
 
     public init?(_ text: String) {

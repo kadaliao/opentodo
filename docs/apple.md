@@ -543,10 +543,10 @@ await session.setConfirmThreshold(config.confirmThreshold)
 | 文件 | 内容 |
 |---|---|
 | `AssistantModel.swift` | `model.assistant`。拿着一个 `AssistantSession`，把事件攒成 `AssistantTurn`（`AssistantTurn.swift`），`phase` 由最后一句推出来：在听（语音开着）→ 空闲（还没说过）→ 待确认 → 在问 → 在想（没结束）→ 出错（出错且没改到东西，取消不算）→ 结果。实现 `UIBridge`：窗口里 `switchTo` / `select` / `revealTask` / `openCalendar`；`isAccessory`（菜单栏的隐形模型，全局浮窗用它）时改成打开 `AppLink`。注入点（测试和调试路由换掉）：`makeClient`、`loadConfig`、`makeVoice`、`openLink`、`onTurnFinished`、`onRequestClose` |
-| `AssistantPanel.swift` | 共用的面板（Mac 的底是 `assistantPanelBackground()`：厚材质上再盖一层窗口底色加细边，像 Spotlight，后面的列表不透出来），两种样式：`.floating`（Mac 的 ⌘K 和全局浮窗：一行大输入框，下面是对话，按内容长高，到 `maxBodyHeight` 以后滚动）、`.sheet`（iOS：对话在上，输入行贴底，空着时给几个例句）。输入行：图标、输入框（听的时候换成带高亮的实时转写和音量）、上下文标签（“正在看：工作 · 已选 3 个”，× 去掉，关掉面板恢复）、一个按钮（麦克风 / 发送 / 停止） |
-| `AssistantCards.swift` | 改动卡片（每行是 `TaskRow` 加改动标记；点行打开，取消右边的勾撤回这一行，底部“撤销全部”）、确认卡片（每行可勾，“执行 N 项”是默认按钮，Mac 上回车；“取消”Esc）、追问（选项按钮，Mac 上 ⌘1–9）、建议（三条以内是“接着做”的一排按钮，多了是可勾的清单）、出错卡片 |
+| `AssistantPanel.swift` | 共用的面板（Mac 的底是 `assistantPanelBackground()`：厚材质上再盖一层窗口底色加细边，像 Spotlight，后面的列表不透出来），两种样式：`.floating`（Mac 的 ⌘K 和全局浮窗：一行大输入框，空着时下面一排“试试”例句，说过以后是对话，按内容长高，⌘K 面板最多长到窗口剩下的高度，再多就滚动；每句开始、出确认或结果时，这一句滚到顶上）、`.sheet`（iOS：对话在上，输入行贴底，空着时给几个例句）。输入行：图标、输入框（听的时候换成带高亮的实时转写和音量）、上下文标签（“正在看：工作 · 已选 3 个”，× 去掉，关掉面板恢复）、一个按钮（麦克风 / 发送 / 停止） |
+| `AssistantCards.swift` | 改动卡片（每行是 `TaskRow` 加改动标记；点行打开，取消右边的勾撤回这一行，底部“撤销全部”）、确认卡片（标题和底部按钮固定，只有任务行在中间滚动，最多约 250 点；每行可勾；“执行 N 项”是默认按钮，Mac 上回车，用自己的实心强调色样式 `AssistantPrimaryButtonStyle`，面板不是 key 窗口时也是彩色的；“取消”Esc）、追问（选项按钮，Mac 上 ⌘1–9）、建议（三条以内是“接着做”的一排按钮，多了是可勾的清单）、出错卡片 |
 | `AssistantParts.swift` | 步骤标签、改动标记、音量条、带快速添加高亮的指令文字、输入行末尾的按钮 |
-| `AssistantHost.swift` | Mac：`.searchOverlay` 浮在窗口上（和搜索互斥）；iOS：`AssistantSheet`（`Presentation.assistant`，由 `DialogHost` 弹出；为打字打开是全高加键盘，否则高度按内容量（面板用 `onFitHeight` 报出对话加输入条的高度，做成 `.height` 档，另留 `.large`），最多到屏幕的 82%，再高的结果或确认卡片直接全高；右上角是中性的关闭按钮 `Button(role: .close)`，不用绿色对勾）。`AppModel.presentAssistant(typing:)`、`toggleAssistant()`（⌘K） |
+| `AssistantHost.swift` | Mac：`.searchOverlay` 浮在窗口上（和搜索互斥）；iOS：`AssistantSheet`（`Presentation.assistant`，由 `DialogHost` 弹出；为打字打开是全高加键盘；发出一句以后键盘收起，面板降到内容的高度；其余时候高度按内容量（面板用 `onFitHeight` 报出对话加输入条的高度，做成 `.height` 档，另留 `.large`），最多到屏幕的 82%，再高的结果或确认卡片直接全高；右上角是中性的关闭按钮 `Button(role: .close)`，不用绿色对勾）。`AppModel.presentAssistant(typing:)`、`toggleAssistant()`（⌘K） |
 | `AssistantAccessory.swift` | iOS 标签栏上方的 `tabViewBottomAccessory`：“问点什么…”加麦克风。轻点打开面板（键盘起来）；点麦克风打开面板并开始听，说完停一下就发送；按住 0.3 秒开始听（震一下），转写显示在条上，上滑超过 60 点变成“松开手指，取消”，松开发送并打开面板看结果。AI 助手关着时整条不显示 |
 | `AssistantSettings.swift` | 设置 → AI 助手（Mac 一个标签页，iOS 设置里一行，面板的“打开 AI 设置”也到这里）：开关、服务（OpenTodo 服务器显示今天剩余次数 / 自定义地址、两档模型名、钥匙串里的密钥、折起来的额外参数）、确认门槛、识别语言（`OTVoiceLocale`）、隐私说明 |
 | `System/AssistantFloatingPanel.swift` | Mac 全局浮窗（`AssistantPanelController`）：非激活的 `NSPanel`，在鼠标所在屏幕上方，长高时顶边不动。快捷键轻按 → 指令条（再按收起）；按住 → 浮出并开始听，松开发送；菜单栏麦克风 → 听，说完自动发送。结束后鼠标移开 4 秒淡出，鼠标回来就停住；Esc 先取消正在听 / 拒绝确认，再按关掉；什么都没问就点别处，直接收起 |
@@ -561,7 +561,7 @@ await session.setConfirmThreshold(config.confirmThreshold)
 - 新建任务的改动标记带时间（“明天, 下午3:00”），和修改的标记一样用 `fullDueLabel`。
 - 调试剧本的回答从这一轮工具真正返回的结果拼出来（`ScriptedLLMClient.toolErrors` / `doneCount`），日期只用“明天”“后天”这种哪天截图都一样的说法；`AssistantModelTests` 检查回答、改动行和数据对得上。
 
-调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（设置页摆在窗口上）。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
+调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
 
 ```sh
 OT_TIME=10:30 apple/scripts/shot.sh macos assistant:result apple/.shots/mac-result.png      # 要屏幕录制权限，屏幕不能锁
@@ -569,6 +569,31 @@ OT_TIME=10:30 apple/scripts/shot.sh ios OT-ai-ui assistant:confirm apple/.shots/
 ```
 
 测试在 `OpenTodoUITests/AssistantModelTests.swift`：同一个 `ScriptedLLMClient` 对内存数据库和演示数据，覆盖事件到状态、上下文、确认（勾掉几项、Esc 拒绝、在确认上接着说）、追问、撤销接到提示和 `UndoManager`、逐行撤回、处理中不能撤销、几种错误存进收集箱、取消不存、`navigate` 打开视图 / 任务 / 日历、浮窗模型走链接、只打开东西时收起、建议、语音（假识别器）、上滑取消、新对话、每个调试剧本在演示数据上跑得通，以及快速添加认得识别器写的“下午 3:00”。
+
+### 端到端（模拟器里连线上服务器和真模型）
+
+`apple/UITestsIOS/Assistant/AssistantSmokeUITests.swift` 在模拟器里从头走一遍：
+
+1. 设置 › 账号里登录。
+2. 点标签栏上方的“问点什么…”，说“明天下午3点和设计组开会 #工作”，等真模型回来、出改动卡片，截图。
+3. 点“撤销全部”，看到“已全部撤回”，再到搜索里确认任务没了。
+4. 新对话里先建一个“冒烟测试”清单（带两个任务），再说“把冒烟测试清单删掉”。删除清单总是先确认，出确认卡片就截图再执行；模型改成追问的话，截追问再选。
+
+```sh
+apple/scripts/ai-smoke.sh            # 默认用模拟器 OT-ai-ui，跑完关掉它
+apple/scripts/ai-smoke.sh OT-<你的>   # 换一个自己的模拟器（同一时间只开一个）
+```
+
+- **账号**放在 `~/.config/opentodo/ai-smoke.env`（`OT_SMOKE_EMAIL`、`OT_SMOKE_PASSWORD`，文件权限 600，不进仓库）。
+- **账号怎么传进测试、怎么不泄露**：
+  - 脚本用 `source` 读进来，改名成 `TEST_RUNNER_OT_SMOKE_*` 交给测试进程（xcodebuild 会把 `TEST_RUNNER_` 前缀去掉）。
+  - 测试里邮箱和密码不用 `typeText`，因为 XCTest 会把打的字写进日志；改成放进模拟器的剪贴板再粘贴，粘完清空。
+  - 脚本把输出里的这两个值替换成 `<redacted>`；结果包放在临时目录，跑完删掉。所以账号不会出现在终端和留下的文件里。
+- **跳过**：不设 `OT_AI_SMOKE=1` 和这几个变量时这个用例直接跳过，平常的 `xcodebuild test` 不会去连服务器。
+- **测试数据**：应用用临时数据库（`launchOpenTodo`，不带演示数据），登录拿到的 token 存在这个库里，不进模拟器的钥匙串。
+- **对账号的影响**：会用掉账号当天几次 AI 请求，并且真的写进账号再撤回。开会的任务撤销掉；冒烟测试清单删掉，它的两个任务留在这个账号的垃圾桶里。
+- **截图**：`apple/.shots/ai-ui/e2e-*.png`（结果卡片、撤回后、确认或追问、执行后）。
+- 真模型每次回答不完全一样，失败时先看截图，再看是不是模型换了说法。
 
 ### 怎么测
 

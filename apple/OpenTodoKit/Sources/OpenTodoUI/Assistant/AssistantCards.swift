@@ -144,6 +144,11 @@ struct ConfirmationCard: View {
     @Environment(AppModel.self) private var model
     let request: ConfirmationRequest
     let picked: Set<Int>
+    @State private var rowsHeight: CGFloat = 0
+
+    /// The rows scroll past this, between the header and the buttons,
+    /// which stay put; the half row at the bottom says there's more.
+    static let rowsMaxHeight: CGFloat = 250
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -156,10 +161,17 @@ struct ConfirmationCard: View {
             .padding(.horizontal, 12 * s)
             .padding(.vertical, 9 * s)
             Divider()
-            ForEach(Array(request.items.enumerated()), id: \.element.id) { i, item in
-                if i > 0 { Divider().padding(.leading, 40 * s) }
-                row(item)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(request.items.enumerated()), id: \.element.id) { i, item in
+                        if i > 0 { Divider().padding(.leading, 40 * s) }
+                        row(item)
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(max(rowsHeight, 1), Self.rowsMaxHeight * s))
             Divider()
             HStack(spacing: 10 * s) {
                 Button(picked.count == request.items.count ? "全不选" : "全选") {
@@ -175,7 +187,13 @@ struct ConfirmationCard: View {
                 Button("取消", role: .cancel) { model.assistant.decline() }
                     .keyboardShortcut(.cancelAction)
                 Button("执行 \(picked.count) 项") { model.assistant.confirm() }
+                    #if os(macOS)
+                    // Filled even when the panel isn't the key window (a
+                    // bordered-prominent button goes grey there).
+                    .buttonStyle(AssistantPrimaryButtonStyle())
+                    #else
                     .buttonStyle(.borderedProminent)
+                    #endif
                     .keyboardShortcut(.defaultAction)
                     .disabled(picked.isEmpty)
             }
@@ -208,6 +226,28 @@ struct ConfirmationCard: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
+
+#if os(macOS)
+/// The card's main button on the Mac: accent fill, white text, whether or
+/// not the window is key.
+struct AssistantPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.uiScale) private var s
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .uiFont(.callout, weight: .semibold)
+            .foregroundStyle(enabled ? Color.white : Color.secondary)
+            .padding(.horizontal, 14 * s)
+            .padding(.vertical, 5 * s)
+            .background(
+                Capsule().fill(enabled ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.secondary))
+            )
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .contentShape(Capsule())
+    }
+}
+#endif
 
 // MARK: - Question
 
