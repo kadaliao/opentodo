@@ -327,6 +327,28 @@ func eventually(_ condition: () async throws -> Bool) async rethrows -> Bool {
         #expect(await eventually { c.openRequest == .countdown(cd) })
     }
 
+    @Test("the weekly review: Sunday 20:00, the next one after now; only when it's on; a click opens 回顾")
+    func weeklyReview() throws {
+        // 2026-12-03 is a Thursday.
+        #expect(weeklyReviewReminder(now: LocalDateTime(2026, 12, 3, 10, 0)).at == LocalDateTime(2026, 12, 6, 20, 0))
+        #expect(weeklyReviewReminder(now: LocalDateTime(2026, 12, 6, 19, 59)).at == LocalDateTime(2026, 12, 6, 20, 0))
+        #expect(weeklyReviewReminder(now: LocalDateTime(2026, 12, 6, 20, 0)).at == LocalDateTime(2026, 12, 13, 20, 0))
+        let r = weeklyReviewReminder(now: LocalDateTime(2026, 12, 3, 10, 0))
+        #expect(r.kind == .review && r.title == "上周回顾已经准备好")
+        let now = LocalDateTime(2026, 12, 3, 10, 0).date(in: .current)
+        var task = TodoTask(id: "t", title: "开会")
+        task.dueDate = Day(2026, 12, 10)
+        task.dueTime = 600
+        task.reminders = [0]
+        let sources = ReminderSources(tasks: [task])
+        #expect(reminderEvents(sources, settings: AppSettings(), now: now, snoozed: [:], timeZone: .current).map(\.kind) == [.task])
+        let on = reminderEvents(sources, settings: AppSettings(weeklyReview: true), now: now, snoozed: [:], timeZone: .current)
+        #expect(on.map(\.kind) == [.review, .task])
+        let click = reminderResponse(taskId: weeklyReviewId, kind: ReminderKind.review.rawValue, actionIdentifier: "com.apple.UNNotificationDefaultActionIdentifier")
+        #expect(click.map(ReminderOpenRequest.init) == .review)
+        #expect(ReminderIdentifiers.category(for: .review) == ReminderIdentifiers.reviewCategory)
+    }
+
     @Test("a module that's off doesn't remind; turning it on or off brings its reminders or takes them away")
     func modulesOff() async throws {
         let system = MemoryReminderBackend()

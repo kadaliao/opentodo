@@ -106,10 +106,10 @@ final class SettingsNavigation {
 /// The iOS sheet: the panel, a title, 新对话 and a close button; its
 /// settings link pushes 设置 → AI 助手 in the sheet.
 ///
-/// Opened to type it's full height (the keyboard needs the room); once
-/// a command is sent, and otherwise, it's as tall as what it shows — the words heard, a card — so a
-/// short answer doesn't sit under an empty half sheet. It can always be
-/// pulled up to full height.
+/// Opened to type it's full height (the keyboard needs the room). Once a
+/// command is sent, and when opened otherwise, it's as tall as what it
+/// shows — the words heard, a card — so a short answer doesn't sit under an
+/// empty half sheet. It can always be pulled up to full height.
 struct AssistantSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -165,7 +165,7 @@ struct AssistantSheet: View {
                 }
             }
             .navigationDestination(isPresented: $showsSettings) {
-                AssistantSettingsScreen(sync: model.services?.sync)
+                AssistantSettingsScreen(sync: model.services?.sync, settings: model.settings, reminders: model.services?.reminders)
             }
         }
         .presentationDetents([fit, .large], selection: Binding(

@@ -1,8 +1,9 @@
 // macOS: the menu bar window (MenuBarExtra, window style): today's tasks
 // (tick to finish, click to open the task in the main window), a quick-add
-// line for today, today's focus time (unless 专注 is off), and a
-// microphone for the AI assistant (unless it's off). 设置 → 快速添加 turns
-// the window off.
+// line for today, today's focus time (unless 专注 is off), and, unless the
+// AI assistant is off, 下一步做什么 (what to do in 30 minutes, or 15 or 60
+// from its menu: the floating panel answers) and a microphone for it.
+// 设置 → 快速添加 turns the window off.
 
 #if os(macOS)
 import AppKit
@@ -131,6 +132,22 @@ struct MenuBarContent: View {
             }
             Spacer()
             if assistantOn {
+                // 下一步做什么: what fits the time there is.
+                Menu {
+                    ForEach([15, 30, 60], id: \.self) { m in
+                        Button("我有 \(m) 分钟") { AssistantPanelController.shared.ask(PlanRequests.next(minutes: m)) }
+                    }
+                } label: {
+                    Label("下一步做什么", systemImage: "sparkles")
+                        .labelStyle(.titleAndIcon)
+                        .uiFont(.callout)
+                } primaryAction: {
+                    AssistantPanelController.shared.ask(PlanRequests.next(minutes: 30))
+                }
+                .menuStyle(.button)
+                .menuIndicator(.visible)
+                .fixedSize()
+                .help("让 AI 挑现在做什么：点一下按 30 分钟，旁边的箭头可以选 15 或 60 分钟")
                 Button {
                     AssistantPanelController.shared.listen()
                 } label: {

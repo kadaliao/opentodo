@@ -38,12 +38,15 @@ public enum ReminderOpenRequest: Sendable, Hashable {
     case habit(String)
     /// The countdowns page (倒数日), that countdown.
     case countdown(String)
+    /// The weekly review (回顾).
+    case review
 
     init(_ r: ReminderResponse) {
         switch r.kind {
         case .task: self = .task(r.taskId)
         case .habit: self = .habit(r.taskId)
         case .countdown: self = .countdown(r.taskId)
+        case .review: self = .review
         }
     }
 }
@@ -55,6 +58,8 @@ public enum ReminderIdentifiers {
     /// Habits' and countdowns' notifications: no buttons, a click opens them.
     public static let habitCategory = "reminder.habit"
     public static let countdownCategory = "reminder.countdown"
+    /// The weekly review's: no buttons, a click opens 回顾.
+    public static let reviewCategory = "reminder.review"
     public static let thread = "reminders"
     public static let done = "done"
     public static let snooze = "snooze"
@@ -72,6 +77,7 @@ public enum ReminderIdentifiers {
         case .task: category
         case .habit: habitCategory
         case .countdown: countdownCategory
+        case .review: reviewCategory
         }
     }
 }

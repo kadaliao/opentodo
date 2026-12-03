@@ -38,6 +38,8 @@ public enum NavigationTarget: Sendable, Hashable {
     case task(String)
     /// `mode`: day, threeDays, week, month, agenda; nil keeps the current.
     case calendar(day: Day?, mode: String?)
+    /// 回顾: the week's or month's numbers and charts.
+    case review
 }
 
 /// How the `focus` tool wants a focus started.
@@ -778,7 +780,10 @@ final class ToolExecutor {
     private func navigate(_ a: JSONValue) async throws -> ToolOutcome {
         let target: NavigationTarget
         let name: String
-        if let v = a["view"]?.stringValue {
+        if a["view"]?.stringValue == "review" {
+            target = .review
+            name = "回顾"
+        } else if let v = a["view"]?.stringValue {
             guard let kind = SmartKind(rawValue: v) else { throw ToolError("view 不认识：\(v)") }
             target = .view(.smart(kind))
             name = viewTitle(.smart(kind), listsById)

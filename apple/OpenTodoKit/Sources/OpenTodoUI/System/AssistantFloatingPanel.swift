@@ -77,6 +77,14 @@ final class AssistantPanelController {
         assistant.startListening(endsBySilence: true)
     }
 
+    /// A button's request (the menu bar window's 下一步做什么): the panel,
+    /// on the assistant's answer.
+    func ask(_ request: (sent: String, shown: String)) {
+        guard enabled else { return }
+        show(key: true)
+        assistant.ask(request.sent, shown: request.shown)
+    }
+
     func show(key: Bool) {
         fade?.cancel()
         let assistant = self.assistant

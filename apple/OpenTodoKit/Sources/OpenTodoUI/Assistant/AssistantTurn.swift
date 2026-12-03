@@ -58,6 +58,11 @@ public struct AssistantTurn: Identifiable {
     public var navigated = false
     /// An undo is running.
     public var undoing = false
+    /// The focus this turn started (and hadn't stopped): 停止专注 on the card.
+    public var focus: FocusRequest?
+    /// What was sent to the model when it isn't `command` (a button's
+    /// fixed request, the review's numbers): `command` is what shows.
+    public var sent: String?
 
     public init(command: String, fromVoice: Bool = false) {
         self.command = command
@@ -113,6 +118,7 @@ public struct AssistantTurn: Identifiable {
             // last answer is what counts.
             if !r.text.isEmpty { text = r.text }
             error = r.error
+            focus = r.focus
             confirmation = nil
             question = nil
             for i in steps.indices { steps[i].running = false }

@@ -50,6 +50,9 @@ public enum Keys {
     /// nothing to remember.
     public static let focusTimer = "focus.timer"
 
+    /// The day (YYYY-MM-DD) the 今日计划 card on 今天 was closed.
+    public static let planCardClosed = "plan.closed"
+
     /// Epoch milliseconds of the first time the Swift version opened this
     /// database. Its absence on a database with tables means the Flutter
     /// version made it, so `AppDatabase` backs it up first. Kept when

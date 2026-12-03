@@ -356,12 +356,13 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
 
 ### 链接
 
-`opentodo://task/<id>`、`list/<id>`、`today`、`quickadd`、`habits`、`countdowns`、`focus`（`AppLink`）。小组件点任务、Spotlight 结果、“打开清单”快捷指令、菜单栏小窗点任务都走它，由根视图的 `SystemIntegration` 交给 `model.open(_:)` 打开；习惯、倒数日、专注切到对应的效率模块（习惯小组件、倒数日小组件、菜单栏的“今日专注”），模块关着时留在原处。
+`opentodo://task/<id>`、`list/<id>`、`today`、`quickadd`、`habits`、`countdowns`、`focus`、`review`（`AppLink`）。小组件点任务、Spotlight 结果、“打开清单”快捷指令、菜单栏小窗点任务都走它，由根视图的 `SystemIntegration` 交给 `model.open(_:)` 打开；习惯、倒数日、专注切到对应的效率模块（习惯小组件、倒数日小组件、菜单栏的“今日专注”），模块关着时留在原处；`review` 打开回顾（`model.openReview()`，周日的回顾提醒点开也走它）。
 
 给 AI 助手的 `navigate` 用的几种（Mac 上助手在全局浮窗里跑，用的是菜单栏那个看不见窗口的 `AppModel`，只能经链接打开主窗口）：
 
 - `opentodo://view/<smart>`：today / tomorrow / next7 / inbox / completed / trash（`SmartKind` 的名字），切到任务模块的那个视图。
 - `opentodo://tag/<名字>`、`opentodo://filter/<id>`：标签、过滤器。名字和 ID 做百分号编码。
+- `opentodo://review`：回顾（`navigate` 的 `view` 填 `review`，`NavigationTarget.review`）。
 - `opentodo://calendar`：日历，停在上次的日子和模式；`opentodo://calendar/<YYYY-MM-DD>?mode=<模式>` 设锚点和模式（`CalendarMode` 的名字：day / threeDays / week / month / agenda / year / multiWeek，`threeDay` 也认），两个都可以单给（`calendar?mode=week`）。日期或模式不认识时整条链接不认。
 
 AI 助手的面板（`opentodo://assistant`，由 `AppModel.openAssistant(listen:text:)` 打开）：
@@ -525,7 +526,7 @@ await session.setConfirmThreshold(config.confirmThreshold)
 
 | 方法 | 谁调 | 界面要做的 |
 |---|---|---|
-| `navigate(to: NavigationTarget)` | `navigate` | 打开视图、任务、日历某天。`NavigationTarget`：`.view(ViewRef)`、`.task(id)`、`.calendar(day:mode:)`。**必须实现** |
+| `navigate(to: NavigationTarget)` | `navigate` | 打开视图、任务、日历某天、回顾。`NavigationTarget`：`.view(ViewRef)`、`.task(id)`、`.calendar(day:mode:)`、`.review`。**必须实现** |
 | `startFocus(_ request: FocusRequest)` | `focus` start | 用 `EfficiencyModel` 的计时器开始专注：`request.taskId` / `taskTitle`（可空）、`minutes`（nil 用设置里的番茄时长）、`stopwatch`（正计时）。已经在专注时改关联的任务或说明为什么不行 |
 | `stopFocus()` | `focus` stop | 和“停止”按钮一样：记下这段专注 |
 | `setModule(_ module: FeatureModule, on: Bool)` | `change_settings`（用户确认后） | `LocalSettings.setModule`，再做设置页改开关之后做的事（`modulesChanged()`、`ReminderController.settingsChanged()`）。专注计时没结束时拒绝关专注 |
@@ -573,7 +574,7 @@ outcome.reply   // Siri 念的
 | `trash_tasks` / `restore_tasks` | 进垃圾桶 / 恢复 | 超过阈值 |
 | `edit_subtasks` | 加、改（标题、勾选）、删子任务 | 不用 |
 | `manage_lists` | 清单、分组、过滤器的增、改、删 | **删的一定要确认** |
-| `navigate` | 打开视图、清单、标签、过滤器、任务、日历某天 | 不用 |
+| `navigate` | 打开视图、清单、标签、过滤器、任务、日历某天、回顾（`view: "review"`） | 不用 |
 | `ask_user` | 追问（可带选项） | — |
 | `suggest_changes` | 给建议卡片，每条是一个写工具调用（只能是任务那 6 个写工具）加一句理由，采纳了才执行 | — |
 | `get_stats` | 完成统计：`period`（today、this_week、last_week、this_month、last_month、last_7_days、last_30_days）或 `from` / `to`；按天、清单、标签、钟点分；和前 N 段比；按时完成率；新增和完成的差；过期按清单数；过期 7 天以上的、收集箱放了 30 天以上的；专注、习惯开着时带专注时长、习惯完成率。只回汇总数字和前几条 | 不用 |
@@ -650,7 +651,11 @@ index.guess("买橙子")                                          // .list?.key 
 | `AssistantParts.swift` | 步骤标签、改动标记、音量条、带快速添加高亮的指令文字、输入行末尾的按钮 |
 | `AssistantHost.swift` | Mac：`.searchOverlay` 浮在窗口上（和搜索互斥）；iOS：`AssistantSheet`（`Presentation.assistant`，由 `DialogHost` 弹出；为打字打开是全高加键盘；发出一句以后键盘收起，面板降到内容的高度；其余时候高度按内容量（面板用 `onFitHeight` 报出对话加输入条的高度，做成 `.height` 档，另留 `.large`），最多到屏幕的 82%，再高的结果或确认卡片直接全高；右上角是中性的关闭按钮 `Button(role: .close)`，不用绿色对勾）。`AppModel.presentAssistant(typing:)`、`toggleAssistant()`（⌘K） |
 | `AssistantAccessory.swift` | iOS 标签栏上方的 `tabViewBottomAccessory`：“问点什么…”加麦克风。轻点打开面板（键盘起来）；点麦克风打开面板并开始听，说完停一下就发送；按住 0.3 秒开始听（震一下），转写显示在条上，上滑超过 60 点变成“松开手指，取消”，松开发送并打开面板看结果。AI 助手关着时整条不显示 |
-| `AssistantSettings.swift` | 设置 → AI 助手（Mac 一个标签页，iOS 设置里一行，面板的“打开 AI 设置”也到这里）：开关、服务（OpenTodo 服务器显示今天剩余次数 / 自定义地址、两档模型名、钥匙串里的密钥、折起来的额外参数）、确认门槛、识别语言（`OTVoiceLocale`）、隐私说明 |
+| `AssistantSettings.swift` | 设置 → AI 助手（Mac 一个标签页，iOS 设置里一行，面板的“打开 AI 设置”也到这里）：开关、服务（OpenTodo 服务器显示今天剩余次数 / 自定义地址、两档模型名、钥匙串里的密钥、折起来的额外参数）、确认门槛、识别语言（`OTVoiceLocale`）、“今日计划和回顾”（今日计划卡片、周日晚上的回顾提醒）、隐私说明 |
+| `AssistantBridge.swift` | `AssistantModel` 实现 `UIBridge` 的后四个：`startFocus` / `stopFocus` 用 `EfficiencyModel` 的计时器（和专注页的开始、停止一样；已经在专注时只改关联的任务）；`setModule`（专注没结束不让关专注，之后做设置页做的事）；`setTaskDefaults`。结果卡片上这一轮开始的专注有“停止专注”“打开专注”（`FocusStartedCard`），习惯、倒数日、清单、过滤器的行点了能打开（`openRecord`）。菜单栏的隐形模型同样能开始和停止专注（计时器是共用的），打开东西改走链接 |
+| `TodayPlanCard.swift` | “今天”顶上的今日计划卡片（和倒数日那一行同一处）：AI 总开关开着、设置里卡片开着、今天没关过（`LocalSettings.planCardClosed`，存在 key_values 的 `plan.closed`）才出现。本地算的那一行（`TodayPlanSummary`：今天到期的、今天以前过期的、`usualPace`）；“帮我排一下”和过期 ≥3 件时的“N 个过期 · 整理”；没登录又没配自己的服务时是“登录后可以让 AI 帮你排”（打开账号设置）。发出去的固定的话在 `PlanRequests`（排今天、整理过期、拆成子任务、我有 N 分钟），显示的话和发出的话不同 |
+| `../Review/` | 回顾页。`ReviewModel.swift`：`ReviewSummary`（`taskStats`、`focusSummary`、`habitsCompletion` 算出来的数字和说明，“一直拖着的”，`aiRequest` 是“让 AI 看看”发出的话：只有汇总数字和清单名，没有任务标题）。`ReviewScreen.swift`：本周 / 上周 / 本月，数字卡片（手机一行两张），Swift Charts 画每天完成、按清单（前 6 个，清单颜色）、一天里的钟点（类别轴，最多的那个钟点深色），拖着的任务每行“改到今天 / 清日期 / 删除”，最下面“让 AI 看看”；“已完成”顶上的 `ReviewEntryRow`。`ReviewDebug.swift`：调试路由的历史数据和剧本 |
+| `../Tasks/QuickAddGuess.swift` | 收集箱快速添加猜清单：`AppModel.listGuess`（`ListGuessIndex`，第一个要猜的输入框出现时在后台建，之后每份新快照过 0.8 秒重建，`listGuessVersion` 加一，开着的输入框跟着重猜）；`QuickAddGuess.make` 决定猜不猜（加到收集箱的输入框才猜，包括“今天”里那个；写了 `#` 或 `~` 不猜）；行尾淡淡的“→ 购物 #家”（Mac 带 Tab 提示），Mac 按 Tab、iOS 点一下采用：清单记在输入框上，回车时当目标清单，加到别的清单后提示“已添加到“购物””；标签写进这一行 |
 | `System/AssistantFloatingPanel.swift` | Mac 全局浮窗（`AssistantPanelController`）：非激活的 `NSPanel`，在鼠标所在屏幕上方，长高时顶边不动。快捷键轻按 → 指令条（再按收起）；按住 → 浮出并开始听，松开发送；菜单栏麦克风 → 听，说完自动发送。结束后鼠标移开 4 秒淡出，鼠标回来就停住；Esc 先取消正在听 / 拒绝确认，再按关掉；什么都没问就点别处，直接收起 |
 
 几条规矩：
@@ -659,18 +664,21 @@ index.guess("买橙子")                                          // .list?.key 
 - **用不了时不丢话**：没配置、没登录、次数用完、服务器关了、断网、服务出错这几种，而且这句一个改动都没做成，原话照快速添加的规则存进收集箱（`model.quickAdd(text, target: 收集箱)`），卡片上写明原因、显示存好的任务和“打开 AI 设置”。取消、超过步数、正忙不算。
 - **在确认卡片上接着说**（“不对，只改前两个”）：先拒绝这批，这一句结束后把新的话发出去。
 - 一句只是打开了某个视图或任务，面板自己收起。
+- **按钮发出固定的话**用 `model.assistant.ask(要发的话, shown: 显示的话, taskId:, tier: .smart)`：窗口里先打开面板（全局浮窗由 `AssistantPanelController.ask` 先浮出来），有一句在跑就不发，有对话先开新对话；带任务时它就是“打开的任务”、清空选择。今日计划、拆成子任务、菜单栏的“下一步做什么”（15 / 30 / 60 分钟，点按钮本身是 30）、回顾的“让 AI 看看”都走它，都用 smart 档。
+- 回顾的打开：`model.openReview()` 切到任务模块的“已完成”、`reviewShown = true`；Mac 和 iPad 在任务区里换掉列表（工具栏左边“已完成”回去），手机是 `phonePath = [已完成, .review]`；选别的视图或返回就关掉。面板的“正在看”此时写“回顾”。
+- 周日回顾提醒：`AppSettings.weeklyReview`（默认关），`weeklyReviewReminder(now:)` 排在下一个周日 20:00，和任务提醒一起交给系统（先把别的截到上限减一）；`ReminderKind.review`，点开是 `ReminderOpenRequest.review`。它不看 AI 总开关。
 - 显示最近 4 句，前面的压成一行；闲置 10 分钟再说话从新对话开始；“新对话”清掉会话记忆。
 - 新建任务的改动标记带时间（“明天, 下午3:00”），和修改的标记一样用 `fullDueLabel`。
 - 调试剧本的回答从这一轮工具真正返回的结果拼出来（`ScriptedLLMClient.toolErrors` / `doneCount`），日期只用“明天”“后天”这种哪天截图都一样的说法；`AssistantModelTests` 检查回答、改动行和数据对得上。
 
-调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
+调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）、`plan`（“今天”和今日计划卡片）、`planned`（“帮我排一下”回来的建议卡片）。另有 `review`（回顾）、`review:ai`（“让 AI 看看”回来的三条观察、三条建议和建议卡片）、`quickadd:guess`（收集箱里打了“买牛奶”，行尾“→ 购物”；手机上打开添加任务的弹窗）。这几个先往演示数据里加五周的完成记录、两件过期很久的、一件在收集箱放了 41 天的（`DemoData.seedHistory`），剧本的话从屏幕上同一份数字拼出来。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
 
 ```sh
 OT_TIME=10:30 apple/scripts/shot.sh macos assistant:result apple/.shots/mac-result.png      # 要屏幕录制权限，屏幕不能锁
 OT_TIME=10:30 apple/scripts/shot.sh ios OT-ai-ui assistant:confirm apple/.shots/ios-confirm.png
 ```
 
-测试在 `OpenTodoUITests/AssistantModelTests.swift`：同一个 `ScriptedLLMClient` 对内存数据库和演示数据，覆盖事件到状态、上下文、确认（勾掉几项、Esc 拒绝、在确认上接着说）、追问、撤销接到提示和 `UndoManager`、逐行撤回、处理中不能撤销、几种错误存进收集箱、取消不存、`navigate` 打开视图 / 任务 / 日历、浮窗模型走链接、只打开东西时收起、建议、语音（假识别器）、上滑取消、新对话、每个调试剧本在演示数据上跑得通，以及快速添加认得识别器写的“下午 3:00”。
+`OpenTodoUITests/AssistantBridgeTests.swift` 测专注、模块、默认设置和 `ask`；`ReviewAndPlanTests.swift` 测回顾的数字和发给 AI 的内容（不含任务标题）、计划卡片那一行、打开回顾（链接、助手、手机的路径、通知）、猜清单（只在收集箱、写了标签不猜、数据进来以后重建）。测试在 `OpenTodoUITests/AssistantModelTests.swift`：同一个 `ScriptedLLMClient` 对内存数据库和演示数据，覆盖事件到状态、上下文、确认（勾掉几项、Esc 拒绝、在确认上接着说）、追问、撤销接到提示和 `UndoManager`、逐行撤回、处理中不能撤销、几种错误存进收集箱、取消不存、`navigate` 打开视图 / 任务 / 日历、浮窗模型走链接、只打开东西时收起、建议、语音（假识别器）、上滑取消、新对话、每个调试剧本在演示数据上跑得通，以及快速添加认得识别器写的“下午 3:00”。
 
 ### 端到端（模拟器里连线上服务器和真模型）
 
@@ -680,6 +688,7 @@ OT_TIME=10:30 apple/scripts/shot.sh ios OT-ai-ui assistant:confirm apple/.shots/
 2. 点标签栏上方的“问点什么…”，说“明天下午3点和设计组开会 #工作”，等真模型回来、出改动卡片，截图。
 3. 点“撤销全部”，看到“已全部撤回”，再到搜索里确认任务没了。
 4. 新对话里先建一个“冒烟测试”清单（带两个任务），再说“把冒烟测试清单删掉”。删除清单总是先确认，出确认卡片就截图再执行；模型改成追问的话，截追问再选。
+5. 到“今天”用快速添加加三个任务（不用模型），截今日计划卡片；点“帮我排一下”，等真模型回建议卡片，截图，点“不用了”，三个任务删回垃圾桶。
 
 ```sh
 apple/scripts/ai-smoke.sh            # 默认用模拟器 OT-ai-ui，跑完关掉它
@@ -693,8 +702,8 @@ apple/scripts/ai-smoke.sh OT-<你的>   # 换一个自己的模拟器（同一�
   - 脚本把输出里的这两个值替换成 `<redacted>`；结果包放在临时目录，跑完删掉。所以账号不会出现在终端和留下的文件里。
 - **跳过**：不设 `OT_AI_SMOKE=1` 和这几个变量时这个用例直接跳过，平常的 `xcodebuild test` 不会去连服务器。
 - **测试数据**：应用用临时数据库（`launchOpenTodo`，不带演示数据），登录拿到的 token 存在这个库里，不进模拟器的钥匙串。
-- **对账号的影响**：会用掉账号当天几次 AI 请求，并且真的写进账号再撤回。开会的任务撤销掉；冒烟测试清单删掉，它的两个任务留在这个账号的垃圾桶里。
-- **截图**：`apple/.shots/ai-ui/e2e-*.png`（结果卡片、撤回后、确认或追问、执行后）。
+- **对账号的影响**：会用掉账号当天几次 AI 请求，并且真的写进账号再撤回。开会的任务撤销掉；冒烟测试清单删掉，它的两个任务和今日计划那一步的三个任务留在这个账号的垃圾桶里。
+- **截图**：`apple/.shots/ai-ui/e2e-*.png`（结果卡片、撤回后、确认或追问、执行后、今日计划卡片、它的建议卡片）。
 - 真模型每次回答不完全一样，失败时先看截图，再看是不是模型换了说法。
 
 ### 怎么测
@@ -729,6 +738,11 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 | 2026-12-03 | 2026-12-03.5 | 62/62、61/62、62/62（偶发：create-daily 被当成建习惯、complete-repeating 只说没做，重跑都过） | 计划和统计 6 条：6/6、6/6（一条约 10 秒；smart 档的 `max_tokens` 加到 8192 以前，排今天偶尔想太久、回空） |
 
 ## 11. 踩过的坑
+
+**界面**
+- `List` 里一行什么都不画（`if` 不成立的 `Group`）时，它的 `onAppear` 不会触发。今日计划卡片原来在 `onAppear` 里读“今天关过没有”再决定画不画，结果永远不出来；改成 `LocalSettings` 启动时读好、存成属性。
+- iOS 的 `.borderedProminent` 小按钮里，`Label` 的图标有时画不出来，只留一块空。图标和文字用 `HStack` 自己排。
+- 收集箱猜清单的把握在阈值（0.6）附近时，演示数据稍有不同就猜不出来（单元测试 0.64，应用里不到 0.6）。调试路由用把握 0.75 以上的“买牛奶”，测试也查离阈值够远。
 
 **截图**
 - `-OTSnapshot` 的自绘（AppKit `cacheDisplay`）画不出 Liquid Glass 等材质，也画不出系统 `List`（底下是 `NSTableView`）和 `Form` 的内容：侧栏、任务列表、详情都是空白，只剩标题栏、工具栏和自己画的视图（日历、看板、时间线能画出来）。拿它只能确认路由打开了、数据到了（标题旁的“N 个任务”），不能拿来看列表的样子。

@@ -116,11 +116,19 @@ func reminderEvents(
     _ sources: ReminderSources, settings: AppSettings, now: Date, snoozed: [String: Date], timeZone: TimeZone
 ) -> [ReminderEvent] {
     let sources = sources.inModulesOn(settings)
-    return upcomingReminders(
+    let local = LocalDateTime(now, in: timeZone)
+    var events = upcomingReminders(
         tasks: sources.tasks, habits: sources.habits, checkins: sources.checkins, countdowns: sources.countdowns,
-        now: LocalDateTime(now, in: timeZone),
+        now: local,
         snoozed: snoozed.mapValues { LocalDateTime($0, in: timeZone) }
     )
+    // The weekly review takes a place of its own in the budget.
+    if settings.weeklyReview {
+        events = Array(events.prefix(maxScheduledReminders - 1))
+        let review = weeklyReviewReminder(now: local)
+        events.insert(review, at: events.firstIndex { $0.at > review.at } ?? events.endIndex)
+    }
+    return events
 }
 
 /// The tasks' reminders alone.

@@ -89,8 +89,12 @@ struct TasksSplitView: View {
             #endif
     }
 
-    private var content: some View {
-        TaskListArea(view: model.view)
+    @ViewBuilder private var content: some View {
+        if model.reviewShown {
+            ReviewScreen()
+        } else {
+            TaskListArea(view: model.view)
+        }
     }
 
     private var detail: some View {
@@ -123,6 +127,7 @@ struct PhoneTasks: View {
                     switch route {
                     case .view(let v): TaskListArea(view: v)
                     case .task(let id): TaskDetailView(taskId: id)
+                    case .review: ReviewScreen()
                     }
                 }
         }

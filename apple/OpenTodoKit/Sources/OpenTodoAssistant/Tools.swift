@@ -182,9 +182,9 @@ public enum AssistantTools {
     ]
 
     static let interface: [ToolSpec] = [
-        ToolSpec(name: .navigate, description: "在应用里打开某个地方：视图、清单、标签、过滤器、任务、日历的某天。", parameters: #"""
+        ToolSpec(name: .navigate, description: "在应用里打开某个地方：视图、清单、标签、过滤器、任务、日历的某天，或回顾页（review：完成数、按时率、图表、一直拖着的任务）。", parameters: #"""
         {"type": "object", "properties": {
-            "view": {"type": "string", "enum": ["today", "tomorrow", "next7", "inbox", "completed", "trash"]},
+            "view": {"type": "string", "enum": ["today", "tomorrow", "next7", "inbox", "completed", "trash", "review"], "description": "review 是回顾页"},
             "list": {"type": "string", "description": "清单短号或名字"},
             "tag": {"type": "string"},
             "filter": {"type": "string", "description": "过滤器短号或名字"},

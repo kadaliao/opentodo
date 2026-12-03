@@ -15,6 +15,9 @@
 //     assistant:settings    设置 → AI 助手 (macOS: the 设置 window's tab,
 //                           as settings:assistant; shoot it with
 //                           OT_SHOT_WINDOW=settings OT_MAC_METHOD=app)
+//     assistant:plan        今天 with the 今日计划 card
+//     assistant:planned     帮我排一下's suggestion card
+//                           (these two and review[:ai]: Review/ReviewDebug.swift)
 //
 // The scripted client is also what the tests drive `AssistantModel` with.
 
@@ -127,7 +130,7 @@ public nonisolated final class ScriptedLLMClient: LLMClient {
 }
 
 enum AssistantDebugState: String, CaseIterable {
-    case idle, listening, thinking, result, confirm, question, error, bar, hold, settings
+    case idle, listening, thinking, result, confirm, question, error, bar, hold, settings, plan, planned
 }
 
 extension AssistantModel {
@@ -192,7 +195,7 @@ extension AssistantModel {
             ])
         case .error:
             return ("下午 3:00 给王老师回电话", [.fail(.network)])
-        case .idle, .listening, .bar, .hold, .settings:
+        case .idle, .listening, .bar, .hold, .settings, .plan, .planned:
             return nil
         }
     }
@@ -200,6 +203,10 @@ extension AssistantModel {
     /// Puts the panel in `state` (debug routes; the window's data is in).
     func runDebug(_ state: AssistantDebugState) {
         guard let app else { return }
+        if state == .plan || state == .planned {
+            Task { await runPlanDebug(planned: state == .planned) }
+            return
+        }
         // Over 工作 with three tasks picked: the context chip.
         app.switchTo(.tasks)
         app.select(.list("work"))
@@ -254,8 +261,25 @@ struct AssistantDebugPresenter: ViewModifier {
         if case .assistant(let s) = route { AssistantDebugState(rawValue: s) } else { nil }
     }
 
+    private var review: String?? {
+        if case .review(let s) = route { s } else { nil }
+    }
+
     func body(content: Content) -> some View {
-        if let state {
+        if case .quickAdd("guess") = route {
+            content
+                .task(id: model.loaded) {
+                    guard model.loaded else { return }
+                    await model.assistant.runQuickAddGuessDebug()
+                }
+        } else if let review {
+            content
+                .task(id: model.loaded) {
+                    guard model.loaded else { return }
+                    try? await Task.sleep(for: .milliseconds(300))
+                    await model.assistant.runReviewDebug(ai: review == "ai")
+                }
+        } else if let state {
             content
                 .task(id: model.loaded) {
                     guard model.loaded else { return }
@@ -264,7 +288,7 @@ struct AssistantDebugPresenter: ViewModifier {
                     model.assistant.runDebug(state)
                 }
                 #if os(iOS)
-                .overlay { if state == .settings { NavigationStack { AssistantSettingsScreen(sync: model.services?.sync) } } }
+                .overlay { if state == .settings { NavigationStack { AssistantSettingsScreen(sync: model.services?.sync, settings: model.settings, reminders: model.services?.reminders) } } }
                 #endif
         } else {
             content

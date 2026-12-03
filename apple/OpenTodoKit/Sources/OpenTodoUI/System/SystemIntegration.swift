@@ -49,6 +49,7 @@ extension AppModel {
         case .habits: switchTo(.habits)
         case .countdowns: switchTo(.countdowns)
         case .focus: switchTo(.focus)
+        case .review: openReview()
         case .view(let kind): applyWhenLoaded(.smart(kind.rawValue))
         case .tag(let name): applyWhenLoaded(.tag(name))
         case .filter(let id): applyWhenLoaded(.filter(id))

@@ -100,6 +100,9 @@ public final class AssistantModel: UIBridge {
     /// The Mac's global panel: no window behind it, so no context chip, no
     /// toast or ⌘Z, and opening things goes through `opentodo://` links.
     @ObservationIgnored public var isAccessory = false
+    /// A debug route's scripted model answers: 今日计划 can ask while
+    /// signed out.
+    public var isScripted = false
     /// Makes the model client for a command (tests and debug routes put a
     /// scripted one here).
     @ObservationIgnored public var makeClient: (AIConfig, Account?) throws -> any LLMClient = { config, account in
@@ -157,7 +160,7 @@ public final class AssistantModel: UIBridge {
         guard !isAccessory, !contextDismissed, let app else { return nil }
         var parts: [String] = []
         switch app.module {
-        case .tasks: parts.append(app.title(of: app.view))
+        case .tasks: parts.append(app.reviewShown ? "回顾" : app.title(of: app.view))
         case .calendar: parts.append("日历")
         default: parts.append(app.module.title)
         }
@@ -252,7 +255,6 @@ public final class AssistantModel: UIBridge {
     /// Sends `text` (or what's typed). While a question waits it's the
     /// answer; over a confirmation it turns that down and goes next (“不对，
     /// 只挪前三个”); while a command runs otherwise it's dropped.
-
     public func send(_ text: String? = nil, fromVoice: Bool = false) {
         let words = (text ?? input).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
@@ -268,12 +270,38 @@ public final class AssistantModel: UIBridge {
         }
         guard !isRunning else { return }
         input = ""
+        run(AssistantTurn(command: words, fromVoice: fromVoice), tier: .fast, context: snapshot())
+    }
+
+    /// A request made by a button rather than typed — 帮我排一下, 拆成子任务,
+    /// 让 AI 看看 — on the smart model: the panel opens on it. `shown` is
+    /// what the panel shows for it (`request` itself when nil); `taskId`
+    /// puts that task in the context as the open one. Nothing happens while
+    /// a command runs (the panel opens on it).
+    public func ask(_ request: String, shown: String? = nil, taskId: String? = nil, tier: LLMTier = .smart) {
+        // (The Mac's global panel is shown by its controller first.)
+        if !isAccessory { app?.presentAssistant(typing: false) }
+        guard !isRunning else { return }
+        // A fresh conversation: the button's request stands on its own.
+        if !turns.isEmpty { newConversation(focus: false) }
+        var turn = AssistantTurn(command: shown ?? request)
+        if shown != nil { turn.sent = request }
+        var context = snapshot()
+        if let taskId {
+            context?.openTaskId = taskId
+            context?.selectedTaskIds = []
+        }
+        run(turn, tier: tier, context: context)
+    }
+
+    /// Runs `turn` on the conversation's session.
+    private func run(_ turn: AssistantTurn, tier: LLMTier, context: AssistantContext?) {
+        var turn = turn
         voiceFailure = nil
         let now = Date()
         if let last = lastActivity, now.timeIntervalSince(last) > Self.idleReset { turns = [] }
         lastActivity = now
 
-        var turn = AssistantTurn(command: words, fromVoice: fromVoice)
         let config = loadConfig()
         let session: AssistantSession
         do {
@@ -288,12 +316,13 @@ public final class AssistantModel: UIBridge {
         turn.session = session
         push(turn)
         let id = turn.id
-        guard let context = snapshot() else { return }
+        let words = turn.sent ?? turn.command
+        guard let context else { return }
         isRunning = true
         cancelRequested = false
         running = Task { [weak self] in
             await session.setConfirmThreshold(config.confirmThreshold)
-            let events = await session.send(words, context: context, tier: .fast)
+            let events = await session.send(words, context: context, tier: tier)
             // 停止 pressed before the session had started the turn.
             if self?.cancelRequested == true { await session.cancel() }
             for await event in events {
@@ -427,7 +456,7 @@ public final class AssistantModel: UIBridge {
 
     /// A new conversation: the turns go (their changes stay, undoable from
     /// the toast and ⌘Z), the model forgets.
-    public func newConversation() {
+    public func newConversation(focus: Bool = true) {
         queued = nil
         guard !isRunning else { return }
         turns = []
@@ -435,7 +464,7 @@ public final class AssistantModel: UIBridge {
         lastActivity = nil
         voiceFailure = nil
         if let session { Task { await session.reset() } }
-        requestFocus()
+        if focus { requestFocus() }
     }
 
     // MARK: Suggestions
@@ -480,6 +509,13 @@ public final class AssistantModel: UIBridge {
                 self.isRunning = false
             }
         }
+    }
+
+    /// 全选 / 全不选 on a suggestion card.
+    public func pickAllSuggestions(_ card: UUID, _ all: Bool) {
+        guard let turn = turns.first(where: { $0.suggestions.contains { $0.id == card } }),
+              let suggestion = turn.suggestions.first(where: { $0.id == card }) else { return }
+        update(turn.id) { $0.suggestionPicked[card] = all ? Set(suggestion.items.map(\.id)) : [] }
     }
 
     public func dismissSuggestion(_ card: UUID) {
@@ -625,6 +661,8 @@ public final class AssistantModel: UIBridge {
             case .task(let id): link = .task(id)
             case .calendar(let day, let mode):
                 link = .calendar(day, mode.flatMap(Self.calendarMode))
+            case .review:
+                link = .review
             }
             openLink(link.url())
             return nil
@@ -645,6 +683,8 @@ public final class AssistantModel: UIBridge {
             let m = mode.flatMap(Self.calendarMode)
             if mode != nil && m == nil { return "日历没有“\(mode!)”这种视图" }
             app.openCalendar(on: day, mode: m)
+        case .review:
+            app.openReview()
         }
         return nil
     }

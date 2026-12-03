@@ -17,7 +17,7 @@ private func task(_ id: String, _ title: String = "", due: Day? = nil, time: Int
 // MARK: - Links
 
 @Suite struct AppLinks {
-    @Test(arguments: [AppLink.task("01J9-abc"), .list("work"), .today, .quickAdd, .habits, .countdowns, .focus,
+    @Test(arguments: [AppLink.task("01J9-abc"), .list("work"), .today, .quickAdd, .habits, .countdowns, .focus, .review,
                       .view(.today), .view(.tomorrow), .view(.next7), .view(.inbox), .view(.completed), .view(.trash),
                       .tag("工作"), .tag("a b/c?#"), .filter("important-week"),
                       .calendar(nil, nil), .calendar(Day(2026, 12, 3), nil), .calendar(nil, .week),
@@ -33,6 +33,8 @@ private func task(_ id: String, _ title: String = "", due: Day? = nil, time: Int
         #expect(AppLink(URL(string: "OpenTodo://TASK/t1")!) == .task("t1"))
         #expect(AppLink(URL(string: "opentodo-dev://list/work")!) == .list("work"))
         #expect(AppLink(URL(string: "opentodo://quickadd")!) == .quickAdd)
+        #expect(AppLink(URL(string: "opentodo-dev://review")!) == .review)
+        #expect(AppLink.review.url(scheme: "opentodo").absoluteString == "opentodo://review")
         #expect(AppLink(URL(string: "opentodo://today/")!) == .today)
         #expect(AppLink(URL(string: "opentodo://view/next7")!) == .view(.next7))
         #expect(AppLink(URL(string: "opentodo://tag/%E5%B7%A5%E4%BD%9C")!) == .tag("工作"))

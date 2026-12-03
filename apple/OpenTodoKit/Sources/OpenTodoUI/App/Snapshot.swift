@@ -126,8 +126,31 @@ enum DebugHiddenWindows {
     static func install() {
         guard !installed else { return }
         installed = true
-        guard let a = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.order(_:relativeTo:))),
-              let b = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.ot_order(_:relativeTo:))) else { return }
+        swap(#selector(NSWindow.order(_:relativeTo:)), #selector(NSWindow.ot_order(_:relativeTo:)))
+        drawTitledWindowsActive()
+    }
+
+    /// Behind the desktop no window is key, and switches and default buttons
+    /// draw grey as in an inactive window. AppKit asks the window these
+    /// (private, so each only if it's there); the app's titled windows
+    /// answer yes, so they're drawn as the person sees them in front.
+    private static func drawTitledWindowsActive() {
+        for name in ["_hasActiveControls", "_hasActiveAppearance", "_hasActiveAppearanceIgnoringKeyFocus",
+                     "_hasKeyAppearance", "hasKeyAppearance"] {
+            let sel = NSSelectorFromString(name)
+            guard let m = class_getInstanceMethod(NSWindow.self, sel) else { continue }
+            typealias Get = @convention(c) (NSWindow, Selector) -> Bool
+            let original = unsafeBitCast(method_getImplementation(m), to: Get.self)
+            let block: @convention(block) (NSWindow) -> Bool = { w in
+                w.styleMask.contains(.titled) ? true : original(w, sel)
+            }
+            method_setImplementation(m, imp_implementationWithBlock(block))
+        }
+    }
+
+    private static func swap(_ original: Selector, _ replacement: Selector) {
+        guard let a = class_getInstanceMethod(NSWindow.self, original),
+              let b = class_getInstanceMethod(NSWindow.self, replacement) else { return }
         method_exchangeImplementations(a, b)
     }
 }

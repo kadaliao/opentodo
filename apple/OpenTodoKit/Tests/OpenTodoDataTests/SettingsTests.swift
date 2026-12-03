@@ -26,6 +26,24 @@ import Testing
         #expect(AppSettings(json: try JSONValue.decode(#"{"snoozeMinutes":10.0}"#)).snoozeMinutes == 10)
     }
 
+    @Test("今日计划卡片 on and the review reminder off until chosen; written only when changed")
+    func planAndReview() throws {
+        #expect(AppSettings().planCard && !AppSettings().weeklyReview)
+        let changed = AppSettings(planCard: false, weeklyReview: true)
+        #expect(changed.json.encoded().contains(#""planCard":false"#) && changed.json.encoded().contains(#""weeklyReview":true"#))
+        let back = AppSettings(json: changed.json)
+        #expect(!back.planCard && back.weeklyReview)
+        #expect(!AppSettings().json.encoded().contains("planCard") && !AppSettings().json.encoded().contains("weeklyReview"))
+    }
+
+    @Test("the day the plan card was closed is kept") @MainActor
+    func planCardClosed() throws {
+        let s = LocalSettings(try AppDatabase.inMemory())
+        #expect(s.planCardClosed == nil)
+        s.closePlanCard(Day(2026, 12, 3))
+        #expect(s.planCardClosed == Day(2026, 12, 3))
+    }
+
     @Test("modules: until chosen only 专注 is on; unreadable choices count as none")
     func modules() throws {
         func read(_ text: String) throws -> AppSettings { AppSettings(json: try JSONValue.decode(text)) }
