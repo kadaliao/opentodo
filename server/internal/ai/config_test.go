@@ -13,7 +13,7 @@ func TestFromEnvDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Enabled() || c.BaseURL != DefaultBaseURL || c.ModelFast != DefaultModelFast || c.ModelSmart != DefaultModelSmart ||
-		c.DailyLimit != 200 || c.GlobalDailyLimit != 5000 || c.MaxTokens != 4096 || c.Location.String() != "Asia/Shanghai" {
+		c.DailyLimit != 200 || c.GlobalDailyLimit != 5000 || c.MaxTokens != 8192 || c.Location.String() != "Asia/Shanghai" {
 		t.Fatalf("defaults: %+v", c)
 	}
 	if string(c.FastExtra["thinking"]) != `{"type":"disabled"}` || len(c.FastExtra) != 1 ||

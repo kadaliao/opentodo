@@ -40,7 +40,7 @@ const (
 	DefaultModelSmart       = "deepseek-v4-pro"
 	DefaultDailyLimit       = 200
 	DefaultGlobalDailyLimit = 5000
-	DefaultMaxTokens        = 4096
+	DefaultMaxTokens        = 8192
 	DefaultTZ               = "Asia/Shanghai"
 	// DeepSeek thinks unless told not to: fast turns it off, smart asks for
 	// it explicitly at the documented default effort.
