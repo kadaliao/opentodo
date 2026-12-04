@@ -143,7 +143,7 @@ private func makeModel() async throws -> AppModel {
         #expect(PlanRequests.split("写周报").shown == "拆成子任务：写周报")
         #expect(PlanRequests.split("写周报").sent.contains("3 到 7 个子任务"))
         #expect(PlanRequests.next(minutes: 15).sent.hasPrefix("我有 15 分钟"))
-        #expect(PlanRequests.tidy(4).shown == "整理 4 个过期的任务")
+        #expect(PlanRequests.tidy(4) == "整理 4 个过期的任务")
     }
 }
 

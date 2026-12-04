@@ -200,8 +200,12 @@ extension ToolExecutor {
     func reasons(_ f: PlanFactors) -> [String] {
         var out: [String] = []
         if let d = f.overdueDays { out.append(d == 0 ? "今天的时间已经过了" : "过期 \(d) 天") }
-        if f.dueToday { out.append(f.timeToday.map { "今天 \(timeLabel($0))" } ?? "今天到期") }
-        if let d = f.dueInDays { out.append(d == 1 ? "明天到期" : "后天到期") }
+        if let until = f.runningUntil {
+            out.append("进行中，\(until == today ? "今天" : dateLabel(until, today: today))结束")
+        } else {
+            if f.dueToday { out.append(f.timeToday.map { "今天 \(timeLabel($0))" } ?? "今天到期") }
+            if let d = f.dueInDays { out.append(d == 1 ? "明天到期" : "后天到期") }
+        }
         switch f.priority {
         case .high: out.append("高优先级")
         case .medium: out.append("中优先级")
@@ -269,9 +273,7 @@ extension ToolExecutor {
             f.append(("fits_\(minutes)_minutes", .array(fits.compactMap(row))))
             f.append(("fits_note", .string("没写时长的任务按 30 分钟算")))
         }
-        f.append(("note", .string("这些是本机算好的素材，不是改动。要排计划就用 suggest_changes 给建议，每条写 reason。"
-                                  + "标了 repeating 的是重复任务，改日期会挪动整个系列：建议里不要改它的日期或时间，过期了建议跳过这一次。"
-                                  + "不要建议完成任务（做没做只有用户知道）；已经排在今天、不用动的任务不要放进建议，在回答里说一句就行。")))
+        f.append(("note", .string("这些是本机算好的素材，不是改动。要排今天或整理过期，用 plan_day 带 propose，应用会直接给出建议卡片，不要自己用 suggest_changes 另排。")))
         return ToolOutcome(content: JSONValue.fields(f).encoded(),
                            label: "计划 · 今天 \(dueToday.count) 件，过期 \(overdue.count) 件" + (pace.map { "，平时 \($0.label)" } ?? ""))
     }

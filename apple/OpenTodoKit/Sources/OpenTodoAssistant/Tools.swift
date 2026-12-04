@@ -230,8 +230,9 @@ public enum AssistantTools {
             "work_end": {"type": "string", "description": "工作时段结束 HH:mm，默认 18:00"}
         }}
         """#),
-        ToolSpec(name: .planDay, description: "排今天用的素材（本机算好的）：平时一天完成几件、今天的候选任务和分数（带理由）、今天的空档、过期任务按以后几天的负荷摊开的改期方案（放了很久的标出来建议清掉日期或删除）；给了 minutes 时还有放得进这段时间的 1–3 件。只读，不改任何东西。", parameters: #"""
+        ToolSpec(name: .planDay, description: "排今天、整理过期。给了 propose 时，应用在本机按固定规则排好（today：今天放几件、过期的拉进来几件、放不下的挪到以后哪天；overdue：过期任务按以后几天的空闲摊开、放了很久的去掉日期、重复的跳过这次），直接显示成建议卡片给用户，结果里有一句 summary。不给 propose 时只回素材：平时一天完成几件、今天的候选任务和分数（带理由）、今天的空档、过期任务的改期方案；给了 minutes 时还有放得进这段时间的 1–3 件。都不改任何东西。", parameters: #"""
         {"type": "object", "properties": {
+            "propose": {"type": "string", "enum": ["today", "overdue"], "description": "today：排今天；overdue：整理过期任务。应用直接给出建议卡片"},
             "minutes": {"type": "integer", "description": "用户说“我有半小时”时给 30：挑放得进这段时间的"},
             "spread_days": {"type": "integer", "description": "过期任务摊到以后几天（含今天），默认 5"},
             "limit": {"type": "integer", "description": "最多几个候选，默认 10"}

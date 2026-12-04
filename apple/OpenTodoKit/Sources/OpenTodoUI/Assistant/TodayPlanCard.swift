@@ -1,12 +1,14 @@
 // 今日计划: a card on top of 今天 (where today's countdowns are), there
 // each day until closed (×; it stays away the rest of that day). It shows
 // at once what's known here — 今天 6 件 · 过期 3 件 · 你平时一天完成 4–6
-// 件 (`planCandidates`, `usualPace`) — and hands the rest to the assistant
-// on the fast model: 帮我排一下 (which to do today, what moves, time
-// slots; a suggestion card to take whole or in part) and, with 3 or more
-// overdue, 3 个过期 · 整理. Without the means to ask (signed out, no service
-// of one's own) the button says how to get them. Never while the assistant
-// is off, nor when 设置 → AI 助手 → 今日计划卡片 is off.
+// 件 (`planCandidates`, `usualPace`). 帮我排一下 (which to do today, what
+// moves to which day) and, with 3 or more overdue, 3 个过期 · 整理 are
+// worked out on the device by fixed rules (`planToday`, `tidyOverdue`) and
+// open the assistant's panel on a suggestion card to take whole or in
+// part; what is said next goes to the model. Without the means to ask
+// (signed out, no service of one's own) the button says how to get them.
+// Never while the assistant is off, nor when 设置 → AI 助手 → 今日计划卡片
+// is off.
 
 import OpenTodoAssistant
 import OpenTodoData
@@ -41,18 +43,15 @@ struct TodayPlanSummary: Equatable {
     static let tidyFrom = 3
 }
 
-/// What the card's buttons ask the assistant: the words sent, and what the
-/// panel shows for them.
+/// What the buttons that open the assistant show (and for the model's ones,
+/// send).
 enum PlanRequests {
-    static let plan = (
-        sent: "帮我排一下今天：按我平时一天完成的量挑今天做哪几件，做不完的挪到明天或下周，今天的空档里能排进去的给个时间，每条附一句理由。用建议卡片给我，先不要改。",
-        shown: "帮我排一下今天"
-    )
+    /// 帮我排一下 and 整理过期 aren't requests to the model: the plan is
+    /// worked out on the device (`AssistantModel.plan`); these are what the
+    /// panel shows for them.
+    static let plan = "帮我排一下今天"
 
-    static func tidy(_ overdue: Int) -> (sent: String, shown: String) {
-        ("整理一下过期的任务：按以后几天的负荷把它们摊开改期，放了很久的建议清掉日期或删掉，过期的重复任务建议跳过此次。用建议卡片给我，先不要改。",
-         "整理 \(overdue) 个过期的任务")
-    }
+    static func tidy(_ overdue: Int) -> String { "整理 \(overdue) 个过期的任务" }
 
     static func split(_ title: String) -> (sent: String, shown: String) {
         ("把打开的这个任务“\(title)”拆成 3 到 7 个子任务，每步一句话、能直接动手。用建议卡片给我，先不要改。",
@@ -115,7 +114,7 @@ struct TodayPlanCard: View {
             if canAsk {
                 HStack(spacing: 8 * s) {
                     Button {
-                        model.assistant.ask(PlanRequests.plan.sent, shown: PlanRequests.plan.shown)
+                        model.assistant.plan(.today, shown: PlanRequests.plan)
                     } label: {
                         // Icon and title laid out by hand: a Label in iOS's
                         // prominent button left the icon out (an empty gap).
@@ -127,9 +126,8 @@ struct TodayPlanCard: View {
                     .modifier(PrimaryButton())
                     .controlSize(.small)
                     if summary.overdue >= TodayPlanSummary.tidyFrom {
-                        let tidy = PlanRequests.tidy(summary.overdue)
                         Button {
-                            model.assistant.ask(tidy.sent, shown: tidy.shown)
+                            model.assistant.plan(.overdue, shown: PlanRequests.tidy(summary.overdue))
                         } label: {
                             Text("\(summary.overdue) 个过期 · 整理")
                         }

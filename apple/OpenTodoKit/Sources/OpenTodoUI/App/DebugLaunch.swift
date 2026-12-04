@@ -23,6 +23,10 @@
 //     -OTFakeSpeech <text>     listening "hears" this text, a character at a
 //                              time, instead of using the microphone
 //                              (`VoiceCapture.forLaunch`, FakeVoiceSource)
+//     -OTScriptLatency 2       the assistant's scripted model (debug routes)
+//                              waits this many seconds before each reply and
+//                              streams its words, like a real one (read from
+//                              UserDefaults: `ScriptedLLMClient.launchLatency`)
 //
 // File paths may be absolute or relative. A relative one is inside the
 // app's temporary directory (`resolve(_:)`): on macOS the app is
@@ -131,6 +135,8 @@ public struct DebugLaunch: Sendable, Hashable {
             case "-OTSnapshot": snapshotPath = value
             case "-OTQuickAdd": quickAddText = value
             case "-OTFakeSpeech": fakeSpeech = value
+            case "-OTScriptLatency":
+                if Double(value) == nil { problems.append("-OTScriptLatency takes seconds, not \(value)") }
             case "-OTWindowSize":
                 if let s = DebugWindowSize(value) { windowSize = s } else { problems.append("bad window size: \(value)") }
             case "-OTInterfaceSize":

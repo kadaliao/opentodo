@@ -273,11 +273,11 @@ public final class AssistantModel: UIBridge {
         run(AssistantTurn(command: words, fromVoice: fromVoice), tier: .fast, context: snapshot())
     }
 
-    /// A request made by a button rather than typed — 帮我排一下, 拆成子任务,
+    /// A request made by a button rather than typed — 拆成子任务, 下一步做什么,
     /// 让 AI 看看 — the panel opens on it. On the fast model like a typed
-    /// command: the smart one (thinking) took 20 s and more for 帮我排一下
-    /// where fast takes 4 with suggestions as good (`plan_day` has done
-    /// the sums). `shown` is
+    /// command: the smart one (thinking) took 20 s and more for these
+    /// where fast takes 3–9 with answers as good. (帮我排一下 and 整理过期
+    /// don't ask the model at all: `plan(_:shown:)`.) `shown` is
     /// what the panel shows for it (`request` itself when nil); `taskId`
     /// puts that task in the context as the open one. Nothing happens while
     /// a command runs (the panel opens on it).
@@ -297,8 +297,24 @@ public final class AssistantModel: UIBridge {
         run(turn, tier: tier, context: context)
     }
 
+    /// 帮我排一下 / 整理过期 (the 今日计划 card): the plan is worked out on
+    /// the device (`AssistantSession.offer`), no model involved, and shows
+    /// as a suggestion card in the panel, which opens on it; what is said
+    /// next goes to the model as usual, the card in its history. Nothing
+    /// happens while a command runs.
+    public func plan(_ kind: LocalPlanKind, shown: String) {
+        if !isAccessory { app?.presentAssistant(typing: false) }
+        guard !isRunning else { return }
+        if !turns.isEmpty { newConversation(focus: false) }
+        run(AssistantTurn(command: shown), tier: .fast, context: snapshot()) { session, words, context, _ in
+            await session.offer(kind, command: words, context: context)
+        }
+    }
+
     /// Runs `turn` on the conversation's session.
-    private func run(_ turn: AssistantTurn, tier: LLMTier, context: AssistantContext?) {
+    /// `start`: how the session takes it (nil: `send`, to the model).
+    private func run(_ turn: AssistantTurn, tier: LLMTier, context: AssistantContext?,
+                     start: (@Sendable (AssistantSession, String, AssistantContext, LLMTier) async -> AsyncStream<AgentEvent>)? = nil) {
         var turn = turn
         voiceFailure = nil
         let now = Date()
@@ -325,7 +341,9 @@ public final class AssistantModel: UIBridge {
         cancelRequested = false
         running = Task { [weak self] in
             await session.setConfirmThreshold(config.confirmThreshold)
-            let events = await session.send(words, context: context, tier: tier)
+            let events = if let start { await start(session, words, context, tier) } else {
+                await session.send(words, context: context, tier: tier)
+            }
             // 停止 pressed before the session had started the turn.
             if self?.cancelRequested == true { await session.cancel() }
             for await event in events {

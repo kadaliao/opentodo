@@ -2,7 +2,8 @@
 // network):
 //
 //     assistant:plan      今天 with the 今日计划 card
-//     assistant:planned   帮我排一下 answered: the plan's suggestion card
+//     assistant:planned   帮我排一下 pressed: the plan's suggestion card
+//                         (worked out on the device, as in the app)
 //     review              回顾 over five weeks of finished tasks
 //     review:ai           回顾 with 让 AI 看看 answered: three observations,
 //                         three suggestions, the card
@@ -78,38 +79,6 @@ extension ScriptedLLMClient {
 }
 
 extension AssistantModel {
-    /// 帮我排一下, scripted: today's and the overdue tasks found, a plan for
-    /// the ones the demo has, its answer counted from the plan.
-    static let planScript: [ScriptedLLMClient.Step] = {
-        typealias C = ScriptedLLMClient
-        /// title → (when, reason, what the card says).
-        let plan: [(title: String, when: String, reason: String, summary: String)] = [
-            ("评审设计稿的第二版", "今天上午11点", "过期 2 天、高优先级，周会后先做", "“评审设计稿的第二版”排在今天 11:00"),
-            ("报销十一月的差旅费", "今天下午4点30", "过期 1 天，半小时能弄完，放在总结后面", "“报销十一月的差旅费”排在今天 16:30"),
-            ("申报个税专项扣除", "明天", "今天排满了，明天上午做", "“申报个税专项扣除”挪到明天"),
-            ("整理家里的旧衣服", "周六", "放了 12 天，不急，挪到周末", "“整理家里的旧衣服”挪到周六"),
-        ]
-        return [
-            .events(C.call("find_tasks", #"{"date":["today","overdue"],"status":"open"}"#) + [.finished("tool_calls")]),
-            .respond { request in
-                let found = Dictionary(C.lastTasks(request).map { ($0.title, $0.ref) }, uniquingKeysWith: { a, _ in a })
-                let items = plan.compactMap { p -> String? in
-                    guard let ref = found[p.title] else { return nil }
-                    return #"{"summary":"\#(p.summary)","reason":"\#(p.reason)","tool":"update_tasks","arguments":{"updates":[{"task":"\#(ref)","when":"\#(p.when)"}]}}"#
-                }
-                return C.call("suggest_changes", #"{"title":"今天的安排","items":[\#(items.joined(separator: ","))]}"#)
-                    + [.finished("tool_calls")]
-            },
-            .respond { request in
-                let found = Set(C.lastTasks(request).map(\.title))
-                let today = plan.filter { found.contains($0.title) && $0.when.hasPrefix("今天") }.count
-                let later = plan.filter { found.contains($0.title) && !$0.when.hasPrefix("今天") }.count
-                return [.text("今天除了到期的，再插进 \(today) 件过期的，排在空档里；另外 \(later) 件挪到以后。勾掉不想要的再采纳。"),
-                        .finished("stop")]
-            },
-        ]
-    }()
-
     /// 让 AI 看看, scripted from `summary`'s numbers.
     static func reviewScript(_ summary: ReviewSummary) -> [ScriptedLLMClient.Step] {
         typealias C = ScriptedLLMClient
@@ -158,13 +127,15 @@ extension AssistantModel {
         guard let app else { return }
         try? await DemoData.seedHistory(app.repo, now: app.now)
         await waitForHistory()
-        let client = ScriptedLLMClient(Self.planScript)
+        // The plan itself is worked out on the device; what is said after
+        // it gets “好的。”.
+        let client = ScriptedLLMClient([], latency: ScriptedLLMClient.launchLatency)
         makeClient = { _, _ in client }
         isScripted = true
         app.switchTo(.tasks)
         app.select(.smart(.today))
         guard planned else { return }
-        ask(PlanRequests.plan.sent, shown: PlanRequests.plan.shown)
+        plan(.today, shown: PlanRequests.plan)
     }
 
     /// `review` / `review:ai`.

@@ -115,6 +115,11 @@ struct AssistantSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showsSettings = false
     @State private var expanded: Bool
+    /// Full height only because a card was too tall for the fitted
+    /// height: it comes down again once what shows is shorter (不用了,
+    /// 撤销全部), rather than leaving the rest of the sheet empty. Not when
+    /// it was opened to type or pulled up by hand.
+    @State private var expandedForCard = false
     /// The content's height, title bar included.
     @State private var fitHeight: CGFloat = 220
     let typing: Bool
@@ -148,7 +153,13 @@ struct AssistantSheet: View {
                     let height = (content + Self.titleBar).rounded()
                     let cap = Self.maxFitFraction * screenHeight
                     // Taller than the cap: a big card wants the whole sheet.
-                    if height > cap, !expanded, a.phase == .confirming || a.phase == .result { expanded = true }
+                    if height > cap, !expanded, a.phase == .confirming || a.phase == .result {
+                        expanded = true
+                        expandedForCard = true
+                    } else if height <= cap, expanded, expandedForCard {
+                        expanded = false
+                        expandedForCard = false
+                    }
                     let fitted = min(max(height, Self.minFit), cap)
                     if abs(fitted - fitHeight) > 1 { fitHeight = fitted }
                 }
@@ -170,13 +181,27 @@ struct AssistantSheet: View {
         }
         .presentationDetents([fit, .large], selection: Binding(
             get: { expanded ? .large : fit },
-            set: { expanded = $0 == .large }
+            set: {
+                // Dragged: it stays where it was put.
+                expanded = $0 == .large
+                expandedForCard = false
+            }
         ))
         .animation(.snappy(duration: 0.25), value: fitHeight)
-        .onChange(of: showsSettings) { _, shown in if shown { expanded = true } }
+        .onChange(of: showsSettings) { _, shown in
+            if shown {
+                expanded = true
+                expandedForCard = false
+            }
+        }
         // Sent: the keyboard goes (AssistantPanel), and the sheet comes down
         // to what it shows rather than staying full height over nothing.
-        .onChange(of: a.isRunning) { _, running in if running, !showsSettings { expanded = false } }
+        .onChange(of: a.isRunning) { _, running in
+            if running, !showsSettings {
+                expanded = false
+                expandedForCard = false
+            }
+        }
     }
 
     private var screenHeight: CGFloat {

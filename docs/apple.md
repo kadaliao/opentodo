@@ -69,7 +69,7 @@ apple/
 - 深色模式、动态字体、VoiceOver 标签要正常。强调色是 `#14A38B`（Assets 里的 AccentColor），优先级颜色照 `app/lib/ui/theme.dart`。
 - 状态放在 `@Observable` 的模型里（`AppModel` 经 `.environment` 传下去），视图里不直接碰数据库；写操作都走 `TaskRepo`。
 - 竞品截图在 `reference/dida-app/`（不进仓库；用 worktree 时它只在主工作区里，位置见 `CLAUDE.local.md`），只看功能怎么组织；名字、图标、文案、配色不能用。
-- 调试入口（只在调试版里，应用外壳用 `#if DEBUG` 把 `DebugLaunch.current` 传给 `RootView`）：`-OTDatabasePath <文件>` 指定数据库（这时通知放内存、令牌放库里、不注册全局快捷键）、`-OTSeed demo` 填演示数据、`-OTOpen <路由>` 直接打开某个界面、`-OTAppearance light|dark`、`-OTQuickAdd <文字>` 预填快速添加、`-OTFakeSpeech <文字>` 语音输入用假的识别（照这段文字一个字一个字出，第 9 节“语音”）、`-OTTime HH:MM` 应用的时钟停在今天的这个时刻（截图不随截的时间变，`shot.sh` 用 `OT_TIME` 传）、`-OTInterfaceSize small|standard|large|extraLarge`（macOS）这次运行用的界面大小（不管存的是什么）、`-OTHiddenWindows yes`（macOS）窗口都放到桌面后面（第 5 节）、`-OTSnapshot <png>`（macOS）窗口出来、数据到了以后自己画成 PNG 再退出。路由（`smart:today`、`list:<id>`、`task:<id>`、`calendar:month`，各功能的演示路由）的完整列表在 `OpenTodoUI/App/DebugLaunch.swift` 文件头。macOS 版开了沙盒，只能写自己的容器，所以文件参数写相对路径时落在应用的临时目录（`~/Library/Containers/com.liaoxingyi.opentodo.dev/Data/tmp/`），脚本都这么传。
+- 调试入口（只在调试版里，应用外壳用 `#if DEBUG` 把 `DebugLaunch.current` 传给 `RootView`）：`-OTDatabasePath <文件>` 指定数据库（这时通知放内存、令牌放库里、不注册全局快捷键）、`-OTSeed demo` 填演示数据、`-OTOpen <路由>` 直接打开某个界面、`-OTAppearance light|dark`、`-OTQuickAdd <文字>` 预填快速添加、`-OTFakeSpeech <文字>` 语音输入用假的识别（照这段文字一个字一个字出，第 9 节“语音”）、`-OTScriptLatency <秒>` AI 助手调试路由里按剧本回答的模型每次先等这么久、回答几个字几个字地出，像真模型一样（看等待和吐字时面板怎么变，第 10 节）、`-OTTime HH:MM` 应用的时钟停在今天的这个时刻（截图不随截的时间变，`shot.sh` 用 `OT_TIME` 传）、`-OTInterfaceSize small|standard|large|extraLarge`（macOS）这次运行用的界面大小（不管存的是什么）、`-OTHiddenWindows yes`（macOS）窗口都放到桌面后面（第 5 节）、`-OTSnapshot <png>`（macOS）窗口出来、数据到了以后自己画成 PNG 再退出。路由（`smart:today`、`list:<id>`、`task:<id>`、`calendar:month`，各功能的演示路由）的完整列表在 `OpenTodoUI/App/DebugLaunch.swift` 文件头。macOS 版开了沙盒，只能写自己的容器，所以文件参数写相对路径时落在应用的临时目录（`~/Library/Containers/com.liaoxingyi.opentodo.dev/Data/tmp/`），脚本都这么传。
 
 ## 5. 怎么验证
 
@@ -105,7 +105,7 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 | 数据和同步 | 完成 | 数据库（schema 8）、迁移、TaskRepo、EfficiencyRepo、本机设置、同步、钥匙串、提醒调度、AppServices；同步集成测试对着真实 Go 服务跑 |
 | 界面 | 完成 | 任务模块（侧栏、列表、快速添加、详情、菜单、多选和批量）、日期对话框、看板、时间线、日历、搜索和过滤器、效率模块、设置和账号，都接在真实数据上（第 7、8 节） |
 | 系统集成 | 完成 | App Group、小组件、菜单栏小窗、全局快捷键快速添加、分享扩展、快捷指令、Spotlight（第 9 节） |
-| AI 助手 | 0.6.0 发了指令和语音，0.7.0 发了推荐、复盘和系统入口 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、没有窗口时跑一句（`BackgroundCommand`）、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风和“下一步做什么”，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。统计和计划：领域层 `Insights/`（完成统计、今日候选、空档、过期摊开、我有 N 分钟、本地猜清单），统计、日程、排今天、习惯打卡、习惯和倒数日的增改删、专注、改设置 8 个工具，评测 65 条；界面上的今日计划卡片、拆成子任务、回顾页、收集箱猜清单、周日回顾提醒（第 10 节“界面”）。系统入口：Siri / 快捷指令“用 OpenTodo 记一下”（后台跑完整的一轮）、控制中心 / 锁屏控件“和 OpenTodo 说”、今天小组件（中号、大号）的麦克风（第 9 节“AI 助手的系统入口”），真机还没试 |
+| AI 助手 | 0.6.0 发了指令和语音，0.7.0 发了推荐、复盘和系统入口 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、没有窗口时跑一句（`BackgroundCommand`）、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风和“下一步做什么”，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。统计和计划：领域层 `Insights/`（完成统计、今日候选、空档、过期摊开、我有 N 分钟、本地猜清单），统计、日程、排今天、习惯打卡、习惯和倒数日的增改删、专注、改设置 8 个工具，评测 63 条；“帮我排一下”和“整理过期”0.7.2 起在本机按规则排（`DayPlan.swift`、`LocalPlan.swift`），不经模型；界面上的今日计划卡片、拆成子任务、回顾页、收集箱猜清单、周日回顾提醒（第 10 节“界面”）。系统入口：Siri / 快捷指令“用 OpenTodo 记一下”（后台跑完整的一轮）、控制中心 / 锁屏控件“和 OpenTodo 说”、今天小组件（中号、大号）的麦克风（第 9 节“AI 助手的系统入口”），真机还没试 |
 | 验收 | 模拟器和 Mac 真窗口都逐屏看过，真机还没看 | 和 Flutter 版逐项对照的结果在 [apple-parity.md](apple-parity.md)（“还没补的”“待确认”）。2026-11-26 在 iPhone 17 和 iPad Air 13 寸模拟器上，用演示数据和 `-OTOpen` 路由把主要界面逐屏截了浅色、深色（iPhone 另抽查了最大的动态字体），修了这几类问题：启动路由丢失（种子数据没写完就交出空快照）、内容被导航栏压住（时间线）、标题被别的视图的标题顶掉（日历）、窄屏挤在一起（周视图日期头；窄屏不再提供周和多周）、功能入口看不见（效率模块的切换菜单）、看起来像不能点（过滤器的菜单和选中状态）、popover 太矮（iPad 日期对话框）。同一天收尾时在 Mac 上用 `screencapture -l` 截了集成后的真窗口（任务三栏、清单分组、详情、多选和批量面板、看板、时间线、搜索、过滤器、日期对话框、日历七种视图和卡片、效率四个模块、设置各页、账号、菜单栏小窗和快速添加面板；浅色、深色，1180 宽为主、760 宽抽查），又修了：侧栏的账号行和列表叠在一起、搜索按钮位置、没开详情也显示“关闭详情”、选中行绿底绿字、效率模块的次要按钮挤在工具栏中间、时间线常常打开在十年前、窗口 760 宽时三栏互相压住、窄窗口日历的工具栏全收进 »、批量面板的图标风格；iPad 深色过了一遍。iOS 界面冒烟测试（[development.md](development.md) 第 7 节）跑通。还没做的：真机（通知按钮、手势）和 apple-parity.md 的 8 行待确认 |
 
 ## 7. 界面结构和共用组件
@@ -579,7 +579,7 @@ outcome.reply   // Siri 念的
 | `suggest_changes` | 给建议卡片，每条是一个写工具调用（只能是任务那 6 个写工具）加一句理由，采纳了才执行 | — |
 | `get_stats` | 完成统计：`period`（today、this_week、last_week、this_month、last_month、last_7_days、last_30_days）或 `from` / `to`；按天、清单、标签、钟点分；和前 N 段比；按时完成率；新增和完成的差；过期按清单数；过期 7 天以上的、收集箱放了 30 天以上的；专注、习惯开着时带专注时长、习惯完成率。只回汇总数字和前几条 | 不用 |
 | `get_schedule` | 某天起 1–7 天：有时间的任务、全天任务数、工作时段（默认 9:00–18:00）里的空档 | 不用 |
-| `plan_day` | 排今天的素材：平时一天完成几件、候选和分数（`why` 是理由）、今天的空档、过期任务的改期方案（`overdue_plan`：`suggest_date`，放了 30 天以上的标 `stale`，重复任务标 `repeating`）；带 `minutes` 时有放得进的 1–3 件。只读 | 不用 |
+| `plan_day` | 排今天的素材：平时一天完成几件、候选和分数（`why` 是理由）、今天的空档、过期任务的改期方案（`overdue_plan`：`suggest_date`，放了 30 天以上的标 `stale`，重复任务标 `repeating`）；带 `minutes` 时有放得进的 1–3 件。带 `propose: "today"` / `"overdue"` 时返回本机排好的建议卡片（和今日计划卡片的按钮同一套规则，见下面“今日计划”），模型只照 `summary` 说一两句。只读 | 不用 |
 | `list_habits_countdowns` | 习惯（今天打了没有、连续几天）和倒数日（还有几天） | 不用 |
 | `habit_checkin` | 打卡（计数的加 `amount` 或设成 `value`）、取消打卡；`date` 可以是今天以前。没有这个习惯而有同名任务时让模型改用 `complete_tasks` | 不用（阈值 0 时要） |
 | `manage_habits_countdowns` | 习惯、倒数日的新建、修改、归档 / 取消归档（习惯）、删除。同名的习惯不重复建 | **删的一定要确认** |
@@ -624,18 +624,30 @@ let candidates = planCandidates(tasks, now: now)               // 打分排好�
 freeSlots(tasks, on: today, now: now, hours: .standard)        // 9:00–18:00 里的空档（TimeSlot：start、end、minutes、label）
 spreadOverdue(tasks, now: now, days: 5)                        // 每个过期任务的新日期，按以后几天的负荷摊开；30 天以上 stale，重复任务 repeating（都不给日期）
 pickForMinutes(candidates, tasks: tasks, minutes: 30, now: now) // 放得进 30 分钟的 1–3 件（没写时长的按 30 分钟算）
+let plan = planToday(tasks, now: now, pace: pace)              // 帮我排一下：DayPlan（today：采纳后今天的任务；steps：每件怎么动和理由的素材；running：进行中没动的）
+tidyOverdue(tasks, now: now)                                   // 整理过期：同样的 DayPlan，过期的按以后几天的负荷摊开
 
 // 快速添加里猜清单和标签（收集箱、本地、毫秒级）
 let index = ListGuessIndex(tasks)                              // 建一次，任务变了再建
 index.guess("买橙子")                                          // .list?.key / .confidence、.tags；没把握（< 0.6）、清单样本少于 5 个时不猜
 ```
 
+“帮我排一下”的规则（`planToday`，0.7.2 起，不经模型）：
+
+- 今天能放几件 = 平时一天完成数的上限（`usualPace` 的 high），没有足够记录时 5 件（`defaultDayCapacity`）。
+- 今天有具体时间的、重复任务（`isLongSpan` 的跨天任务除外）当成固定的，先占名额，不挪；固定的已经超过名额时也不挪它们。
+- 剩下的名额里，今天到期的（没时间的）和过期 30 天以内的非重复任务一起按 `planCandidates` 的分数排，前几件留在今天（过期的挪到今天：原来的时间还没过就保留，过了改全天），其余挪到以后 5 天里任务最少的一天（一样少取最早的）。
+- 过期的重复任务建议跳过这一次（跳到今天以后的下一次），过期 30 天以上的建议去掉日期。跨天、今天还在进行的任务（比如一周的窗口）不动，回答里说一句它到哪天结束；它们按结束那天算分。
+- 理由用 `PlanFactors`：过期几天、优先级、今天已经排满几件、那天有几件。
+
+“整理过期”（`tidyOverdue`）只动过期的：非重复的按 `spreadOverdue` 从今天起摊开，重复的跳过这一次，30 天以上的去掉日期。
+
 几个口径：重复任务每完成一次留一条已完成的副本（`TaskRepo.finishOccurrence`），所以每次完成都算一次；副本不算“新增”。跳过的不算完成。“过期”和列表里的一样（`isOverdue`：有时间的过了那个时刻，全天的过了那一天），今天时间已过的任务不进改期方案，仍算今天的。
 
 ### 模型和请求的约定
 
 - 系统提示不变；上下文是历史后面单独一条 system 消息，**不放进系统提示**，这样服务商的前缀缓存一直能命中。
-- 应用里一律用 fast 档（`send(_:context:tier:)`）。计划、复盘原来用 smart 档（带思考），经服务器“帮我排一下”要 20 秒以上，fast 档 3–8 秒、建议一样好（`plan_day` 已经把数算好了），2026-12-03 起按钮也改成 fast；smart 档留给自定义服务和评测。`max_tokens` fast 档 2048，smart 档 8192（`smartMaxTokens`；思考也算在里面，排今天这种想得长，2048 会被截断、回空；服务端再按自己的上限截）。
+- 应用里一律用 fast 档（`send(_:context:tier:)`）。计划、复盘原来用 smart 档（带思考），经服务器“帮我排一下”要 20 秒以上，fast 档 3–8 秒、建议一样好（`plan_day` 已经把数算好了），2026-12-03 起按钮也改成 fast；12-04 起“帮我排一下”和“整理过期”干脆不问模型（同一份数据模型三次给三样，有的明显不合理：把一周的窗口当今天到期、把本来排在今天的挪走），在本机按规则排（`AssistantSession.offer`），模型只管之后的追问；smart 档留给自定义服务和评测。`max_tokens` fast 档 2048，smart 档 8192（`smartMaxTokens`；思考也算在里面，排今天这种想得长，2048 会被截断、回空；服务端再按自己的上限截）。
 - smart 档在服务端开着 DeepSeek 的思考模式：流里的 `reasoning_content` 拼起来存在那条 assistant 消息上，下一次请求原样带回去（不带上游回 400）。fast 档没有这个字段就不带。
 - 不发 `tool_choice`（不用 `required`，也不指定工具）。
 - 自定义地址那一路，每档有一个可选的“额外参数”JSON（`customFastExtra` / `customSmartExtra`，默认空），合并进请求体（不能盖掉 `messages` / `tools` / `stream`），用户可以自己开关思考、调温度。
@@ -649,11 +661,11 @@ index.guess("买橙子")                                          // .list?.key 
 | `AssistantPanel.swift` | 共用的面板（Mac 的底是 `assistantPanelBackground()`：厚材质上再盖一层窗口底色加细边，像 Spotlight，后面的列表不透出来），两种样式：`.floating`（Mac 的 ⌘K 和全局浮窗：一行大输入框，空着时下面一排“试试”例句，说过以后是对话，按内容长高，⌘K 面板最多长到窗口剩下的高度，再多就滚动；每句开始、出确认或结果时，这一句滚到顶上）、`.sheet`（iOS：对话在上，输入行贴底，空着时给几个例句）。输入行：图标、输入框（听的时候换成带高亮的实时转写和音量）、上下文标签（“正在看：工作 · 已选 3 个”，× 去掉，关掉面板恢复）、一个按钮（麦克风 / 发送 / 停止） |
 | `AssistantCards.swift` | 改动卡片（每行是 `TaskRow` 加改动标记；点行打开，取消右边的勾撤回这一行，底部“撤销全部”）、确认卡片（标题和底部按钮固定，只有任务行在中间滚动，最多约 250 点；每行可勾；“执行 N 项”是默认按钮，Mac 上回车，用自己的实心强调色样式 `AssistantPrimaryButtonStyle`，面板不是 key 窗口时也是彩色的；“取消”Esc）、追问（选项按钮，Mac 上 ⌘1–9）、建议（三条以内是“接着做”的一排按钮，多了是可勾的清单）、出错卡片 |
 | `AssistantParts.swift` | 步骤标签、改动标记、音量条、带快速添加高亮的指令文字、输入行末尾的按钮 |
-| `AssistantHost.swift` | Mac：`.searchOverlay` 浮在窗口上（和搜索互斥）；iOS：`AssistantSheet`（`Presentation.assistant`，由 `DialogHost` 弹出；为打字打开是全高加键盘；发出一句以后键盘收起，面板降到内容的高度；其余时候高度按内容量（面板用 `onFitHeight` 报出对话加输入条的高度，做成 `.height` 档，另留 `.large`），最多到屏幕的 82%，再高的结果或确认卡片直接全高；右上角是中性的关闭按钮 `Button(role: .close)`，不用绿色对勾）。`AppModel.presentAssistant(typing:)`、`toggleAssistant()`（⌘K） |
+| `AssistantHost.swift` | Mac：`.searchOverlay` 浮在窗口上（和搜索互斥）；iOS：`AssistantSheet`（`Presentation.assistant`，由 `DialogHost` 弹出；为打字打开是全高加键盘；发出一句以后键盘收起，面板降到内容的高度；其余时候高度按内容量（面板用 `onFitHeight` 报出对话加输入条的高度，做成 `.height` 档，另留 `.large`），最多到屏幕的 82%，再高的结果或确认卡片直接全高，卡片收走（“不用了”“撤销全部”）、内容又放得下时降回来，打字时和用户自己拉到全高的不降；对话比面板矮时从顶上排（`defaultScrollAnchor(.top, for: .alignment)`，新内容照样跟到底部）；右上角是中性的关闭按钮 `Button(role: .close)`，不用绿色对勾）。`AppModel.presentAssistant(typing:)`、`toggleAssistant()`（⌘K） |
 | `AssistantAccessory.swift` | iOS 标签栏上方的 `tabViewBottomAccessory`：“问点什么…”加麦克风。轻点打开面板（键盘起来）；点麦克风打开面板并开始听，说完停一下就发送；按住 0.3 秒开始听（震一下），转写显示在条上，上滑超过 60 点变成“松开手指，取消”，松开发送并打开面板看结果。AI 助手关着时整条不显示 |
 | `AssistantSettings.swift` | 设置 → AI 助手（Mac 一个标签页，iOS 设置里一行，面板的“打开 AI 设置”也到这里）：开关、服务（OpenTodo 服务器显示今天剩余次数 / 自定义地址、两档模型名、钥匙串里的密钥、折起来的额外参数）、确认门槛、识别语言（`OTVoiceLocale`）、“今日计划和回顾”（今日计划卡片、周日晚上的回顾提醒）、隐私说明 |
 | `AssistantBridge.swift` | `AssistantModel` 实现 `UIBridge` 的后四个：`startFocus` / `stopFocus` 用 `EfficiencyModel` 的计时器（和专注页的开始、停止一样；已经在专注时只改关联的任务）；`setModule`（专注没结束不让关专注，之后做设置页做的事）；`setTaskDefaults`。结果卡片上这一轮开始的专注有“停止专注”“打开专注”（`FocusStartedCard`），习惯、倒数日、清单、过滤器的行点了能打开（`openRecord`）。菜单栏的隐形模型同样能开始和停止专注（计时器是共用的），打开东西改走链接 |
-| `TodayPlanCard.swift` | “今天”顶上的今日计划卡片（和倒数日那一行同一处）：AI 总开关开着、设置里卡片开着、今天没关过（`LocalSettings.planCardClosed`，存在 key_values 的 `plan.closed`）才出现。本地算的那一行（`TodayPlanSummary`：今天到期的、今天以前过期的、`usualPace`）；“帮我排一下”和过期 ≥3 件时的“N 个过期 · 整理”；没登录又没配自己的服务时是“登录后可以让 AI 帮你排”（打开账号设置）。发出去的固定的话在 `PlanRequests`（排今天、整理过期、拆成子任务、我有 N 分钟），显示的话和发出的话不同 |
+| `TodayPlanCard.swift` | “今天”顶上的今日计划卡片（和倒数日那一行同一处）：AI 总开关开着、设置里卡片开着、今天没关过（`LocalSettings.planCardClosed`，存在 key_values 的 `plan.closed`）才出现。本地算的那一行（`TodayPlanSummary`：今天到期的、今天以前过期的、`usualPace`）；“帮我排一下”和过期 ≥3 件时的“N 个过期 · 整理”：这两个不问模型，`model.assistant.plan(.today / .overdue, shown:)` 在本机排好，面板打开在建议卡片上；没登录又没配自己的服务时是“登录后可以让 AI 帮你排”（打开账号设置，之后的追问要用模型）。`PlanRequests` 里是面板上显示的话，拆成子任务、我有 N 分钟还有发给模型的话 |
 | `../Review/` | 回顾页。`ReviewModel.swift`：`ReviewSummary`（`taskStats`、`focusSummary`、`habitsCompletion` 算出来的数字和说明，“一直拖着的”，`aiRequest` 是“让 AI 看看”发出的话：只有汇总数字和清单名，没有任务标题）。`ReviewScreen.swift`：本周 / 上周 / 本月，数字卡片（手机一行两张），Swift Charts 画每天完成、按清单（前 6 个，清单颜色）、一天里的钟点（类别轴，最多的那个钟点深色），拖着的任务每行“改到今天 / 清日期 / 删除”，最下面“让 AI 看看”；“已完成”顶上的 `ReviewEntryRow`。`ReviewDebug.swift`：调试路由的历史数据和剧本 |
 | `../Tasks/QuickAddGuess.swift` | 收集箱快速添加猜清单：`AppModel.listGuess`（`ListGuessIndex`，第一个要猜的输入框出现时在后台建，之后每份新快照过 0.8 秒重建，`listGuessVersion` 加一，开着的输入框跟着重猜）；`QuickAddGuess.make` 决定猜不猜（加到收集箱的输入框才猜，包括“今天”里那个；写了 `#` 或 `~` 不猜）；行尾淡淡的“→ 购物 #家”（Mac 带 Tab 提示），Mac 按 Tab、iOS 点一下采用：清单记在输入框上，回车时当目标清单，加到别的清单后提示“已添加到“购物””；标签写进这一行 |
 | `System/AssistantFloatingPanel.swift` | Mac 全局浮窗（`AssistantPanelController`）：非激活的 `NSPanel`，在鼠标所在屏幕上方，长高时顶边不动。快捷键轻按 → 指令条（再按收起）；按住 → 浮出并开始听，松开发送；菜单栏麦克风 → 听，说完自动发送。结束后鼠标移开 4 秒淡出，鼠标回来就停住；Esc 先取消正在听 / 拒绝确认，再按关掉；什么都没问就点别处，直接收起 |
@@ -664,14 +676,14 @@ index.guess("买橙子")                                          // .list?.key 
 - **用不了时不丢话**：没配置、没登录、次数用完、服务器关了、断网、服务出错这几种，而且这句一个改动都没做成，原话照快速添加的规则存进收集箱（`model.quickAdd(text, target: 收集箱)`），卡片上写明原因、显示存好的任务和“打开 AI 设置”。取消、超过步数、正忙不算。
 - **在确认卡片上接着说**（“不对，只改前两个”）：先拒绝这批，这一句结束后把新的话发出去。
 - 一句只是打开了某个视图或任务，面板自己收起。
-- **按钮发出固定的话**用 `model.assistant.ask(要发的话, shown: 显示的话, taskId:)`：窗口里先打开面板（全局浮窗由 `AssistantPanelController.ask` 先浮出来），有一句在跑就不发，有对话先开新对话；带任务时它就是“打开的任务”、清空选择。今日计划、拆成子任务、菜单栏的“下一步做什么”（15 / 30 / 60 分钟，点按钮本身是 30）、回顾的“让 AI 看看”都走它，都用 fast 档（`tier:` 默认 `.fast`，和打字一样快）。
+- **按钮发出固定的话**用 `model.assistant.ask(要发的话, shown: 显示的话, taskId:)`：窗口里先打开面板（全局浮窗由 `AssistantPanelController.ask` 先浮出来），有一句在跑就不发，有对话先开新对话；带任务时它就是“打开的任务”、清空选择。拆成子任务、菜单栏的“下一步做什么”（15 / 30 / 60 分钟，点按钮本身是 30）、回顾的“让 AI 看看”都走它，都用 fast 档（`tier:` 默认 `.fast`，和打字一样快）。今日计划的两个按钮走 `model.assistant.plan(_:shown:)`：同样开面板、开新对话，但会话跑的是 `AssistantSession.offer`，不发请求，直接出建议卡片和一两句话；卡片的话（带短号）记进对话历史，用户接着说“照无眠留到明天”时模型看得懂。
 - 回顾的打开：`model.openReview()` 切到任务模块的“已完成”、`reviewShown = true`；Mac 和 iPad 在任务区里换掉列表（工具栏左边“已完成”回去），手机是 `phonePath = [已完成, .review]`；选别的视图或返回就关掉。面板的“正在看”此时写“回顾”。
 - 周日回顾提醒：`AppSettings.weeklyReview`（默认关），`weeklyReviewReminder(now:)` 排在下一个周日 20:00，和任务提醒一起交给系统（先把别的截到上限减一）；`ReminderKind.review`，点开是 `ReminderOpenRequest.review`。它不看 AI 总开关。
 - 显示最近 4 句，前面的压成一行；闲置 10 分钟再说话从新对话开始；“新对话”清掉会话记忆。
 - 新建任务的改动标记带时间（“明天, 下午3:00”），和修改的标记一样用 `fullDueLabel`。
 - 调试剧本的回答从这一轮工具真正返回的结果拼出来（`ScriptedLLMClient.toolErrors` / `doneCount`），日期只用“明天”“后天”这种哪天截图都一样的说法；`AssistantModelTests` 检查回答、改动行和数据对得上。
 
-调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）、`plan`（“今天”和今日计划卡片）、`planned`（“帮我排一下”回来的建议卡片）。另有 `review`（回顾）、`review:ai`（“让 AI 看看”回来的三条观察、三条建议和建议卡片）、`quickadd:guess`（收集箱里打了“买牛奶”，行尾“→ 购物”；手机上打开添加任务的弹窗）。这几个先往演示数据里加五周的完成记录、两件过期很久的、一件在收集箱放了 41 天的（`DemoData.seedHistory`），剧本的话从屏幕上同一份数字拼出来。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
+调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）、`plan`（“今天”和今日计划卡片）、`planned`（点了“帮我排一下”的建议卡片，和应用里一样本机排的）。另有 `review`（回顾）、`review:ai`（“让 AI 看看”回来的三条观察、三条建议和建议卡片）、`quickadd:guess`（收集箱里打了“买牛奶”，行尾“→ 购物”；手机上打开添加任务的弹窗）。这几个先往演示数据里加五周的完成记录、两件过期很久的、一件在收集箱放了 41 天的（`DemoData.seedHistory`），剧本的话从屏幕上同一份数字拼出来。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
 
 ```sh
 OT_TIME=10:30 apple/scripts/shot.sh macos assistant:result apple/.shots/mac-result.png      # 要屏幕录制权限，屏幕不能锁
@@ -688,7 +700,7 @@ OT_TIME=10:30 apple/scripts/shot.sh ios OT-ai-ui assistant:confirm apple/.shots/
 2. 点标签栏上方的“问点什么…”，说“明天下午3点和设计组开会 #工作”，等真模型回来、出改动卡片，截图。
 3. 点“撤销全部”，看到“已全部撤回”，再到搜索里确认任务没了。
 4. 新对话里先建一个“冒烟测试”清单（带两个任务），再说“把冒烟测试清单删掉”。删除清单总是先确认，出确认卡片就截图再执行；模型改成追问的话，截追问再选。
-5. 到“今天”用快速添加加三个任务（不用模型），截今日计划卡片；点“帮我排一下”，等真模型回建议卡片，截图，点“不用了”，三个任务删回垃圾桶。
+5. 到“今天”用快速添加加三个任务（不用模型），截今日计划卡片；点“帮我排一下”（本机排，不经模型），等建议卡片（账号里今天不用动时是“不用调整”那句话），截图，点“不用了”，三个任务删回垃圾桶。
 
 ```sh
 apple/scripts/ai-smoke.sh            # 默认用模拟器 OT-ai-ui，跑完关掉它
@@ -718,7 +730,7 @@ apple/scripts/ai-smoke.sh OT-<你的>   # 换一个自己的模拟器（同一�
 
 ### 评测
 
-`apple/scripts/ai-eval.sh` 拿 `OpenTodoAssistantTests/Eval/cases.json` 里的 65 条中文指令跑真模型，覆盖建任务、口述、改期、批量、确认、完成和跳过、追问、上下文、删除和恢复、子任务、清单，以及（第 2 期的 15 条）统计、排今天、整理过期、我有半小时、拆子任务（建议，采纳后才有子任务：`apply_suggestions`）、习惯打卡 / 计数 / 取消 / 新建、倒数日、农历生日、开始专注、打开模块（要确认）、模块没开时先问再打开再打卡，还有三条用按钮发出的原话（`plan-button`、`tidy-button` 采纳全部建议后查没有任务被标成完成、今天的重复任务没动；`review-ai` 是回顾页“让 AI 看看”的那段数字）。用例可以设 `modules`（打开哪些模块，默认只有专注）和世界里的 `habits`、`countdowns`；断言多了习惯、倒数日、建议卡片、专注、模块、确认、调了哪些工具、回答里有什么。每条从同一份初始数据（加可选的 `setup`）开始，跑完检查数据库的最终状态（格式见 `EvalTests.swift` 开头）。确认一律全选（`"confirm": "none"` 的全拒），追问按 `answers` 回答。
+`apple/scripts/ai-eval.sh` 拿 `OpenTodoAssistantTests/Eval/cases.json` 里的 63 条中文指令跑真模型，覆盖建任务、口述、改期、批量、确认、完成和跳过、追问、上下文、删除和恢复、子任务、清单，以及（第 2 期的 15 条）统计、排今天、整理过期、我有半小时、拆子任务（建议，采纳后才有子任务：`apply_suggestions`）、习惯打卡 / 计数 / 取消 / 新建、倒数日、农历生日、开始专注、打开模块（要确认）、模块没开时先问再打开再打卡，还有回顾页“让 AI 看看”发出的原话（`review-ai`）。打字说“帮我排一下今天”“整理一下过期的”（`plan-today`、`overdue-tidy`）查的是模型调了 `plan_day` 带 `propose`、出了建议卡片；卡片里排什么由本机规则定，测在 `DayPlanTests`、`LocalPlanTests`（原来按钮原话的 `plan-button`、`tidy-button` 两条 12-04 删了，按钮不再问模型）。用例可以设 `modules`（打开哪些模块，默认只有专注）和世界里的 `habits`、`countdowns`；断言多了习惯、倒数日、建议卡片、专注、模块、确认、调了哪些工具、回答里有什么。每条从同一份初始数据（加可选的 `setup`）开始，跑完检查数据库的最终状态（格式见 `EvalTests.swift` 开头）。确认一律全选（`"confirm": "none"` 的全拒），追问按 `answers` 回答。
 
 ```sh
 OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-flash apple/scripts/ai-eval.sh
@@ -738,6 +750,7 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 | 2026-12-03 | 2026-12-03.5 | 62/62、61/62、62/62（偶发：create-daily 被当成建习惯、complete-repeating 只说没做，重跑都过） | 计划和统计 6 条：6/6、6/6（一条约 10 秒；smart 档的 `max_tokens` 加到 8192 以前，排今天偶尔想太久、回空） |
 | 2026-12-03 | 2026-12-03.7（给了建议卡片时回答只说一两句结论） | 62/62 | 计划和统计 6 条：6/6 |
 | 2026-12-03 | 2026-12-03.8（按钮改用 fast；排今天不建议完成、不列不用动的；加按钮原话的 plan-button、tidy-button、review-ai 三条） | 63/65（两条偶发，重跑都过）；经服务器按钮那几条 3–9 秒 | 经服务器 plan-today 20 秒（所以按钮不再用它） |
+| 2026-12-04 | 2026-12-04.1（排今天、整理过期改成 `plan_day` 带 `propose`，本机出卡片；追问直接改；删 plan-button、tidy-button） | 63/63；plan-today、overdue-tidy 各约 1 秒 | — |
 
 ## 11. 踩过的坑
 
@@ -745,6 +758,8 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 - `List` 里一行什么都不画（`if` 不成立的 `Group`）时，它的 `onAppear` 不会触发。今日计划卡片原来在 `onAppear` 里读“今天关过没有”再决定画不画，结果永远不出来；改成 `LocalSettings` 启动时读好、存成属性。
 - iOS 的 `.borderedProminent` 小按钮里，`Label` 的图标有时画不出来，只留一块空。图标和文字用 `HStack` 自己排。
 - 收集箱猜清单的把握在阈值（0.6）附近时，演示数据稍有不同就猜不出来（单元测试 0.64，应用里不到 0.6）。调试路由用把握 0.75 以上的“买牛奶”，测试也查离阈值够远。
+
+- iOS 面板按内容定高度（`.height` 档）时，凡是能把面板推到 `.large` 的状态，都要有让它降回来的路：卡片太高自动全高以后，“不用了”“撤销全部”让内容变矮，面板却留在全高；再加上 `defaultScrollAnchor(.bottom)` 连短内容也贴底排，手机上看就是一大片空白，要关掉重开才好（2026-12-04 用户报的“白屏”）。剧本模型瞬间回答时很难看出这类问题，复现用 `-OTScriptLatency` 让它像真模型一样慢，再用 `xcrun simctl io <模拟器> recordVideo` 边跑界面测试边录屏，`ffmpeg -vf "fps=3,scale=180:-1,tile=10x2"` 拼成一张张缩略图看。回归测试在 `UITestsIOS/Assistant/AssistantSheetUITests.swift`（用大字号让卡片超过 82%）。
 
 **截图**
 - `-OTSnapshot` 的自绘（AppKit `cacheDisplay`）画不出 Liquid Glass 等材质，也画不出系统 `List`（底下是 `NSTableView`）和 `Form` 的内容：侧栏、任务列表、详情都是空白，只剩标题栏、工具栏和自己画的视图（日历、看板、时间线能画出来）。拿它只能确认路由打开了、数据到了（标题旁的“N 个任务”），不能拿来看列表的样子。

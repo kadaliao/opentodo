@@ -4,6 +4,7 @@
 // scripts' temporary one, with `-OTSeed demo`), so the cards show real rows.
 //
 //     assistant:idle        the panel, empty, over 工作 with 3 tasks picked
+//                           (what is typed gets the result's answer)
 //     assistant:listening   listening, the words coming in (a fake recogniser)
 //     assistant:thinking    a step done, waiting for the model
 //     assistant:result      tasks made and changed, the card, 接着做
@@ -37,15 +38,26 @@ public nonisolated final class ScriptedLLMClient: LLMClient {
         case respond(@Sendable (LLMRequest) -> [LLMEvent])
         /// Never answers (until cancelled).
         case hang
+
+        var hangs: Bool { if case .hang = self { true } else { false } }
     }
 
     private let state: Mutex<(steps: [Step], requests: [LLMRequest])>
     private let fallback: Step
+    /// Seconds each reply waits before it starts, its words then coming a
+    /// few characters at a time, as a real model's do (`-OTScriptLatency`);
+    /// 0: all at once.
+    private let latency: Double
 
-    public init(_ steps: [Step], fallback: Step = .events([.text("好的。"), .finished("stop")])) {
+    public init(_ steps: [Step], fallback: Step = .events([.text("好的。"), .finished("stop")]), latency: Double = 0) {
         state = Mutex((steps, []))
         self.fallback = fallback
+        self.latency = latency
     }
+
+    /// `-OTScriptLatency <seconds>` (debug routes): replies as slow as a
+    /// real model's, to see the panel while it waits and as words stream.
+    static var launchLatency: Double { UserDefaults.standard.double(forKey: "OTScriptLatency") }
 
     public var requests: [LLMRequest] { state.withLock { $0.requests } }
 
@@ -54,7 +66,32 @@ public nonisolated final class ScriptedLLMClient: LLMClient {
             s.requests.append(request)
             return s.steps.isEmpty ? fallback : s.steps.removeFirst()
         }
+        let latency = latency
         return AsyncThrowingStream { continuation in
+            if latency > 0, !step.hangs {
+                let task = Task {
+                    try? await Task.sleep(for: .seconds(latency))
+                    let events: [LLMEvent]
+                    switch step {
+                    case .events(let e): events = e
+                    case .respond(let make): events = make(request)
+                    case .fail(let error): continuation.finish(throwing: error); return
+                    case .hang: return
+                    }
+                    for e in events {
+                        guard case .text(let text) = e else { continuation.yield(e); continue }
+                        var rest = Substring(text)
+                        while !rest.isEmpty {
+                            continuation.yield(.text(String(rest.prefix(3))))
+                            rest = rest.dropFirst(3)
+                            try? await Task.sleep(for: .milliseconds(40))
+                        }
+                    }
+                    continuation.finish()
+                }
+                continuation.onTermination = { _ in task.cancel() }
+                return
+            }
             switch step {
             case .events(let events):
                 for e in events { continuation.yield(e) }
@@ -195,7 +232,10 @@ extension AssistantModel {
             ])
         case .error:
             return ("下午 3:00 给王老师回电话", [.fail(.network)])
-        case .idle, .listening, .bar, .hold, .settings, .plan, .planned:
+        case .idle:
+            // Whatever is typed gets the result's answer.
+            return debugScript(.result)
+        case .listening, .bar, .hold, .settings, .plan, .planned:
             return nil
         }
     }
@@ -215,7 +255,7 @@ extension AssistantModel {
         }
         let script = Self.debugScript(state)
         if let script {
-            let client = ScriptedLLMClient(script.steps)
+            let client = ScriptedLLMClient(script.steps, latency: ScriptedLLMClient.launchLatency)
             makeClient = { _, _ in client }
         }
         switch state {

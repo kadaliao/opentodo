@@ -179,7 +179,12 @@ public struct AssistantPanel: View {
                 onFitHeight?(sheetContentHeight + sheetBarHeight)
             }
         }
-        .defaultScrollAnchor(.bottom)
+        // Opens on, and follows, the newest; but a conversation shorter
+        // than the sheet starts at the top, so the room left over is under
+        // it, not a blank stretch above it.
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .defaultScrollAnchor(.top, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaBar(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8 * s) {

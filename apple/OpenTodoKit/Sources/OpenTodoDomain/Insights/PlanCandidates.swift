@@ -67,6 +67,9 @@ public struct PlanFactors: Sendable, Hashable {
     public var dueInDays: Int?
     /// Days overdue (by its last day; 0 for a time earlier today).
     public var overdueDays: Int?
+    /// A stretch running today (begun before today, or a day long or
+    /// more): the day it ends. Scored by that day, not as due today.
+    public var runningUntil: Day?
     public var priority: Priority = .none
     public var pinned = false
     /// Its time today (minutes after midnight): an appointment.
@@ -134,6 +137,18 @@ public func planCandidates(_ tasks: [TodoTask], now: LocalDateTime, weights w: P
                 let days = max(last.days(to: today), 0)
                 f.overdueDays = days
                 score += w.overdue + min(days, w.overdueCap) * w.overduePerDay
+            } else if last >= today && (due < today || isLongSpan(t)) && due <= today {
+                f.runningUntil = last
+                if last == today {
+                    f.dueToday = true
+                    score += w.dueToday
+                } else if today.days(to: last) == 1 {
+                    f.dueInDays = 1
+                    score += w.dueTomorrow
+                } else if today.days(to: last) == 2 {
+                    f.dueInDays = 2
+                    score += w.dueInTwoDays
+                }
             } else if due <= today && last >= today {
                 f.dueToday = true
                 score += w.dueToday
@@ -147,7 +162,7 @@ public func planCandidates(_ tasks: [TodoTask], now: LocalDateTime, weights w: P
                 if days == 2 { f.dueInDays = 2; score += w.dueInTwoDays }
             }
         }
-        let inScope = f.overdueDays != nil || f.dueToday || f.dueInDays != nil || f.pinned
+        let inScope = f.overdueDays != nil || f.dueToday || f.dueInDays != nil || f.runningUntil != nil || f.pinned
             || (t.dueDate == nil && t.priority == .high)
         guard inScope else { continue }
         switch t.priority {
@@ -202,11 +217,15 @@ public struct WorkHours: Sendable, Hashable {
 /// The busy stretches of `day`: tasks with a time on that day (their span,
 /// or `pointMinutes` for one without), spans from the day before reaching
 /// into it, clipped to the day. Trashed and given-up tasks are left out;
-/// finished ones still took the time. Merged, in order.
+/// finished ones still took the time. A span of a whole day or more
+/// (“12月3日 16:00 到 12月10日 17:00”) is a stretch to get something done
+/// in, not an appointment: it takes none of the days' time. Merged, in
+/// order.
 public func busySlots(_ tasks: [TodoTask], on day: Day, pointMinutes: Int = 30) -> [TimeSlot] {
     var slots: [TimeSlot] = []
     for t in tasks where t.deletedAt == nil && t.trashedAt == nil && t.status != .wontDo {
         guard let due = t.dueDate, let time = t.dueTime else { continue }
+        if let d = t.duration, d >= minutesPerDay { continue }
         let start = LocalDateTime(due, minute: time)
         let end = start + (t.duration ?? pointMinutes)
         let dayStart = LocalDateTime(day), dayEnd = LocalDateTime(day + 1)

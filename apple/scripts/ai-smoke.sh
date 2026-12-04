@@ -3,7 +3,8 @@
 # (https://todo.liaoxingyi.com) and its model: AssistantSmokeUITests signs
 # in, says “明天下午3点和设计组开会 #工作”, undoes it, has a list deleted
 # (which asks first), then adds three tasks for today and presses 今日计划's
-# 帮我排一下 (a suggestion card; 不用了, the tasks go to the trash) —
+# 帮我排一下 (worked out on the device: a suggestion card, or “不用调整”;
+# 不用了, the tasks go to the trash) —
 # docs/apple.md §10, “端到端”.
 #
 #   apple/scripts/ai-smoke.sh [simulator name]      (default OT-ai-ui)

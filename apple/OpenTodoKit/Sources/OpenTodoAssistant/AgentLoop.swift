@@ -280,6 +280,58 @@ public actor AssistantSession {
         return TurnResult(turn: turn, changeSet: set, remaining: nil, text: set.summary, error: nil)
     }
 
+    // MARK: Plans worked out on the device
+
+    /// 帮我排一下 / 整理过期 from a button: the plan (`LocalPlan.swift`) as a
+    /// turn of its own, a suggestion card and a sentence, without asking the
+    /// model. `command` is what the panel shows for it; the history gets it
+    /// and the card in words, for what is said next.
+    public func offer(_ kind: LocalPlanKind, command: String, context: AssistantContext) -> AsyncStream<AgentEvent> {
+        let (stream, events) = AsyncStream.makeStream(of: AgentEvent.self)
+        let turn = TurnID()
+        guard running == nil else {
+            events.yield(.failed(.inProgress))
+            events.yield(.turnFinished(TurnResult(turn: turn, changeSet: ChangeSet(turn: turn), remaining: nil, text: "", error: .inProgress)))
+            events.finish()
+            return stream
+        }
+        let now = clock()
+        if let last = lastActivity, now.timeIntervalSince(last) > idleTimeout { reset() }
+        lastActivity = now
+        executor.context = context
+        runningTurn = turn
+        running = Task { await self.runOffer(turn, kind, command, events) }
+        return stream
+    }
+
+    private func runOffer(_ turn: TurnID, _ kind: LocalPlanKind, _ command: String, _ events: AsyncStream<AgentEvent>.Continuation) async {
+        var failure: AssistantError?
+        var text = ""
+        do {
+            executor.data = try await repo.database.readTaskData()
+            let plan = executor.localPlan(kind)
+            let step = AgentStep(id: "plan-\(turn)", tool: ToolName.planDay.rawValue, label: plan.label)
+            events.yield(.stepStarted(step))
+            events.yield(.stepFinished(step))
+            if !plan.drafts.isEmpty { events.yield(.suggestion(card(plan.title, plan.drafts))) }
+            text = plan.summary
+            events.yield(.text(text))
+            history.append(.user(command))
+            history.append(.assistant(plan.detail))
+            trimHistory()
+        } catch {
+            failure = AssistantError(error)
+        }
+        lastActivity = clock()
+        let changes = ChangeSet(turn: turn)
+        turns[turn] = changes
+        running = nil
+        runningTurn = nil
+        if let failure { events.yield(.failed(failure)) }
+        events.yield(.turnFinished(TurnResult(turn: turn, changeSet: changes, remaining: nil, text: text, error: failure)))
+        events.finish()
+    }
+
     // MARK: The loop
 
     private func runTurn(_ turn: TurnID, _ text: String, _ context: AssistantContext, _ tier: LLMTier,
@@ -410,22 +462,27 @@ public actor AssistantSession {
             }
             let content = reply.map { JSONValue.fields([("answer", .string($0))]).encoded() } ?? #"{"error":"用户没有回答"}"#
             outcome = ToolOutcome(content: content, isError: reply == nil, label: "追问 · \(question)")
-        case .suggest(let title, let drafts):
-            let card = SuggestionCard(id: UUID(), title: title, items: drafts.enumerated().map {
-                SuggestionItem(id: $0.offset, summary: $0.element.summary, reason: $0.element.reason)
-            })
-            suggestions[card.id] = drafts
-            events.yield(.suggestion(card))
+        case .suggest(let title, let drafts, let note):
+            events.yield(.suggestion(card(title, drafts)))
             outcome = ToolOutcome(
                 content: JSONValue.fields([
                     ("shown", .int(drafts.count)),
-                    ("note", .string("建议已经显示给用户，用户采纳后才会执行；不要再用写工具去执行它们")),
+                    ("note", .string("建议已经显示给用户，用户采纳后才会执行；不要再用写工具去执行它们" + (note.map { "。\($0)" } ?? ""))),
                 ]).encoded(),
                 label: "建议 · \(drafts.count) 条"
             )
         }
         events.yield(.stepFinished(AgentStep(id: call.id, tool: call.name, label: outcome.label, isError: outcome.isError)))
         return outcome.content
+    }
+
+    /// A suggestion card for `drafts`, kept until it's applied.
+    private func card(_ title: String, _ drafts: [SuggestionDraft]) -> SuggestionCard {
+        let card = SuggestionCard(id: UUID(), title: title, items: drafts.enumerated().map {
+            SuggestionItem(id: $0.offset, summary: $0.element.summary, reason: $0.element.reason)
+        })
+        suggestions[card.id] = drafts
+        return card
     }
 
     /// Drops the oldest turns beyond `maxHistoryMessages`, whole turns only

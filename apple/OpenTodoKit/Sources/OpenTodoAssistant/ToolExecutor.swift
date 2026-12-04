@@ -196,7 +196,8 @@ enum ToolPlan: Sendable {
     case done(ToolOutcome)
     case write(WriteBatch)
     case ask(question: String, options: [String])
-    case suggest(title: String, items: [SuggestionDraft])
+    /// `note`: what the model is told besides that the card is shown.
+    case suggest(title: String, items: [SuggestionDraft], note: String? = nil)
 }
 
 /// A suggestion before it's shown: a write tool call kept for later.
@@ -290,7 +291,12 @@ final class ToolExecutor {
             case .suggestChanges: return try suggest(args)
             case .getStats: return .done(try await getStats(args))
             case .getSchedule: return .done(try getSchedule(args))
-            case .planDay: return .done(try planDay(args))
+            case .planDay:
+                if let p = args["propose"]?.stringValue {
+                    guard let kind = LocalPlanKind(rawValue: p) else { throw ToolError("propose 只能是 today 或 overdue") }
+                    return proposePlan(kind)
+                }
+                return .done(try planDay(args))
             case .listHabitsCountdowns: return .done(try await listHabitsCountdowns(args))
             case .habitCheckin: return try await habitCheckin(args)
             case .manageHabitsCountdowns: return try await manageHabitsCountdowns(args)

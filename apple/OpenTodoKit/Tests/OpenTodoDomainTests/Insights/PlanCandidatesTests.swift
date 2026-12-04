@@ -77,6 +77,8 @@ struct PlanCandidatesTests {
             TodoTask(id: "tomorrow", dueDate: today + 1, dueTime: 9 * 60, duration: 120),
             // A night span from yesterday reaching into the morning.
             TodoTask(id: "night", dueDate: today - 1, dueTime: 22 * 60, duration: 11 * 60 + 30),
+            // A week to get something done in: no time taken on any day.
+            TodoTask(id: "week", dueDate: today - 1, dueTime: 16 * 60, duration: 7 * 24 * 60 + 60),
         ]
         let busy = busySlots(tasks, on: today)
         #expect(busy == [TimeSlot(start: 0, end: 570), TimeSlot(start: 660, end: 690), TimeSlot(start: 720, end: 810),
@@ -88,6 +90,7 @@ struct PlanCandidatesTests {
         ])
         // Tomorrow, from the start of the working hours; custom hours.
         #expect(freeSlots(tasks, on: today + 1, now: insightsNow) == [TimeSlot(start: 660, end: 1080)])
+        #expect(busySlots(tasks, on: today + 3) == [])
         #expect(freeSlots(tasks, on: today + 1, now: insightsNow, hours: WorkHours(start: 8 * 60, end: 12 * 60)) ==
             [TimeSlot(start: 480, end: 540), TimeSlot(start: 660, end: 720)])
         // Rounded up to 5 minutes; short gaps dropped; past days have none.
