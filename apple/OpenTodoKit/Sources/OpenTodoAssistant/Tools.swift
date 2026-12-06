@@ -195,16 +195,16 @@ public enum AssistantTools {
         """#),
         ToolSpec(name: .askUser, description: "真有歧义、没法决定时问用户一句。选项会显示成按钮。", parameters: #"""
         {"type": "object", "properties": {
-            "question": {"type": "string"},
-            "options": {"type": "array", "items": {"type": "string"}, "description": "2 到 5 个选项"}
+            "question": {"type": "string", "description": "一句话，越短越好"},
+            "options": {"type": "array", "items": {"type": "string"}, "description": "2 到 5 个选项，每个几个字"}
         }, "required": ["question"]}
         """#),
         ToolSpec(name: .suggestChanges, description: "给出建议，先不改：显示成建议卡片，用户勾选采纳后才执行。每条建议带一次写工具的调用和一句理由。排今天、过期整理、拆子任务（edit_subtasks 的 add）都用它。", parameters: #"""
         {"type": "object", "properties": {
             "title": {"type": "string", "description": "卡片标题"},
             "items": {"type": "array", "items": {"type": "object", "properties": {
-                "summary": {"type": "string", "description": "这条建议，一句话"},
-                "reason": {"type": "string", "description": "理由，一句话"},
+                "summary": {"type": "string", "description": "这条建议，15 个字以内，比如“交报销单挪到今天”"},
+                "reason": {"type": "string", "description": "理由，15 个字以内，只写 summary 里没有的，比如“过期 3 天、高优先级”"},
                 "tool": {"type": "string", "enum": ["create_tasks", "update_tasks", "complete_tasks", "trash_tasks", "edit_subtasks", "manage_lists"]},
                 "arguments": {"type": "object", "description": "传给这个工具的参数"}
             }, "required": ["summary", "tool", "arguments"]}}

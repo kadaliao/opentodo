@@ -230,7 +230,7 @@ struct ReviewScreen: View {
                 Image(systemName: "sparkles").foregroundStyle(Palette.accent)
                 Text("让 AI 看看").uiFont(.headline)
             }
-            Text("把上面的汇总数字（不是任务明细）发给 AI，回三条观察和三条建议；建议可以一键采纳。用一次 AI。")
+            Text("把上面的汇总数字（不是任务明细）发给 AI，回最多三条要注意的和怎么做，能落到任务上的可以一键采纳。用一次 AI。")
                 .uiFont(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

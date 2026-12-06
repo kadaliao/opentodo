@@ -83,33 +83,23 @@ extension AssistantModel {
     static func reviewScript(_ summary: ReviewSummary) -> [ScriptedLLMClient.Step] {
         typealias C = ScriptedLLMClient
         let s = summary.stats
-        var observations = ["\(summary.period.label)完成 \(s.completed) 件" + (summary.completedNote.map { "，\($0)" } ?? "") + "。"]
-        if let rate = summary.onTimePercent {
-            observations.append(summary.stats.onTime.onTime == summary.stats.onTime.dated
-                ? "有日期的 \(summary.stats.onTime.dated) 件全部按时完成，日期定得比较实在。"
-                : "按时完成率 \(rate)（\(summary.onTimeNote)），晚了的多是本来就过期的。")
-        } else {
-            observations.append("这段时间完成的大多没有日期，看不出按不按时。")
-        }
-        observations.append((s.peakHour.map { "完成最多在 \($0) 点前后；" } ?? "")
-            + "过期 7 天以上的有 \(s.longOverdue.count) 件，收集箱里放了 30 天以上的有 \(s.oldInInbox.count) 件。")
+        // The shape the prompt asks for: at most three, one line each, problem then what to do.
         let advice = [
-            "过期最久的几件先定个日子，或者干脆清掉日期（下面的卡片可以直接采纳）。",
-            s.peakHour.map { "重要的事排在 \($0) 点前后做，那是你最能完成事情的时候。" } ?? "给重要的事排一个固定的时间段。",
-            "每周日花 10 分钟清一次收集箱，放久了的要么定清单，要么删掉。",
+            "过期 7 天以上的 \(s.longOverdue.count) 件：定个日子，或清掉日期。",
+            s.peakHour.map { "你多在 \($0) 点前后完成：重要的事排在那时。" } ?? "完成的大多没日期：重要的事定个时间。",
+            s.oldInInbox.isEmpty ? "新增的先进收集箱：每周日清一次。" : "收集箱有 \(s.oldInInbox.count) 件放了 30 天以上：周日清一次。",
         ]
-        let text = "三条观察：\n" + observations.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
-            + "\n\n三条建议：\n" + advice.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+        let text = advice.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
         return [
             .events(C.call("find_tasks", #"{"date":["overdue"],"status":"open"}"#) + [.finished("tool_calls")]),
             .respond { request in
                 let found = Dictionary(C.lastTasks(request).map { ($0.title, $0.ref) }, uniquingKeysWith: { a, _ in a })
                 var items: [String] = []
                 if let r = found["整理家里的旧衣服"] {
-                    items.append(#"{"summary":"“整理家里的旧衣服”清掉日期","reason":"过期 12 天了，不是非做不可","tool":"update_tasks","arguments":{"updates":[{"task":"\#(r)","clear_date":true}]}}"#)
+                    items.append(#"{"summary":"“整理家里的旧衣服”清掉日期","reason":"过期 12 天，不急","tool":"update_tasks","arguments":{"updates":[{"task":"\#(r)","clear_date":true}]}}"#)
                 }
                 if let r = found["申报个税专项扣除"] {
-                    items.append(#"{"summary":"“申报个税专项扣除”排到明天上午10点","reason":"有截止日，给它一个确定的时间","tool":"update_tasks","arguments":{"updates":[{"task":"\#(r)","when":"明天上午10点"}]}}"#)
+                    items.append(#"{"summary":"“申报个税专项扣除”排到明天上午10点","reason":"有截止日，定个时间","tool":"update_tasks","arguments":{"updates":[{"task":"\#(r)","when":"明天上午10点"}]}}"#)
                 }
                 if let r = found["评审设计稿的第二版"] {
                     items.append(#"{"summary":"“评审设计稿的第二版”设成今天","reason":"高优先级，已经过期 2 天","tool":"update_tasks","arguments":{"updates":[{"task":"\#(r)","when":"今天"}]}}"#)

@@ -4,6 +4,7 @@ CLAUDE.local.md
 # Swift (apple/)
 apple/OpenTodo.xcodeproj/
 apple/.derived/
+apple/.derived-*/
 apple/OpenTodoKit/.build/
 apple/OpenTodoKit/.swiftpm/
 DerivedData/

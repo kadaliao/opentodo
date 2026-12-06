@@ -54,12 +54,12 @@ enum PlanRequests {
     static func tidy(_ overdue: Int) -> String { "整理 \(overdue) 个过期的任务" }
 
     static func split(_ title: String) -> (sent: String, shown: String) {
-        ("把打开的这个任务“\(title)”拆成 3 到 7 个子任务，每步一句话、能直接动手。用建议卡片给我，先不要改。",
+        ("把打开的这个任务“\(title)”拆成 3 到 7 个子任务，每步一个短标题（10 个字以内）、能直接动手。用建议卡片给我，先不要改。",
          "拆成子任务：\(title)")
     }
 
     static func next(minutes: Int) -> (sent: String, shown: String) {
-        ("我有 \(minutes) 分钟，现在做什么好？按剩下的时间、优先级和截止时间挑 1 到 3 件，说一句理由。",
+        ("我有 \(minutes) 分钟，现在做什么好？按剩下的时间、优先级和截止时间挑 1 到 3 件，每件一行：标题和几个字的理由。",
          "我有 \(minutes) 分钟，做什么好")
     }
 }

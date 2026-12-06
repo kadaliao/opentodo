@@ -137,7 +137,7 @@ struct ReviewSummary {
         let overdue = s.overdueByList.prefix(6).map { "\(listNames[$0.key] ?? $0.key) \($0.count)" }
         if !overdue.isEmpty { lines.append("现在过期的按清单：" + overdue.joined(separator: "、")) }
         lines.append("过期 7 天以上的 \(s.longOverdue.count) 件，收集箱里放了 30 天以上的 \(s.oldInInbox.count) 件；还没完成的一共 \(s.openNow) 件")
-        lines.append("请根据这些数字给我三条观察和三条建议，每条一两句话。能落到具体任务上的建议用建议卡片给出，先不要改。")
+        lines.append("根据这些数字，用最多三行告诉我最该注意的问题和怎么做，每行一句、30 个字以内。这些数字我在页面上看得到，不用复述。能落到具体任务上的改动另外用建议卡片给出，先不要改。")
         return lines.joined(separator: "\n")
     }
 

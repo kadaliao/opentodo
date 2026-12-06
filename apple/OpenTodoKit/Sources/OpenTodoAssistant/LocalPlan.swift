@@ -101,13 +101,13 @@ extension ToolExecutor {
         case .moveTo(let day):
             let target = dateLabel(day, today: today)
             if kind == .overdue { return overdue + "，\(target)事少" }
-            let full = "今天已经排满 \(plan.capacity) 件"
-            let load = step.dayLoad.map { $0 == 0 ? "，\(target)还没有安排" : "，\(target)只有 \($0) 件" } ?? ""
-            return step.factors.overdueDays != nil ? "\(overdue)，\(full)\(load)" : "\(full)，这件排在后面\(load)"
+            let full = "今天已满 \(plan.capacity) 件"
+            let load = step.dayLoad.map { $0 == 0 ? "，\(target)还空着" : "，\(target)只有 \($0) 件" } ?? ""
+            return step.factors.overdueDays != nil ? "\(overdue)，\(full)\(load)" : "\(full)\(load)"
         case .clearDate:
-            return "\(overdue)了，先去掉日期，想做时再排"
+            return "\(overdue)，先去掉日期"
         case .skip:
-            return "重复任务过期了，这次跳过，下一次照常"
+            return "重复任务，跳过这次，下次照常"
         }
     }
 
@@ -115,23 +115,22 @@ extension ToolExecutor {
         let n = plan.today.count
         var text: String
         if plan.steps.isEmpty {
-            text = "今天 \(n) 件" + (plan.pace.map { "，在你平时一天的量（\($0.label)）以内" } ?? "") + "，不用调整。"
+            text = "今天 \(n) 件，不用调整。"
         } else {
-            text = "今天排 \(n) 件" + (plan.pulledIn > 0 ? "，其中 \(plan.pulledIn) 件从过期里拉进来" : "")
+            // The pace is on the 今日计划 card already; only say it when it's a guess.
+            text = "今天排 \(n) 件" + (plan.pulledIn > 0 ? "，其中 \(plan.pulledIn) 件是过期的" : "")
             var rest: [String] = []
             if plan.movedLater > 0 { rest.append("\(plan.movedLater) 件挪到以后") }
-            if plan.cleared > 0 { rest.append("\(plan.cleared) 件过期一个月以上，建议去掉日期") }
-            if plan.skipped > 0 { rest.append("\(plan.skipped) 件重复任务跳过这次") }
+            if plan.cleared > 0 { rest.append("\(plan.cleared) 件去掉日期") }
+            if plan.skipped > 0 { rest.append("\(plan.skipped) 件跳过这次") }
             if !rest.isEmpty { text += "；" + rest.joined(separator: "，") }
-            text += "。" + (plan.pace.map { "按你平时一天完成 \($0.label)来排。" }
-                ?? "最近完成记录太少，先按一天 \(defaultDayCapacity) 件排。")
+            text += "。" + (plan.pace == nil ? "记录太少，先按一天 \(defaultDayCapacity) 件排。" : "")
         }
         if let first = plan.running.first, let t = data.tasks.first(where: { $0.id == first }), let due = t.dueDate {
             let end = spanLastDay(due, t.dueTime, t.duration)
             text += "“\(t.title)”" + (plan.running.count > 1 ? "等 \(plan.running.count) 件" : "")
-                + "还在进行中（到\(dateLabel(end, today: today))），没动。"
+                + "还在进行（到\(dateLabel(end, today: today))），没动。"
         }
-        if !plan.steps.isEmpty { text += "勾掉不想要的再采纳，要改哪件直接跟我说。" }
         return text
     }
 
@@ -139,10 +138,10 @@ extension ToolExecutor {
         guard !plan.steps.isEmpty else { return "没有过期的任务。" }
         var parts: [String] = []
         let moved = plan.pulledIn + plan.movedLater
-        if moved > 0 { parts.append("\(moved) 件按以后几天的空闲摊开") }
-        if plan.cleared > 0 { parts.append("\(plan.cleared) 件放了一个月以上，建议去掉日期") }
-        if plan.skipped > 0 { parts.append("\(plan.skipped) 件是重复任务，跳过这次") }
-        return "过期 \(plan.steps.count) 件：" + parts.joined(separator: "，") + "。勾掉不想要的再采纳。"
+        if moved > 0 { parts.append("\(moved) 件摊到最近几天") }
+        if plan.cleared > 0 { parts.append("\(plan.cleared) 件去掉日期") }
+        if plan.skipped > 0 { parts.append("\(plan.skipped) 件跳过这次") }
+        return "过期 \(plan.steps.count) 件：" + parts.joined(separator: "，") + "。"
     }
 
     /// `plan_day` with `propose`: the card, or nothing to change.

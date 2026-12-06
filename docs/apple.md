@@ -647,6 +647,7 @@ index.guess("买橙子")                                          // .list?.key 
 ### 模型和请求的约定
 
 - 系统提示不变；上下文是历史后面单独一条 system 消息，**不放进系统提示**，这样服务商的前缀缓存一直能命中。
+- 回答要短（系统提示的“回答：越短越好”，2026-12-06 起）：第一句就是结果；不开场、不复述用户的话、不讲调了什么工具、不收尾（“想改可以跟我说”）；改动和建议都在卡片上，文字里不再一个个列；替用户做了决定（没说日期、定在明天）用几个字点明；否定、数字、日期、任务标题照原样，没做成的一定说。参考了 caveman 这类精简输出的技能，只拿了这几条；它省略语法、写文言那套是给开发者省 token 的，普通用户读着更累，没用。本机排计划的话（`LocalPlan`）和按钮发出的原话（拆子任务每步 10 字以内，回顾最多三行、每行 30 字以内、不复述页面上的数字）照同样的标准写。评测每条都查回答的字数（见“评测”）。
 - 应用里一律用 fast 档（`send(_:context:tier:)`）。计划、复盘原来用 smart 档（带思考），经服务器“帮我排一下”要 20 秒以上，fast 档 3–8 秒、建议一样好（`plan_day` 已经把数算好了），2026-12-03 起按钮也改成 fast；12-04 起“帮我排一下”和“整理过期”干脆不问模型（同一份数据模型三次给三样，有的明显不合理：把一周的窗口当今天到期、把本来排在今天的挪走），在本机按规则排（`AssistantSession.offer`），模型只管之后的追问；smart 档留给自定义服务和评测。`max_tokens` fast 档 2048，smart 档 8192（`smartMaxTokens`；思考也算在里面，排今天这种想得长，2048 会被截断、回空；服务端再按自己的上限截）。
 - smart 档在服务端开着 DeepSeek 的思考模式：流里的 `reasoning_content` 拼起来存在那条 assistant 消息上，下一次请求原样带回去（不带上游回 400）。fast 档没有这个字段就不带。
 - 不发 `tool_choice`（不用 `required`，也不指定工具）。
@@ -683,7 +684,7 @@ index.guess("买橙子")                                          // .list?.key 
 - 新建任务的改动标记带时间（“明天, 下午3:00”），和修改的标记一样用 `fullDueLabel`。
 - 调试剧本的回答从这一轮工具真正返回的结果拼出来（`ScriptedLLMClient.toolErrors` / `doneCount`），日期只用“明天”“后天”这种哪天截图都一样的说法；`AssistantModelTests` 检查回答、改动行和数据对得上。
 
-调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）、`plan`（“今天”和今日计划卡片）、`planned`（点了“帮我排一下”的建议卡片，和应用里一样本机排的）。另有 `review`（回顾）、`review:ai`（“让 AI 看看”回来的三条观察、三条建议和建议卡片）、`quickadd:guess`（收集箱里打了“买牛奶”，行尾“→ 购物”；手机上打开添加任务的弹窗）。这几个先往演示数据里加五周的完成记录、两件过期很久的、一件在收集箱放了 41 天的（`DemoData.seedHistory`），剧本的话从屏幕上同一份数字拼出来。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
+调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）、`plan`（“今天”和今日计划卡片）、`planned`（点了“帮我排一下”的建议卡片，和应用里一样本机排的）。另有 `review`（回顾）、`review:ai`（“让 AI 看看”回来的最多三行“问题：怎么做”和建议卡片）、`quickadd:guess`（收集箱里打了“买牛奶”，行尾“→ 购物”；手机上打开添加任务的弹窗）。这几个先往演示数据里加五周的完成记录、两件过期很久的、一件在收集箱放了 41 天的（`DemoData.seedHistory`），剧本的话从屏幕上同一份数字拼出来。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
 
 ```sh
 OT_TIME=10:30 apple/scripts/shot.sh macos assistant:result apple/.shots/mac-result.png      # 要屏幕录制权限，屏幕不能锁
@@ -730,14 +731,14 @@ apple/scripts/ai-smoke.sh OT-<你的>   # 换一个自己的模拟器（同一�
 
 ### 评测
 
-`apple/scripts/ai-eval.sh` 拿 `OpenTodoAssistantTests/Eval/cases.json` 里的 63 条中文指令跑真模型，覆盖建任务、口述、改期、批量、确认、完成和跳过、追问、上下文、删除和恢复、子任务、清单，以及（第 2 期的 15 条）统计、排今天、整理过期、我有半小时、拆子任务（建议，采纳后才有子任务：`apply_suggestions`）、习惯打卡 / 计数 / 取消 / 新建、倒数日、农历生日、开始专注、打开模块（要确认）、模块没开时先问再打开再打卡，还有回顾页“让 AI 看看”发出的原话（`review-ai`）。打字说“帮我排一下今天”“整理一下过期的”（`plan-today`、`overdue-tidy`）查的是模型调了 `plan_day` 带 `propose`、出了建议卡片；卡片里排什么由本机规则定，测在 `DayPlanTests`、`LocalPlanTests`（原来按钮原话的 `plan-button`、`tidy-button` 两条 12-04 删了，按钮不再问模型）。用例可以设 `modules`（打开哪些模块，默认只有专注）和世界里的 `habits`、`countdowns`；断言多了习惯、倒数日、建议卡片、专注、模块、确认、调了哪些工具、回答里有什么。每条从同一份初始数据（加可选的 `setup`）开始，跑完检查数据库的最终状态（格式见 `EvalTests.swift` 开头）。确认一律全选（`"confirm": "none"` 的全拒），追问按 `answers` 回答。
+`apple/scripts/ai-eval.sh` 拿 `OpenTodoAssistantTests/Eval/cases.json` 里的 63 条中文指令跑真模型，覆盖建任务、口述、改期、批量、确认、完成和跳过、追问、上下文、删除和恢复、子任务、清单，以及（第 2 期的 15 条）统计、排今天、整理过期、我有半小时、拆子任务（建议，采纳后才有子任务：`apply_suggestions`）、习惯打卡 / 计数 / 取消 / 新建、倒数日、农历生日、开始专注、打开模块（要确认）、模块没开时先问再打开再打卡，还有回顾页“让 AI 看看”发出的原话（`review-ai`）。打字说“帮我排一下今天”“整理一下过期的”（`plan-today`、`overdue-tidy`）查的是模型调了 `plan_day` 带 `propose`、出了建议卡片；卡片里排什么由本机规则定，测在 `DayPlanTests`、`LocalPlanTests`（原来按钮原话的 `plan-button`、`tidy-button` 两条 12-04 删了，按钮不再问模型）。用例可以设 `modules`（打开哪些模块，默认只有专注）和世界里的 `habits`、`countdowns`；断言多了习惯、倒数日、建议卡片、专注、模块、确认、调了哪些工具、回答里有什么、回答多长（`reply_max`，不算空白的字数；没写的用例按 `Eval.defaultReplyMax` 40 字查，统计、查询、口述几件、回顾单独放宽到 50–120）。每条从同一份初始数据（加可选的 `setup`）开始，跑完检查数据库的最终状态（格式见 `EvalTests.swift` 开头）。确认一律全选（`"confirm": "none"` 的全拒），追问按 `answers` 回答。
 
 ```sh
 OT_AI_BASE_URL=https://api.deepseek.com/v1 OT_AI_KEY=… OT_AI_MODEL=deepseek-flash apple/scripts/ai-eval.sh
 apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 ```
 
-要花钱：不设 `OT_AI_EVAL=1`（脚本会设）和这三个变量时 `swift test` 自动跳过，只检查用例格式和断言检查器。可选：`OT_AI_SMART_MODEL`、`OT_AI_TIER=smart`、`OT_AI_EXTRA`（JSON，合并进请求体）、`OT_AI_EVAL_MIN`（低于这个通过率算失败）。每条打 ✓ / ✗、用时和原因，最后一行是通过率，详细报告写到 `apple/.derived/ai-eval.json`（每条的用时 `seconds`、步骤、改动、建议和回答）。
+要花钱：不设 `OT_AI_EVAL=1`（脚本会设）和这三个变量时 `swift test` 自动跳过，只检查用例格式和断言检查器。可选：`OT_AI_SMART_MODEL`、`OT_AI_TIER=smart`、`OT_AI_EXTRA`（JSON，合并进请求体）、`OT_AI_EVAL_MIN`（低于这个通过率算失败）。每条打 ✓ / ✗、用时和原因，最后两行是通过率和回答的平均、总共、最长字数，详细报告写到 `apple/.derived/ai-eval.json`（每条的用时 `seconds`、步骤、改动、建议、回答和字数 `reply_chars`）。
 
 要连带服务端一起测（应用实际走的路：会话令牌、额度、服务端的模型和额外参数），改设 `OT_AI_BASE_URL=<服务器地址> OT_AI_SERVER_TOKEN=<登录令牌>`，不用 `OT_AI_KEY` 和 `OT_AI_MODEL`；每次请求都占这个账号当天的额度。
 
@@ -750,7 +751,8 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 | 2026-12-03 | 2026-12-03.5 | 62/62、61/62、62/62（偶发：create-daily 被当成建习惯、complete-repeating 只说没做，重跑都过） | 计划和统计 6 条：6/6、6/6（一条约 10 秒；smart 档的 `max_tokens` 加到 8192 以前，排今天偶尔想太久、回空） |
 | 2026-12-03 | 2026-12-03.7（给了建议卡片时回答只说一两句结论） | 62/62 | 计划和统计 6 条：6/6 |
 | 2026-12-03 | 2026-12-03.8（按钮改用 fast；排今天不建议完成、不列不用动的；加按钮原话的 plan-button、tidy-button、review-ai 三条） | 63/65（两条偶发，重跑都过）；经服务器按钮那几条 3–9 秒 | 经服务器 plan-today 20 秒（所以按钮不再用它） |
-| 2026-12-04 | 2026-12-04.1（排今天、整理过期改成 `plan_day` 带 `propose`，本机出卡片；追问直接改；删 plan-button、tidy-button） | 63/63；plan-today、overdue-tidy 各约 1 秒 | — |
+| 2026-12-04 | 2026-12-04.1（排今天、整理过期改成 `plan_day` 带 `propose`，本机出卡片；追问直接改；删 plan-button、tidy-button） | 63/63；plan-today、overdue-tidy 各约 1 秒；回答平均 38 字、共 2389 字、最长 130 字（事后按报告算的） | — |
+| 2026-12-06 | 2026-12-06.3（回答越短越好；加字数检查；回顾改成最多三行） | 63/63；回答平均 21 字、共 1305 字、最长 92 字（review-ai） | — |
 
 ## 11. 踩过的坑
 

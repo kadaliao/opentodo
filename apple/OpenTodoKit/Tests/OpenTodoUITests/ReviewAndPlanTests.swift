@@ -71,7 +71,7 @@ private func makeModel() async throws -> AppModel {
         // 让 AI 看看: numbers and list names, no task's title.
         let sent = r.aiRequest
         #expect(sent.contains("完成 3 件") && sent.contains("按时完成率 50%") && sent.contains("工作 2"))
-        #expect(sent.contains("三条观察和三条建议"))
+        #expect(sent.contains("最多三行") && sent.contains("不用复述"))
         #expect(!tasks.contains { sent.contains($0.title) })
         #expect(r.aiShown == "让 AI 看看本周的回顾")
     }

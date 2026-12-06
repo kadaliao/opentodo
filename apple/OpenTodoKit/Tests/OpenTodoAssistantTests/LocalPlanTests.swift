@@ -41,8 +41,9 @@ struct LocalPlanTests {
         #expect(card.items[0].reason == "过期 3 天、高优先级，今天还排得下")
         let result = try #require(events.result)
         #expect(result.error == nil && result.changeSet.changes.isEmpty)
-        #expect(result.text.hasPrefix("今天排 5 件，其中 2 件从过期里拉进来"))
+        #expect(result.text.hasPrefix("今天排 5 件，其中 2 件是过期的"))
         #expect(result.text.contains("先按一天 5 件排"))
+        #expect(!result.text.contains("采纳"))  // the card has its own buttons
         #expect(events.finishedSteps.map(\.label) == ["计划 · 今天 5 件，4 条建议"])
         // Nothing written until it's taken.
         #expect(try await f.tasks() == before)
@@ -90,7 +91,7 @@ struct LocalPlanTests {
         #expect(card.title == "整理过期")
         #expect(Set(card.items.map(\.summary)).isSuperset(of: ["“晨跑”跳过这一次", "“学吉他”去掉日期"]))
         #expect(card.items.count == 4)
-        #expect(events.result?.text.hasPrefix("过期 4 件：2 件按以后几天的空闲摊开") == true)
+        #expect(events.result?.text == "过期 4 件：2 件摊到最近几天，1 件去掉日期，1 件跳过这次。")
     }
 
     @Test("asked in words: plan_day with propose shows the same card; nothing written")
@@ -115,6 +116,6 @@ struct LocalPlanTests {
         let f = try await Fixture()
         try await f.repo.addTask(id: "T-window", title: "给服务充值", dueDate: Day(2026, 12, 2), dueTime: 16 * 60, duration: 7 * 24 * 60 + 60)
         let events = await collect(await f.session(ScriptedClient([])).offer(.today, command: "帮我排一下今天", context: try await f.context()))
-        #expect(events.result?.text.contains("“给服务充值”还在进行中（到下周三），没动。") == true)
+        #expect(events.result?.text.contains("“给服务充值”还在进行（到下周三），没动。") == true)
     }
 }

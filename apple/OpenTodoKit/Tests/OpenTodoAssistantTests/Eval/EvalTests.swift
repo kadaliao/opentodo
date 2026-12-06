@@ -45,6 +45,9 @@
 //   { "confirmed": true | false }                        — the app asked the person to confirm something
 //   { "tools_used": ["get_stats"] }                      — these tools were called (others may be too)
 //   { "reply_contains": ["生活"] }                       — the last reply mentions one of these
+//   { "reply_max": 60 }                                  — the last reply is at most this many characters
+//                                                          (whitespace not counted); a case without one
+//                                                          gets `Eval.defaultReplyMax`: answers are a line
 //   { "task": …, "subtasks_min": 3 }                     — (with a task) at least this many subtasks
 
 import Foundation
@@ -140,6 +143,11 @@ struct EvalCase: Decodable {
 
 enum Eval {
     static let timeZone = TimeZone(identifier: "Asia/Shanghai")!
+    /// A reply longer than this fails, unless the case sets its own `reply_max`.
+    static let defaultReplyMax = 40
+
+    /// How much there is to read: characters, whitespace not counted.
+    static func replyLength(_ text: String) -> Int { text.filter { !$0.isWhitespace }.count }
 
     static func load() throws -> EvalFile {
         let url = try #require(Bundle.module.url(forResource: "cases", withExtension: "json"))
@@ -194,7 +202,7 @@ enum Eval {
         "trashed", "repeat_contains", "reminders", "subtasks", "subtasks_done", "subtask_count", "count", "exists", "emoji", "in",
         "filter", "asked", "no_changes", "navigated",
         "habit", "checked", "value", "archived", "frequency", "goal", "countdown", "type", "lunar", "suggested", "reasons",
-        "focus_started", "focus_task", "module", "on", "confirmed", "tools_used", "reply_contains", "subtasks_min",
+        "focus_started", "focus_task", "module", "on", "confirmed", "tools_used", "reply_contains", "reply_max", "subtasks_min",
     ]
 }
 
@@ -343,6 +351,10 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
     }
     if let words = a["reply_contains"]?.arrayValue?.compactMap(\.stringValue) {
         return words.contains(where: o.reply.contains) ? [] : ["回答里没有 \(words.joined(separator: " / "))：\(o.reply.prefix(80))"]
+    }
+    if let max = a["reply_max"]?.intValue {
+        let n = Eval.replyLength(o.reply)
+        return n <= max ? [] : ["回答 \(n) 字，超过 \(max)：\(o.reply.prefix(80))"]
     }
     if let name = a["habit"]?.stringValue {
         let pool = o.efficiency.habits
@@ -534,6 +546,8 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
         #expect(check(#"{"tools_used":["plan_day"]}"#) == [])
         #expect(check(#"{"tools_used":["get_stats"]}"#) == ["没有调 get_stats（调了 plan_day、suggest_changes）"])
         #expect(check(#"{"reply_contains":["工作","生活"]}"#) == [])
+        #expect(check(#"{"reply_max":8}"#) == [] && check(#"{"reply_max":7}"#) == ["回答 8 字，超过 7：生活清单拖得最多"])
+        #expect(Eval.replyLength("明天 2 件：\n写周报") == 8)
         #expect(check(#"{"task":"项目方案","subtasks_min":2}"#) == [] && check(#"{"task":"项目方案","subtasks_min":3}"#) != [])
     }
 
@@ -551,6 +565,7 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
         let cases = file.cases.filter { settings.only.isEmpty || settings.only.contains($0.id) }
         var report: [JSONValue] = []
         var passed = 0
+        var lengths: [(id: String, chars: Int)] = []
         let started = Date()
         for c in cases {
             let world = try await EvalDatabase([file.base] + (c.setup.map { [$0] } ?? []), now: now)
@@ -588,12 +603,14 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
                 navigated: await bridge.opened, efficiency: try await world.db.readEfficiencyData(), today: now.day,
                 suggestions: cards.flatMap(\.items), focus: await bridge.focus, modules: await bridge.modules,
                 confirmed: confirmed.withLock { $0 }, tools: events.finishedSteps.map(\.tool), reply: events.result?.text ?? "")
-            let failures = c.expect.flatMap { evalCheck($0, outcome) } + (events.result?.error.map { ["出错：\($0.message)"] } ?? [])
+            let lengthCap: [JSONValue] = c.expect.contains { $0["reply_max"] != nil } ? [] : [.fields([("reply_max", .int(Eval.defaultReplyMax))])]
+            let failures = (c.expect + lengthCap).flatMap { evalCheck($0, outcome) } + (events.result?.error.map { ["出错：\($0.message)"] } ?? [])
+            lengths.append((c.id, Eval.replyLength(outcome.reply)))
             if failures.isEmpty { passed += 1 }
             print((failures.isEmpty ? "✓ " : "✗ ") + c.id + " \(seconds) 秒" + (failures.isEmpty ? "" : "\n    " + failures.joined(separator: "\n    ")))
             report.append(.fields([
                 ("id", .string(c.id)), ("passed", .bool(failures.isEmpty)), ("seconds", .double(seconds)), ("failures", .array(failures.map(JSONValue.string))),
-                ("steps", .array(events.finishedSteps.map { .string($0.label) })), ("reply", .string(events.result?.text ?? "")),
+                ("steps", .array(events.finishedSteps.map { .string($0.label) })), ("reply", .string(events.result?.text ?? "")), ("reply_chars", .int(Eval.replyLength(outcome.reply))),
                 ("changes", .array((events.changes + applied).map { .string("\($0.title)：\($0.marks.joined(separator: "；"))") })),
                 ("suggestions", .array(cards.flatMap(\.items).map { .string($0.summary + ($0.reason.map { "（\($0)）" } ?? "")) })),
             ]))
@@ -602,6 +619,11 @@ func evalCheck(_ a: JSONValue, _ o: EvalOutcome) -> [String] {
         let summary = String(format: "评测：%d/%d 通过（%.0f%%），模型 %@，提示版本 %@，用时 %.0f 秒",
                              passed, cases.count, rate * 100, settings.model, AssistantPrompt.version, Date().timeIntervalSince(started))
         print(summary)
+        if let longest = lengths.max(by: { $0.chars < $1.chars }) {
+            let total = lengths.map(\.chars).reduce(0, +)
+            print(String(format: "评测：回答平均 %.0f 字，共 %d 字，最长 %d 字（%@）",
+                         Double(total) / Double(lengths.count), total, longest.chars, longest.id))
+        }
         if let path = settings.reportPath {
             let doc = JSONValue.fields([
                 ("model", .string(settings.model)), ("prompt", .string(AssistantPrompt.version)), ("passed", .int(passed)),
