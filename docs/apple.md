@@ -446,6 +446,7 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 
 - 签名用 Developer ID Application 证书，开 Hardened Runtime，不带 `get-task-allow`，不要描述文件（macOS 的 App Group 带团队前缀）。没有描述文件就没有 `application-identifier`，同步登录的令牌存在登录钥匙串里（`TokenStore`）。从开发证书签的版本换过来，第一次打开时系统可能问能不能读这一项，点“始终允许”。
 - 公证用 App Store Connect 的 API key：`NOTARY_KEY`（.p8 文件）、`NOTARY_KEY_ID`、`NOTARY_ISSUER`，都没给时从 `~/.appstoreconnect/notary.env` 读（和 suck-my-disk 的发布脚本共用）；也可以用 notarytool 存在钥匙串里的配置（`NOTARY_PROFILE`，不在登录钥匙串里时再给 `NOTARY_KEYCHAIN`）。凭据在编译之前就先试一次。只想看看能不能签：`NOTARIZE=0 ./scripts/release.sh`，不公证、不能发布，产物在 `apple/build/release/`。
+- 公证 DMG 时停在 “Conducting pre-submission checks … initiating connection” 不动、几分钟都拿不到 Submission ID：多半不是网络。0.7.4 发版时刚做好的 DMG 一直挂载着（`hdiutil info` 里有它，`diskimages-helper` 开着这个文件，原因不明），notarytool 卡在打开文件那一步，等了两个小时。现在脚本公证前先把它卸下来。碰到别的情况，先 `sample <notarytool 的 pid>` 看它卡在哪，再 `lsof <dmg>` 看谁开着这个文件。中途卸下来会让那一次 notarytool 报 “must be a zip archive …”，DMG 本身没坏（`hdiutil verify` 能过），重新提交就行。
 - Build number 是提交数（`git rev-list --count HEAD`），只会变大。
 - 编出来的 App 不留在构建目录、也从 LaunchServices 注销：它是正式包名，一打开就用真实数据库。
 - cask 的 `zap` 会删掉 App Group 容器，数据库就在里面（同步过的服务器上还有）。

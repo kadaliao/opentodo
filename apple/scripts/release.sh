@@ -131,6 +131,14 @@ ln -s /Applications "$OUT/dmg/Applications"
 hdiutil create -quiet -volname "OpenTodo $VERSION" -srcfolder "$OUT/dmg" -fs APFS -format ULFO -ov "$DMG"
 rm -rf "$OUT/dmg"
 codesign --sign "$IDENTITY" --timestamp "$DMG"
+# The new image can stay attached (0.7.4: a diskimages-helper held it for two
+# hours, cause unknown), and notarytool then waits forever to open it.
+hdiutil info | awk -v p="$DMG" '
+  /^image-path/ { on = substr($0, index($0, ": ") + 2) == p }
+  on && /^\/dev\/disk[0-9]+[ \t]/ { print $1; on = 0 }
+' | while read -r dev; do
+  hdiutil detach -quiet "$dev" || hdiutil detach -quiet -force "$dev"
+done
 if [ ${#NOTARY[@]} -gt 0 ]; then
   echo "▸ notarize the dmg"
   xcrun notarytool submit "$DMG" "${NOTARY[@]}" --wait
