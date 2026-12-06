@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenTodo：为 Mac 原生打造的开源待办清单</title>
-<meta name="description" content="OpenTodo 是为 Mac 原生打造的开源待办清单。快速添加能听懂中文日期，日历、看板、时间线、番茄专注、习惯打卡一应俱全；离线可用，同步服务可以自己部署。">
+<meta name="description" content="OpenTodo 是为 Mac 原生打造的开源待办清单。快速添加能听懂中文日期，AI 助手一句话建任务、排今天、做回顾；日历、看板、时间线、番茄专注、习惯打卡一应俱全；离线可用，同步服务可以自己部署。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="img/icon-180.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="OpenTodo：为 Mac 原生打造的开源待办清单">
-<meta property="og:description" content="快速添加能听懂中文日期，离线可用，同步服务可以自己部署。免费、开源。">
+<meta property="og:description" content="快速添加能听懂中文日期，AI 助手一句话替你记下、排好。离线可用，同步服务可以自己部署。免费、开源。">
 <meta property="og:url" content="https://kadaliao.github.io/opentodo/">
 <meta property="og:image" content="https://kadaliao.github.io/opentodo/img/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -34,6 +34,7 @@
     </a>
     <nav class="localnav-links" aria-label="页面导航">
       <a href="#features">功能</a>
+      <a href="#ai">AI 助手</a>
       <a href="#open">开源</a>
       <a href="https://github.com/kadaliao/opentodo">GitHub</a>
     </nav>
@@ -49,12 +50,12 @@
     <img class="hero-icon" src="img/icon-256.png" width="112" height="112" alt="">
     <h1 class="hero-name">OpenTodo</h1>
     <p class="display">安排好每一天。</p>
-    <p class="hero-sub">为 Mac 原生打造的开源待办清单。<br>离线就能用，同步服务可以自己部署。</p>
+    <p class="hero-sub">为 Mac 原生打造的开源待办清单，带一个听得懂话的 AI 助手。<br>离线就能用，同步服务可以自己部署。</p>
     <div class="cta-row">
-      <a class="btn btn-primary js-dmg" href="https://github.com/kadaliao/opentodo/releases/download/v0.2.0/OpenTodo-0.2.0.dmg">下载 macOS 版</a>
+      <a class="btn btn-primary js-dmg" href="https://github.com/kadaliao/opentodo/releases/download/v0.7.3/OpenTodo-0.7.3.dmg">下载 macOS 版</a>
       <a class="btn btn-secondary" href="https://github.com/kadaliao/opentodo">在 GitHub 上查看</a>
     </div>
-    <p class="fine">免费。版本 <span data-version>0.2.0</span>，需要 macOS 26 或更新版本。</p>
+    <p class="fine">免费。版本 <span data-version>0.7.3</span>，需要 macOS 26 或更新版本。</p>
   </div>
   <div class="hero-stage">
     <figure class="window-shot hero-shot">
@@ -92,6 +93,59 @@
       <button type="button" aria-pressed="false">上午9点到11点半 写方案</button>
     </div>
   </div>
+</section>
+
+<!-- AI assistant -->
+<section class="band" id="ai">
+  <div class="wrap center">
+    <h2 class="headline">交代一句，它替你办。</h2>
+    <p class="lede">Mac 上按 ⌘K，iPhone 上点“问点什么…”，打一句或者按住说一句。建任务、改日期、整理清单都交给 AI 助手，做了什么都列在卡片上，哪一行不对，取消勾选就撤回。</p>
+  </div>
+  <div class="phones">
+    <figure class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/iphone-ai-result-dark.webp"><img src="img/iphone-ai-result.webp" width="1260" height="2736" alt="AI 助手的结果卡片：说了“明天下午3点和设计组开会 #工作，后天交水电费，季度总结推到后天”，卡片上列出新建的两个任务和改了日期的一个，下面是“接着做”的两条建议" loading="lazy"></picture></figure>
+    <figure class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/iphone-ai-plan-dark.webp"><img src="img/iphone-ai-plan.webp" width="1260" height="2736" alt="“帮我排一下”的建议：今天排 5 件，过期的几件挪到以后几天，每条写着理由，可以勾选后全部采纳" loading="lazy"></picture></figure>
+    <figure class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/iphone-ai-review-dark.webp"><img src="img/iphone-ai-review.webp" width="1260" height="2736" alt="回顾页上的“让 AI 看看”：三行“问题：怎么做”，下面是可以直接采纳的改动" loading="lazy"></picture></figure>
+  </div>
+  <div class="bento bento-ai">
+
+    <article class="tile">
+      <p class="chips tile-top" aria-hidden="true"><span class="chip chip-fill">帮我排一下</span><span class="chip chip-prio">3 个过期 · 整理</span></p>
+      <h3 class="tile-title">今天做哪几件，帮你挑好。</h3>
+      <p class="tile-text">每天打开“今天”，先看到今天几件、过期几件、你平时一天完成几件。点“帮我排一下”，挑出今天做的，排不下的挪到事少的那天。在本机按规则排，马上出结果，勾选了才改。</p>
+    </article>
+
+    <article class="tile">
+      <p class="stat tile-top" aria-hidden="true"><b>23</b><span>件 · 本周完成</span></p>
+      <h3 class="tile-title">一周做了多少，心里有数。</h3>
+      <p class="tile-text">回顾页看本周、上周或本月：完成多少、按时完成率、专注了多久，还有一直拖着的任务。数字在本机算；点“让 AI 看看”，给你三行“问题：怎么做”。</p>
+    </article>
+
+    <article class="tile">
+      <ul class="steps tile-top" aria-hidden="true"><li>列出今年上线的项目</li><li>收集各项目的数据</li><li>写明年的计划</li></ul>
+      <h3 class="tile-title">大任务，拆成几步。</h3>
+      <p class="tile-text">在任务的菜单里选“拆成子任务”，AI 按内容拆成几步，勾选后加成子任务。</p>
+    </article>
+
+    <article class="tile">
+      <p class="chips tile-top" aria-hidden="true"><span class="chip chip-plain">15 分钟</span><span class="chip chip-teal">半小时</span><span class="chip chip-plain">1 小时</span></p>
+      <h3 class="tile-title">空出半小时，做点什么？</h3>
+      <p class="tile-text">点 Mac 菜单栏小窗里的“下一步做什么”，按手头的时间挑一两件放得进去的事。</p>
+    </article>
+
+    <article class="tile">
+      <p class="quotes tile-top" aria-hidden="true"><span>“喝了3杯水”</span><span>“专注 25 分钟写周报”</span></p>
+      <h3 class="tile-title">习惯、专注，也说一句就行。</h3>
+      <p class="tile-text">打卡习惯、开始专注、记下妈妈的农历生日，都能交给它；问“这周完成了多少”“哪个清单拖得最多”，它照你的记录回答。</p>
+    </article>
+
+    <article class="tile">
+      <p class="tile-top mic" aria-hidden="true"><svg viewBox="0 0 24 24" width="40" height="40"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></p>
+      <h3 class="tile-title">按住说，松开就交给它。</h3>
+      <p class="tile-text">语音在设备上识别，声音不离开你的 Mac 或 iPhone。普通话、粤语都行。</p>
+    </article>
+
+  </div>
+  <p class="wrap center fine ai-note">AI 助手经 OpenTodo 的服务器使用，登录后每天有免费次数；也可以在设置里换成自己的 OpenAI 兼容服务。只在你用的时候把相关的任务发给模型，服务器不保存内容。断网或者次数用完时，说的话照快速添加的规则存进收集箱，不会丢。</p>
 </section>
 
 <!-- Calendar -->
@@ -191,6 +245,24 @@
       <p class="tile-text">按清单、标签、日期、优先级和内容筛选，还能“不包含”“满足任一”。过滤器跟着账号同步。</p>
     </article>
 
+    <article class="tile tile-drag">
+      <p class="drop-demo tile-top" aria-hidden="true"><span class="drop-task">交水电费</span><span class="drop-arrow">→</span><span class="chip chip-teal">明天</span></p>
+      <h3 class="tile-title">拖到侧栏，就改好了。</h3>
+      <p class="tile-text">拖到清单就移过去，拖到“今天”“明天”就改日期，拖到标签就加上标签，拖到“已完成”就完成。选中好几个，一起拖。</p>
+    </article>
+
+    <article class="tile tile-icons">
+      <p class="list-icons tile-top" aria-hidden="true"><span>💼</span><span>🛒</span><span>📚</span><span>✈️</span><span class="list-icon-text">家</span></p>
+      <h3 class="tile-title">清单图标，随你挑。</h3>
+      <p class="tile-text">两百多个系统符号、两百多个 emoji，也可以写一两个字当图标；清单还能选颜色。</p>
+    </article>
+
+    <article class="tile tile-guess">
+      <p class="guess-demo tile-top" aria-hidden="true">买牛奶<span class="guess">→ 购物</span></p>
+      <h3 class="tile-title">记进收集箱，它猜该去哪。</h3>
+      <p class="tile-text">打“买牛奶”，行尾淡淡地显示“→ 购物”，按 Tab（iPhone 上点一下）就放进去。照你以前的任务在本机猜，不用 AI。</p>
+    </article>
+
   </div>
 </section>
 
@@ -198,7 +270,7 @@
 <section class="band">
   <div class="wrap center">
     <h2 class="headline">不只是待办。</h2>
-    <p class="lede">番茄专注、习惯打卡、倒数纪念日和四象限，和任务放在同一个应用里，用同一个账号同步。</p>
+    <p class="lede">番茄专注、习惯打卡、倒数纪念日和四象限，和任务放在同一个应用里，用同一个账号同步。用不上的在设置里关掉，入口就收起来，数据还留着。</p>
   </div>
   <div class="switcher" data-switcher>
     <div class="segmented" role="tablist" aria-label="效率工具">
@@ -244,15 +316,17 @@
 <section class="band tone-night">
   <div class="wrap center">
     <h2 class="headline">想到什么，随手记下。</h2>
-    <p class="lede">不用先切回 OpenTodo。它住在菜单栏、桌面和系统的各个角落里。</p>
+    <p class="lede">不用先切回 OpenTodo。菜单栏、桌面、Siri 和控制中心里，随手记一笔，或者交代 AI 助手一句。</p>
   </div>
   <figure class="panel-shot">
     <img src="img/quick-panel.webp" width="1275" height="127" alt="快速添加面板：输入“明天下午3点开会 #工作 !高”，右边已经认出“明天，下午 3:00”" loading="lazy">
-    <figcaption>在任何应用里按下全局快捷键，就弹出这个面板。</figcaption>
+    <figcaption>在任何应用里按下全局快捷键，就弹出这个面板。AI 助手另有一个快捷键：轻按打开，按住说话。</figcaption>
   </figure>
   <ul class="anywhere">
-    <li><h3>菜单栏小窗</h3><p>点一下菜单栏，今天要做的事就在眼前。</p></li>
-    <li><h3>桌面小组件</h3><p>今天的任务、快速添加、倒数日和习惯。</p></li>
+    <li><h3>菜单栏小窗</h3><p>点一下菜单栏，今天要做的事就在眼前；点麦克风说一句，或者问它下一步做什么。</p></li>
+    <li><h3>Siri</h3><p>说“用 OpenTodo 记一下”，再说要做的事。不用打开应用，做完念给你听。</p></li>
+    <li><h3>控制中心和锁屏</h3><p>加一个“和 OpenTodo 说”按钮，按一下就开始听。</p></li>
+    <li><h3>桌面小组件</h3><p>今天的任务、快速添加、倒数日和习惯；“今天”的中号和大号带麦克风。</p></li>
     <li><h3>快捷指令和 Spotlight</h3><p>添加任务、完成任务、打开清单，都能串进自动化。</p></li>
     <li><h3>分享扩展</h3><p>在别的应用里，把网页和文字分享成任务。</p></li>
   </ul>
@@ -262,10 +336,10 @@
 <section class="band devices">
   <div class="wrap center">
     <h2 class="headline">iPhone 上也有一份。</h2>
-    <p class="lede">登录同一个账号，Mac 和 iPhone 自动同步。iPhone 和 iPad 版还没有上架，现在可以从源代码自己编译。</p>
+    <p class="lede">登录同一个账号，Mac 和 iPhone 自动同步。标签栏上方的“问点什么…”，点一下打字，按住说话。iPhone 和 iPad 版还没有上架，现在可以从源代码自己编译。</p>
   </div>
   <div class="phones">
-    <figure class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/iphone-today-dark.webp"><img src="img/iphone-today.webp" width="1260" height="2736" alt="iPhone 上的“今天”清单" loading="lazy"></picture></figure>
+    <figure class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/iphone-today-dark.webp"><img src="img/iphone-today.webp" width="1260" height="2736" alt="iPhone 上的“今天”：顶上是今日计划卡片，标签栏上方是“问点什么…”" loading="lazy"></picture></figure>
     <figure class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/iphone-cal-dark.webp"><img src="img/iphone-cal.webp" width="1260" height="2736" alt="iPhone 上的月历" loading="lazy"></picture></figure>
     <figure class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/iphone-habits-dark.webp"><img src="img/iphone-habits.webp" width="1260" height="2736" alt="iPhone 上的习惯打卡" loading="lazy"></picture></figure>
   </div>
@@ -304,8 +378,8 @@
     <img class="dl-icon" src="img/icon-256.png" width="144" height="144" alt="">
     <h2 class="headline">下载 OpenTodo</h2>
     <p class="lede">免费下载，没有内购，也没有广告。</p>
-    <a class="btn btn-primary btn-large js-dmg" href="https://github.com/kadaliao/opentodo/releases/download/v0.2.0/OpenTodo-0.2.0.dmg">下载 macOS 版</a>
-    <p class="fine">版本 <span data-version>0.2.0</span>，磁盘映像，<span data-size>25 MB</span></p>
+    <a class="btn btn-primary btn-large js-dmg" href="https://github.com/kadaliao/opentodo/releases/download/v0.7.3/OpenTodo-0.7.3.dmg">下载 macOS 版</a>
+    <p class="fine">版本 <span data-version>0.7.3</span>，磁盘映像，<span data-size>30 MB</span></p>
 
     <div class="brew">
       <p class="brew-label">或者用 Homebrew 安装</p>
@@ -323,7 +397,7 @@
     <p class="dl-links">
       <a href="https://github.com/kadaliao/opentodo/blob/main/CHANGELOG.md">更新记录</a>
       <a href="https://github.com/kadaliao/opentodo/releases">所有版本</a>
-      <a class="js-sums" href="https://github.com/kadaliao/opentodo/releases/download/v0.2.0/SHA256SUMS">SHA-256 校验和</a>
+      <a class="js-sums" href="https://github.com/kadaliao/opentodo/releases/download/v0.7.3/SHA256SUMS">SHA-256 校验和</a>
       <a href="https://github.com/kadaliao/opentodo#开发">从源代码编译</a>
     </p>
   </div>

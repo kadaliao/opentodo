@@ -6,7 +6,8 @@
 #   site/scripts/images.sh mac          # 只截 Mac 的
 #   site/scripts/images.sh ios          # 只截 iPhone 的
 #   site/scripts/images.sh convert      # 不截图，只把 apple/.shots/site/ 里已有的 PNG 转一遍
-#   site/scripts/images.sh mac work-dark board-dark   # 只截列出的几张（名字见下面的表）
+#   site/scripts/images.sh og           # 只重新生成分享预览图
+#   site/scripts/images.sh mac work-dark board-dark   # 只截、只转列出的几张（名字见下面的表）
 #
 # 网页跟着系统的深色模式换图：浅色截图都配一张同名 -dark 的，页面里用 <picture> 按外观挑。
 #
@@ -48,12 +49,18 @@ MAC_SHOTS=(
   "quick-dark|system:quickpanel|OT_APPEARANCE=dark|OT_QUICKADD=明天下午3点开会 #工作 !高"
 )
 IOS_SHOTS=(
-  "iphone-today|smart:today"
+  "iphone-today|assistant:plan"
   "iphone-cal|calendar-demo:month"
   "iphone-habits|habits"
-  "iphone-today-dark|smart:today|OT_APPEARANCE=dark"
+  "iphone-ai-result|assistant:result"
+  "iphone-ai-plan|assistant:planned"
+  "iphone-ai-review|review:ai"
+  "iphone-today-dark|assistant:plan|OT_APPEARANCE=dark"
   "iphone-cal-dark|calendar-demo:month|OT_APPEARANCE=dark"
   "iphone-habits-dark|habits|OT_APPEARANCE=dark"
+  "iphone-ai-result-dark|assistant:result|OT_APPEARANCE=dark"
+  "iphone-ai-plan-dark|assistant:planned|OT_APPEARANCE=dark"
+  "iphone-ai-review-dark|review:ai|OT_APPEARANCE=dark"
 )
 ONLY=("${@:2}")  # 命令行上第一个参数之后的名字：只截这几张
 
@@ -82,11 +89,19 @@ shoot() { # platform entry…
   done
 }
 
-convert_all() {
-  local png name
+convert_all() { # [entry…]：只转这几张（表里的条目，按 wanted 过滤）；不给就转目录里所有的
+  local png name names=() entry
+  for entry in "$@"; do
+    name=${entry%%|*}
+    wanted "$name" && names+=("$name")
+  done
   for png in "$SHOTS"/*.png; do
     [ -e "$png" ] || continue
     name="$(basename "$png" .png)"
+    if [ $# -gt 0 ]; then
+      local hit=""; for n in ${names[@]+"${names[@]}"}; do [ "$n" = "$name" ] && hit=1; done
+      [ -n "$hit" ] || continue
+    fi
     case "$name" in
       quick-dark)
         # 只要浮在窗口上的快速添加面板（1280×800 窗口的两倍图里，面板在 1275×127+643+384）
@@ -127,9 +142,10 @@ og() {
 }
 
 case "${1:-all}" in
-  mac) shoot macos "${MAC_SHOTS[@]}"; convert_all; og ;;
-  ios) shoot ios "${IOS_SHOTS[@]}"; convert_all ;;
+  mac) shoot macos "${MAC_SHOTS[@]}"; convert_all "${MAC_SHOTS[@]}"; og ;;
+  ios) shoot ios "${IOS_SHOTS[@]}"; convert_all "${IOS_SHOTS[@]}" ;;
   convert) convert_all; icons; og ;;
+  og) og ;;
   all) shoot macos "${MAC_SHOTS[@]}"; shoot ios "${IOS_SHOTS[@]}"; convert_all; icons; og ;;
-  *) echo "用法：$0 [mac|ios|convert]" >&2; exit 2 ;;
+  *) echo "用法：$0 [mac|ios|convert|og]" >&2; exit 2 ;;
 esac
