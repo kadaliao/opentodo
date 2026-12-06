@@ -372,7 +372,7 @@ private typealias C = ScriptedLLMClient
         #expect(!second.messages.contains { if case .user(let t) = $0 { t == "第一句" } else { false } })
     }
 
-    @Test("the debug scripts run on the demo data", arguments: [AssistantDebugState.result, .confirm, .question, .thinking, .error])
+    @Test("the debug scripts run on the demo data", arguments: [AssistantDebugState.result, .single, .confirm, .question, .thinking, .error])
     func debugScripts(_ state: AssistantDebugState) async throws {
         let (m, _) = try await makeAssistantModel()
         m.assistant.runDebug(state)
@@ -392,6 +392,11 @@ private typealias C = ScriptedLLMClient
             #expect(turn.changes.first { $0.title == "交水电费" }?.marks.contains("后天") == true)
             #expect(turn.text.contains("推到了后天") && !turn.text.contains("没改成"))
             #expect(m.task("report")?.dueDate == m.today + 2)
+        case .single:
+            try await assistantWait { a.phase == .result }
+            let turn = try #require(a.current)
+            #expect(turn.changes.count == 1 && turn.changes.first?.title == "外星人 美女讲解类视频")
+            #expect(turn.error == nil && turn.text == "建好了，在收集箱。")
         case .confirm:
             try await assistantWait { a.phase == .confirming }
             let count = try #require(a.current?.confirmation?.items.count)

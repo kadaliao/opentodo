@@ -42,6 +42,9 @@ public struct AssistantPanel: View {
     var onFitHeight: ((CGFloat) -> Void)?
     @State private var sheetContentHeight: CGFloat = 0
     @State private var sheetBarHeight: CGFloat = 0
+    /// Not being scrolled by a finger (or flung): the conversation can be
+    /// put in place.
+    @State private var sheetScrollIdle = true
 
     /// Puts the cursor in the field when it shows (iOS: only when opened
     /// to type, not to follow what listening sent).
@@ -164,46 +167,79 @@ public struct AssistantPanel: View {
     // MARK: Sheet (iOS)
 
     private var sheet: some View {
-        ScrollView {
-            Group {
-                if a.turns.isEmpty && a.phase != .listening {
-                    examples
-                } else {
-                    conversation
+        ScrollViewReader { proxy in
+            ScrollView {
+                Group {
+                    if a.turns.isEmpty && a.phase != .listening {
+                        examples
+                    } else {
+                        conversation
+                    }
+                }
+                .padding(.horizontal, 16 * s)
+                .padding(.vertical, 12 * s)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    sheetContentHeight = $0
+                    onFitHeight?(sheetContentHeight + sheetBarHeight)
+                }
+                .id(Self.sheetContentID)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            // Where the conversation sits is set here, not left to the
+            // scroll view's anchors (`defaultScrollAnchor` for size changes
+            // left it below the input bar on a phone, under a blank sheet,
+            // after the keyboard or the sheet's height changed).
+            .onScrollPhaseChange { _, phase, context in
+                sheetScrollIdle = phase == .idle
+                if phase == .idle { place(SheetScroll(context.geometry), resized: false, proxy) }
+            }
+            .onScrollGeometryChange(for: SheetScroll.self) { SheetScroll($0) } action: { old, new in
+                guard sheetScrollIdle else { return }
+                place(new, resized: abs(new.content - old.content) > 0.5 || abs(new.visible - old.visible) > 0.5, proxy)
+            }
+            .safeAreaBar(edge: .bottom) {
+                VStack(alignment: .leading, spacing: 8 * s) {
+                    if let status = statusLine { status }
+                    if let label = a.contextLabel { contextChip(label) }
+                    inputLine(fontSize: nil)
+                        .padding(.leading, 14 * s)
+                        .padding(.trailing, 6 * s)
+                        .padding(.vertical, 6 * s)
+                        .frame(minHeight: 48 * s)
+                        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24 * s, style: .continuous))
+                }
+                .padding(.horizontal, 12 * s)
+                .padding(.bottom, 8 * s)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    sheetBarHeight = $0
+                    onFitHeight?(sheetContentHeight + sheetBarHeight)
                 }
             }
-            .padding(.horizontal, 16 * s)
-            .padding(.vertical, 12 * s)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                sheetContentHeight = $0
-                onFitHeight?(sheetContentHeight + sheetBarHeight)
-            }
         }
-        // Opens on, and follows, the newest; but a conversation shorter
-        // than the sheet starts at the top, so the room left over is under
-        // it, not a blank stretch above it.
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        .defaultScrollAnchor(.top, for: .alignment)
-        .scrollDismissesKeyboard(.interactively)
-        .safeAreaBar(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 8 * s) {
-                if let status = statusLine { status }
-                if let label = a.contextLabel { contextChip(label) }
-                inputLine(fontSize: nil)
-                    .padding(.leading, 14 * s)
-                    .padding(.trailing, 6 * s)
-                    .padding(.vertical, 6 * s)
-                    .frame(minHeight: 48 * s)
-                    .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24 * s, style: .continuous))
-            }
-            .padding(.horizontal, 12 * s)
-            .padding(.bottom, 8 * s)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                sheetBarHeight = $0
-                onFitHeight?(sheetContentHeight + sheetBarHeight)
-            }
+    }
+
+    private static let sheetContentID = "assistant-sheet-content"
+
+    /// The conversation shorter than what shows of the sheet sits at the
+    /// top, the room left over under it; taller, it shows its end (the
+    /// newest) right above the input bar — each time either height changes
+    /// (an answer coming in, the keyboard, the sheet pulled up or down),
+    /// and whenever it ends up scrolled past either end.
+    private func place(_ g: SheetScroll, resized: Bool, _ proxy: ScrollViewProxy) {
+        let end = max(0, g.content - g.visible)
+        let anchor: UnitPoint?
+        if g.content <= g.visible + 1 {
+            anchor = abs(g.offset) > 1 ? .top : nil
+        } else if resized {
+            anchor = abs(g.offset - end) > 1 ? .bottom : nil
+        } else if g.offset < -1 {
+            anchor = .top
+        } else if g.offset > end + 1 {
+            anchor = .bottom
+        } else {
+            anchor = nil
         }
+        if let anchor { proxy.scrollTo(Self.sheetContentID, anchor: anchor) }
     }
 
     /// What one can say, before the first command (iOS).
@@ -388,6 +424,23 @@ public struct AssistantPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The sheet's conversation, as its scroll view lays it out.
+private struct SheetScroll: Equatable {
+    /// The conversation's height.
+    var content: CGFloat
+    /// What shows of it: the scroll view less the title and input bars and
+    /// the keyboard.
+    var visible: CGFloat
+    /// How far it's scrolled: 0 at its top.
+    var offset: CGFloat
+
+    init(_ g: ScrollGeometry) {
+        content = g.contentSize.height
+        visible = g.bounds.height - g.contentInsets.top - g.contentInsets.bottom
+        offset = g.contentOffset.y + g.contentInsets.top
     }
 }
 

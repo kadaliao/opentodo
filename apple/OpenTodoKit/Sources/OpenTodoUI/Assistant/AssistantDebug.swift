@@ -8,6 +8,9 @@
 //     assistant:listening   listening, the words coming in (a fake recogniser)
 //     assistant:thinking    a step done, waiting for the model
 //     assistant:result      tasks made and changed, the card, 接着做
+//     assistant:single      one task made in 收集箱: a short card (iOS: a
+//                           sheet much lower than full height); what's
+//                           typed next makes one more
 //     assistant:confirm     moving 工作's tasks: the confirmation card
 //     assistant:question    which one did you mean?
 //     assistant:error       offline: the words kept in 收集箱
@@ -169,7 +172,7 @@ public nonisolated final class ScriptedLLMClient: LLMClient {
 }
 
 enum AssistantDebugState: String, CaseIterable {
-    case idle, listening, thinking, result, confirm, question, error, bar, hold, settings, plan, planned
+    case idle, listening, thinking, result, single, confirm, question, error, bar, hold, settings, plan, planned
     case planDetail = "plan-detail"
 }
 
@@ -212,6 +215,14 @@ extension AssistantModel {
                         : "有 \(failed.count) 处没改成：\(failed.joined(separator: "；"))"
                     return [.text(text), .finished("stop")]
                 },
+            ])
+        case .single:
+            // What's said next (typed in the sheet) gets one more task.
+            return ("外星人 美女讲解类视频", [
+                .events(C.call("create_tasks", #"{"tasks":[{"title":"外星人 美女讲解类视频"}]}"#) + [.finished("tool_calls")]),
+                C.say("建好了，在收集箱。"),
+                .events(C.call("create_tasks", #"{"tasks":[{"title":"外星人 美女讲解类视频 第二集"}]}"#) + [.finished("tool_calls")]),
+                C.say("又建了一个。"),
             ])
         case .confirm:
             return ("把工作清单里的任务都挪到下周一", [

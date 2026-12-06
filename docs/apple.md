@@ -685,7 +685,7 @@ index.guess("买橙子")                                          // .list?.key 
 - 新建任务的改动标记带时间（“明天, 下午3:00”），和修改的标记一样用 `fullDueLabel`。
 - 调试剧本的回答从这一轮工具真正返回的结果拼出来（`ScriptedLLMClient.toolErrors` / `doneCount`），日期只用“明天”“后天”这种哪天截图都一样的说法；`AssistantModelTests` 检查回答、改动行和数据对得上。
 
-调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）、`plan`（“今天”和今日计划卡片）、`planned`（点了“帮我排一下”的建议卡片，和应用里一样本机排的）。另有 `review`（回顾）、`review:ai`（“让 AI 看看”回来的最多三行“问题：怎么做”和建议卡片）、`quickadd:guess`（收集箱里打了“买牛奶”，行尾“→ 购物”；手机上打开添加任务的弹窗）。这几个先往演示数据里加五周的完成记录、两件过期很久的、一件在收集箱放了 41 天的（`DemoData.seedHistory`），剧本的话从屏幕上同一份数字拼出来。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
+调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`single`（只在收集箱建了一个任务，卡片很短；接着打字再建一个）、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）、`plan`（“今天”和今日计划卡片）、`planned`（点了“帮我排一下”的建议卡片，和应用里一样本机排的）。另有 `review`（回顾）、`review:ai`（“让 AI 看看”回来的最多三行“问题：怎么做”和建议卡片）、`quickadd:guess`（收集箱里打了“买牛奶”，行尾“→ 购物”；手机上打开添加任务的弹窗）。这几个先往演示数据里加五周的完成记录、两件过期很久的、一件在收集箱放了 41 天的（`DemoData.seedHistory`），剧本的话从屏幕上同一份数字拼出来。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
 
 ```sh
 OT_TIME=10:30 apple/scripts/shot.sh macos assistant:result apple/.shots/mac-result.png      # 要屏幕录制权限，屏幕不能锁
@@ -762,7 +762,9 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 - iOS 的 `.borderedProminent` 小按钮里，`Label` 的图标有时画不出来，只留一块空。图标和文字用 `HStack` 自己排。
 - 收集箱猜清单的把握在阈值（0.6）附近时，演示数据稍有不同就猜不出来（单元测试 0.64，应用里不到 0.6）。调试路由用把握 0.75 以上的“买牛奶”，测试也查离阈值够远。
 
-- iOS 面板按内容定高度（`.height` 档）时，凡是能把面板推到 `.large` 的状态，都要有让它降回来的路：卡片太高自动全高以后，“不用了”“撤销全部”让内容变矮，面板却留在全高；再加上 `defaultScrollAnchor(.bottom)` 连短内容也贴底排，手机上看就是一大片空白，要关掉重开才好（2026-12-04 用户报的“白屏”）。剧本模型瞬间回答时很难看出这类问题，复现用 `-OTScriptLatency` 让它像真模型一样慢，再用 `xcrun simctl io <模拟器> recordVideo` 边跑界面测试边录屏，`ffmpeg -vf "fps=3,scale=180:-1,tile=10x2"` 拼成一张张缩略图看。回归测试在 `UITestsIOS/Assistant/AssistantSheetUITests.swift`（用大字号让卡片超过 82%）。
+- iOS 面板按内容定高度（`.height` 档）时，凡是能把面板推到 `.large` 的状态，都要有让它降回来的路：卡片太高自动全高以后，“不用了”“撤销全部”让内容变矮，面板却留在全高；再加上 `defaultScrollAnchor(.bottom)` 连短内容也贴底排，手机上看就是一大片空白，要关掉重开才好（2026-12-04 用户报的“白屏”）。剧本模型瞬间回答时很难看出这类问题，复现用 `-OTScriptLatency` 让它像真模型一样慢，再用 `xcrun simctl io <模拟器> recordVideo` 边跑界面测试边录屏，`ffmpeg -vf "fps=3,scale=180:-1,tile=10x2"` 拼成一张张缩略图看。回归测试在 `UITestsIOS/Assistant/AssistantSheetUITests.swift`（用辅助功能的大字号让卡片超过 82%：0.7.3 把排计划的理由删短以后，XXL 已经不够；应用自己的“界面大小”在 iOS 上不改字号）。
+- 0.7.2 那样修完，iPhone（iOS 26.7）上还是会出现：面板在全高，对话整个落在输入条下面、屏幕外面，上面一大片空白，关掉重开才好（2026-12-07 用户又报）。原因在 `defaultScrollAnchor(.bottom, for: .sizeChanges)`：键盘出来又收起、面板被拉高时，它按“底边不动”去改滚动位置，滚到了内容顶端以上（模拟器的 iOS 27 上没复现出来）。另外键盘弹起时面板变全高、对话却停在顶上，卡片的末尾和“接着做”压在键盘下面。现在面板不用滚动锚点，自己摆（`AssistantPanel.place`）：内容比能看到的矮就贴顶，高就露出末尾、贴在输入条上面；内容或可见高度一变就重摆，停下来时滚过了头也拉回来。可见高度用 `ScrollGeometry` 的 `bounds` 减上下 `contentInsets`（标题栏、输入条和键盘都算在 inset 里）。
+- 模拟器默认接着硬件键盘，屏幕键盘缩成一条在屏幕外面，键盘相关的问题看不出来。界面测试要屏幕键盘时：`xcrun simctl spawn <模拟器> defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO`，再关机开机；用完改回 `YES`。（这台 Xcode 里没有 Simulator.app，改 `com.apple.iphonesimulator` 的 `ConnectHardwareKeyboard` 没用。）`AssistantSheetUITests` 里要键盘的两条没有屏幕键盘时跳过。
 
 **截图**
 - `-OTSnapshot` 的自绘（AppKit `cacheDisplay`）画不出 Liquid Glass 等材质，也画不出系统 `List`（底下是 `NSTableView`）和 `Form` 的内容：侧栏、任务列表、详情都是空白，只剩标题栏、工具栏和自己画的视图（日历、看板、时间线能画出来）。拿它只能确认路由打开了、数据到了（标题旁的“N 个任务”），不能拿来看列表的样子。
