@@ -770,6 +770,8 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 - 演示数据经 `TaskRepo` 一条条写，机器忙的时候要几秒；路由要等第一份数据才执行，截早了是空的默认页。自绘截图现在等 `model.loaded` 再拍。
 - 自绘截图里，放在 `NavigationStack` 里的竖向 `ScrollView` 也是空白，`.inspector` 的内容也画不出来（嵌在横向 `ScrollView` 里的看板列能画出来）。
 - 锁屏时 `caffeinate -u` 叫不醒屏幕，报 “Failed to create UserIsActive assertion”。
+- `windowid <pid>` 取的是最大的那个普通窗口（主窗口），不是最前面的：带 `-OTQuickAdd` 时应用还有一个 500×500、普通层级、从来不画的窗口，排在藏到桌面后面的主窗口前面，`screencapture -l` 截它报 “could not create image from window”。
+- `SystemSyncTests.outsideWritesReachEveryRegisteredModel` 偶尔在整个 `swift test` 里失败（单跑总是过）：它要另一个连接写的任务在发信号之前看不见，而 `ChangeSignal` 是全系统的 Darwin 通知，这 200 毫秒里别的测试进程（或者开着的 OpenTodo）发一个信号，窗口就提前读到了。重跑一次；不是改动引起的。
 - 截图看不了的布局，可以直接跑 `OpenTodo.app/Contents/MacOS/OpenTodo -OTOpen …`，在视图里临时用 `onGeometryChange` / `onScrollGeometryChange` 往 stderr 打坐标和滚动位置来核对，看完删掉。
 - 同时开的模拟器多了（几个 agent 各开一个、外加别人的）机器负载上到几百，CoreSimulator 卡死，连 `simctl list` 都不返回。所以并行时最多一个人开模拟器。
 - Mac 上的 popover 是单独的窗口，按窗口截图（`screencapture -l`）和 `-OTSnapshot` 都截不到它。要看 popover 里的内容，做一个调试路由把那块内容直接摆在窗口里（日历的 `calendar-demo:panels`）。

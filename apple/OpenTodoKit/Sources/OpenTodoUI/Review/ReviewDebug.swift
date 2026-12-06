@@ -2,6 +2,7 @@
 // network):
 //
 //     assistant:plan      今天 with the 今日计划 card
+//     assistant:plan-detail  the same with a task's detail open
 //     assistant:planned   帮我排一下 pressed: the plan's suggestion card
 //                         (worked out on the device, as in the app)
 //     review              回顾 over five weeks of finished tasks
@@ -111,9 +112,10 @@ extension AssistantModel {
         ]
     }
 
-    /// `assistant:plan` / `assistant:planned`: 今天 (with the history, so
-    /// the card has a pace and 3 overdue), and for `planned` 帮我排一下.
-    func runPlanDebug(planned: Bool) async {
+    /// `assistant:plan` / `assistant:planned` / `assistant:plan-detail`:
+    /// 今天 (with the history, so the card has a pace and 3 overdue); for
+    /// `planned` 帮我排一下, for `plan-detail` the task `detail` open.
+    func runPlanDebug(planned: Bool, detail: String? = nil) async {
         guard let app else { return }
         try? await DemoData.seedHistory(app.repo, now: app.now)
         await waitForHistory()
@@ -124,6 +126,7 @@ extension AssistantModel {
         isScripted = true
         app.switchTo(.tasks)
         app.select(.smart(.today))
+        if let detail { app.revealTask(detail) }
         guard planned else { return }
         plan(.today, shown: PlanRequests.plan)
     }

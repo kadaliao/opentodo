@@ -29,8 +29,8 @@ mkdir -p "$SHOTS" "$IMG"
 
 # 名字 路由 [环境变量…]
 MAC_SHOTS=(
-  "detail-light|task:report"
-  "detail-dark|task:report|OT_APPEARANCE=dark"
+  "detail-light|assistant:plan-detail"
+  "detail-dark|assistant:plan-detail|OT_APPEARANCE=dark"
   "cal-week-dark|calendar:week|OT_APPEARANCE=dark"
   "work-light|list:work"
   "board-light|board:@work"

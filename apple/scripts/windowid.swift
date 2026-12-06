@@ -1,5 +1,6 @@
-// windowid <pid>: prints the number of the process's frontmost normal
-// window, for `screencapture -l` (on another Space if it isn't on this one). Built and cached by shot.sh. Window
+// windowid <pid>: prints the number of the process's main window (its
+// largest normal one), for `screencapture -l` (on another Space if it isn't
+// on this one). Built and cached by shot.sh. Window
 // numbers and owners are listed without the screen recording permission.
 // windowid --can-capture: exits 0 if this process (that is, the terminal
 // it runs in) has the screen recording permission, 1 if not.
@@ -137,7 +138,13 @@ guard args.count == 1, let pid = Int32(args[0]) else {
     FileHandle.standardError.write(Data("usage: windowid <pid>\n".utf8))
     exit(2)
 }
-guard let match = windows(of: pid).first(where: { $0.isNormal && $0.bounds.height > 100 })
-    ?? windows(of: pid, onScreen: false).first(where: { $0.isNormal && $0.bounds.height > 100 })
+// The largest, not the frontmost: with -OTQuickAdd the app also has a
+// 500×500 window at the normal level that never gets drawn, in front of the
+// main window behind the desktop, and screencapture can't make an image of it.
+func mainWindow(_ wins: [Win]) -> Win? {
+    wins.filter { $0.isNormal && $0.bounds.height > 100 }
+        .max { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
+}
+guard let match = mainWindow(windows(of: pid)) ?? mainWindow(windows(of: pid, onScreen: false))
 else { exit(1) }
 print(match.number)

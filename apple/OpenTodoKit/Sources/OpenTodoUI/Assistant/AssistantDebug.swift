@@ -17,6 +17,8 @@
 //                           as settings:assistant; shoot it with
 //                           OT_SHOT_WINDOW=settings OT_MAC_METHOD=app)
 //     assistant:plan        今天 with the 今日计划 card
+//     assistant:plan-detail the same with 写第四季度工作总结's detail open
+//                           (the website's main shot, on a Mac)
 //     assistant:planned     帮我排一下's suggestion card
 //                           (these two and review[:ai]: Review/ReviewDebug.swift)
 //
@@ -168,6 +170,7 @@ public nonisolated final class ScriptedLLMClient: LLMClient {
 
 enum AssistantDebugState: String, CaseIterable {
     case idle, listening, thinking, result, confirm, question, error, bar, hold, settings, plan, planned
+    case planDetail = "plan-detail"
 }
 
 extension AssistantModel {
@@ -235,7 +238,7 @@ extension AssistantModel {
         case .idle:
             // Whatever is typed gets the result's answer.
             return debugScript(.result)
-        case .listening, .bar, .hold, .settings, .plan, .planned:
+        case .listening, .bar, .hold, .settings, .plan, .planned, .planDetail:
             return nil
         }
     }
@@ -243,8 +246,8 @@ extension AssistantModel {
     /// Puts the panel in `state` (debug routes; the window's data is in).
     func runDebug(_ state: AssistantDebugState) {
         guard let app else { return }
-        if state == .plan || state == .planned {
-            Task { await runPlanDebug(planned: state == .planned) }
+        if state == .plan || state == .planned || state == .planDetail {
+            Task { await runPlanDebug(planned: state == .planned, detail: state == .planDetail ? "report" : nil) }
             return
         }
         // Over 工作 with three tasks picked: the context chip.

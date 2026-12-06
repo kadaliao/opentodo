@@ -77,7 +77,8 @@
 //                              question, error; iOS also bar, hold; settings
 //                              (macOS: the 设置 window on AI 助手, as
 //                              settings:assistant); plan (今天 with the 今日计划
-//                              card), planned (帮我排一下's suggestion card)
+//                              card), plan-detail (the same with a task's
+//                              detail open), planned (帮我排一下's suggestion card)
 //                              (Assistant/AssistantDebug.swift)
 //     quickadd:guess           收集箱 with 买牛奶 typed and its guess → 购物
 //                              (Tasks/QuickAddGuess.swift, Review/ReviewDebug.swift)
