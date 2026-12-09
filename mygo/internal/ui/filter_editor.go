@@ -383,7 +383,7 @@ func filterValuePicker(st *filterEditorState, field, label string, values func()
 					}{{"开始", start}, {"结束", end}} {
 						mui.Row().Style(formRowStyle, s.Padding(0, 6)).Children(func() {
 							mui.Text(x.label).Style(s.Grow(1), s.FontSize(13), s.TextColor(TextPrimary))
-							mui.DateInput(x.sig).Label(x.label)
+							regionDayInput(x.sig, x.label)
 						})
 					}
 				})

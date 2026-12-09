@@ -62,3 +62,23 @@ func phoneZoom(scale, width float32) float32 {
 	}
 	return float32(math.Round(float64(z)*20) / 20)
 }
+
+// drawPhoneMenus has a phone draw the menus of ContextMenu and Menu in the
+// window. Android's own (PopupMenu) is one flat list: MyGo writes a
+// submenu's items as “分组：时间 › 按时间”, and shows the emoji of
+// “📥 收集箱” in the system's font. Drawn, the submenus open as submenus,
+// as Swift's do on the iPhone.
+func drawPhoneMenus() {
+	if p, ok := menuPresentation(phoneOS); ok {
+		mui.Current().SetMenuPresentation(p)
+	}
+}
+
+// menuPresentation is how a window on a phone (or not) shows its menus;
+// false to leave the system's default.
+func menuPresentation(phone bool) (mui.MenuPresentation, bool) {
+	if phone {
+		return mui.PopoverMenus, true
+	}
+	return mui.SystemMenus, false
+}

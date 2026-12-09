@@ -36,6 +36,8 @@ type Dialogs struct {
 	filter *mui.Signal[string]
 	// sections are a list section's 重命名分组 and 删除分组 (section_menu.go).
 	sections *sectionDialogs
+	// picked are the picked tasks' 选择日期… and 新标签… (taskmenu_picked.go).
+	picked *pickedDialogs
 }
 
 // newFilter is what Dialogs.filter holds while adding a filter.
@@ -59,6 +61,7 @@ func newDialogs(m *Model) *Dialogs {
 		emptyTrash:   mui.NewSignal(false),
 		filter:       mui.NewSignal(""),
 		sections:     newSectionDialogs(),
+		picked:       newPickedDialogs(),
 	}
 	return d
 }
@@ -186,6 +189,7 @@ func (d *Dialogs) make() {
 	})
 
 	d.makeSectionDialogs()
+	d.makePickedDialogs()
 
 	// The filter editor.
 	mui.DialogFor(d.filter, func(id string, panel mui.Element) {

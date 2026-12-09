@@ -818,7 +818,7 @@ func dayInput(label string, day *mui.Signal[string]) mui.Element {
 			day.Set(k)
 		}
 	})
-	return mui.DateInput(t).Label(label).Style(s.AlignSelf(s.Center))
+	return regionDayInput(t, label).Style(s.AlignSelf(s.Center))
 }
 
 // minuteInput is a time input over minutes after midnight.

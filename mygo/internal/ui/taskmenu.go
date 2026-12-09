@@ -14,8 +14,19 @@ import (
 	mui "github.com/egoist/mygo/ui"
 )
 
-// taskMenu fills menu for t.
+// taskMenu fills menu for t: for all the picked tasks when t is one of
+// several picked (taskmenu_picked.go), else t's own.
 func taskMenu(menu *mui.Menu, t MenuTask, m *Model, d *Dialogs) {
+	if st, ok := pickedWith(t, m); ok {
+		pickedMenu(menu, st, m, d)
+		return
+	}
+	ownTaskMenu(menu, t, m, d)
+}
+
+// ownTaskMenu fills menu for t alone (the detail's 更多, whatever is
+// picked).
+func ownTaskMenu(menu *mui.Menu, t MenuTask, m *Model, d *Dialogs) {
 	id := t.ID
 	// The keys act on the open task: its menu shows them.
 	keys := m.Selected != nil && m.Selected.Peek() == id

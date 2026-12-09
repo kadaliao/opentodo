@@ -85,6 +85,7 @@ type shellState struct {
 func Shell(m *Model) mui.Element {
 	UseTheme()
 	followTextScale()
+	drawPhoneMenus()
 	start := m.Places.startPlace() // restore.go
 	st := &shellState{m: m, d: newDialogs(m), pushed: mui.NewSignal(start.Pushed), depth: mui.NewSignal(start.Depth), tab: mui.NewSignal(start.Tab),
 		lastView: "smart:today", searchOpen: mui.NewSignal(false)}

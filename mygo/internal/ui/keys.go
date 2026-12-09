@@ -10,7 +10,7 @@ package ui
 //	Ctrl+Shift+1…4   今天, 明天, 最近7天, 收集箱
 //	Ctrl+Shift+H     显示已完成 / 隐藏已完成
 //	Ctrl+Enter       完成 / 标记为未完成 (完成所选任务)
-//	Ctrl+Alt+T       今天
+//	Ctrl+Alt+T       今天 (the picked tasks' too)
 //	Ctrl+Alt+M       明天
 //	Ctrl+D           选择日期…
 //	Ctrl+Alt+1/2/3/0 高 / 中 / 低 / 无优先级
@@ -127,22 +127,29 @@ func (st *shellState) keyboard(goTo func(id string)) {
 			m.Toggle(t.ID)
 		}
 	})
-	quick := func(which string) func() {
+	// The dates and 置顶 act on the picked tasks too, each keeping its
+	// time (AppCommands' quickDate).
+	quick := func(which string, days int) func() {
 		return func() {
-			if t := open(); t != nil && picked() == nil && m.QuickDate != nil {
+			if b := picked(); b != nil {
+				if b.SetDue != nil {
+					b.SetDue(mui.Untrack(b.State).Today.AddDate(0, 0, days))
+				}
+			} else if t := open(); t != nil && m.QuickDate != nil {
 				m.QuickDate(t.ID, which)
 			}
 		}
 	}
-	on(keyToday, quick("today"))
-	on(keyTomorrow, quick("tomorrow"))
-	if edit := st.d.EditSchedule(); edit != nil {
-		on(keyPickDate, func() {
-			if t := open(); t != nil && picked() == nil {
-				edit(t.ID)
-			}
-		})
-	}
+	on(keyToday, quick("today", 0))
+	on(keyTomorrow, quick("tomorrow", 1))
+	edit, pickDay := st.d.EditSchedule(), st.d.PickDay()
+	on(keyPickDate, func() {
+		if picked() != nil {
+			call0(pickDay)
+		} else if t := open(); t != nil && edit != nil {
+			edit(t.ID)
+		}
+	})
 	for p, k := range keyPriority {
 		on(k, func() {
 			if b := picked(); b != nil {
@@ -155,7 +162,11 @@ func (st *shellState) keyboard(goTo func(id string)) {
 		})
 	}
 	on(keyPin, func() {
-		if t := open(); t != nil && picked() == nil && !t.Done && m.SetPinned != nil {
+		if b := picked(); b != nil {
+			if mui.Untrack(b.State).Open > 0 {
+				call0(b.TogglePin)
+			}
+		} else if t := open(); t != nil && !t.Done && m.SetPinned != nil {
 			m.SetPinned(t.ID, !t.Pinned)
 		}
 	})

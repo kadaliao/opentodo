@@ -208,7 +208,7 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 			if hasTaskMenu(model) {
 				PlainButton("更多", nil, func() { Icon("ellipsis", 16, TextSecondary) }).
 					Tooltip("更多").Style(s.Width(22), s.Height(lineH)).
-					Menu(func(menu *mui.Menu) { taskMenu(menu, mui.Untrack(get).MenuOf(), model, p.Dialogs) })
+					Menu(func(menu *mui.Menu) { ownTaskMenu(menu, mui.Untrack(get).MenuOf(), model, p.Dialogs) })
 			}
 		})
 		// Tags: a chip each (a click takes it off), and # 添加; in the
