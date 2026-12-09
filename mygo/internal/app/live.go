@@ -303,6 +303,10 @@ func (l *Live) Model() *ui.Model {
 		SetShowsDone: l.setShowsDone,
 		AddSection:   l.addSection,
 
+		RenameSection: l.renameSection,
+		MoveSection:   l.moveSection,
+		DeleteSection: l.deleteSection,
+
 		Calendar: l.cal.model(),
 	}
 }

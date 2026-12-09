@@ -152,6 +152,15 @@ type Section struct {
 	// Collapsed folds it until the header is clicked (已完成 in a list).
 	Collapsed bool
 	Tasks     []TaskRow
+	// Menu is a list's own section's ⋯; nil for other headers.
+	Menu *SectionMenu
+}
+
+// SectionMenu is what a list section's ⋯ offers: 重命名, 上移 and 下移 where
+// it can go, 删除分组.
+type SectionMenu struct {
+	ID, Name               string
+	CanMoveUp, CanMoveDown bool
 }
 
 // Plan is the 今日计划 card at the top of 今天.

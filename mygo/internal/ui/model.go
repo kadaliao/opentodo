@@ -109,6 +109,11 @@ type Model struct {
 	CustomListIcon func(typed string) string
 	// DeleteFilter is the sidebar's 删除过滤器.
 	DeleteFilter func(filterID string)
+	// A list section's ⋯ (sections.go): 重命名, 上移 / 下移 (delta -1, 1),
+	// 删除分组.
+	RenameSection func(sectionID, name string)
+	MoveSection   func(sectionID string, delta int)
+	DeleteSection func(sectionID string)
 	// EditFilter opens the filter editor on a filter, "" to add one
 	// (filter_model.go).
 	EditFilter func(filterID string) FilterSession

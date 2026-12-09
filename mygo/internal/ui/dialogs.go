@@ -34,6 +34,8 @@ type Dialogs struct {
 	// filter is the filter editor: the filter it edits, newFilter to add
 	// one, "" shut.
 	filter *mui.Signal[string]
+	// sections are a list section's 重命名分组 and 删除分组 (section_menu.go).
+	sections *sectionDialogs
 }
 
 // newFilter is what Dialogs.filter holds while adding a filter.
@@ -56,6 +58,7 @@ func newDialogs(m *Model) *Dialogs {
 		deleteFilter: mui.NewSignal(""),
 		emptyTrash:   mui.NewSignal(false),
 		filter:       mui.NewSignal(""),
+		sections:     newSectionDialogs(),
 	}
 	return d
 }
@@ -181,6 +184,8 @@ func (d *Dialogs) make() {
 		mui.Text("日期").Style(dialogTitle, s.Padding(14, 16, 0, 16))
 		ScheduleEditor(props)
 	})
+
+	d.makeSectionDialogs()
 
 	// The filter editor.
 	mui.DialogFor(d.filter, func(id string, panel mui.Element) {

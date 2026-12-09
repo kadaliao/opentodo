@@ -180,6 +180,7 @@ func (l *Live) page() ui.TaskPage {
 			Alert:     sec.Alert,
 			Dimmed:    emptyDay,
 			Collapsed: sec.CollapsedByDefault,
+			Menu:      sectionMenu(sec, d),
 		}
 		if emptyDay {
 			s.Count = 0

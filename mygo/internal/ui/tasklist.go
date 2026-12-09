@@ -150,6 +150,7 @@ func TaskList(p TaskListProps) mui.Element {
 							Folded: func() bool { return folded.Has(page.Get().ID+"/"+id) != sec.Get().Collapsed },
 							OnFold: func() { folded.Toggle(mui.Untrack(page.Get).ID + "/" + id) },
 							Phone:  p.Phone,
+							Menu:   sectionMenuOf(func() *SectionMenu { return sec.Get().Menu }, p.Model, p.Dialogs),
 						}, m)
 					})
 					mui.Show(func() bool { return folded.Has(page.Get().ID+"/"+id) == sec.Get().Collapsed }, func() {
@@ -360,6 +361,31 @@ type GroupHeaderProps struct {
 	Folded func() bool
 	OnFold func()
 	Phone  bool
+	// Menu, when given, is a ⋯ before the chevron (a list's own section)
+	// and the header's context menu; has says whether this one has it.
+	Menu *GroupMenu
+}
+
+// GroupMenu is a header's ⋯.
+type GroupMenu struct {
+	Has  func() bool
+	Fill func(*mui.Menu)
+}
+
+// sectionMenuOf is a list section's ⋯ for GroupHeader; nil when the model
+// can't change sections.
+func sectionMenuOf(menu func() *SectionMenu, model *Model, d *Dialogs) *GroupMenu {
+	if !hasSectionMenu(model) {
+		return nil
+	}
+	return &GroupMenu{
+		Has: func() bool { return menu() != nil },
+		Fill: func(mm *mui.Menu) {
+			if sm := mui.Untrack(menu); sm != nil {
+				sectionMenuItems(mm, *sm, model, d)
+			}
+		},
+	}
 }
 
 // GroupHeader is the header of a group of tasks: its title (red for
@@ -369,38 +395,58 @@ func GroupHeader(p GroupHeaderProps, m *Metrics) mui.Element {
 	if p.Phone {
 		size, height = m.Body+1, 40
 	}
-	head := mui.Row().Style(groupHead, s.Height(height), s.Margin(20, 0, 0, 0), s.Padding(4, 0, 0, 0), s.FontSize(size), s.FontWeight(weight)).
-		Group().Role(mui.RoleButton).Label(p.Title).
-		OnClick(p.OnFold)
-	head.Children(func() {
-		mui.Text(p.Title).Style(s.NoWrap(true), s.TextColor(func() s.Color {
-			switch {
-			case p.Alert():
-				return Overdue
-			case p.Dimmed != nil && p.Dimmed():
-				return TextSecondary
+	build := func() mui.Element {
+		head := mui.Row().Style(groupHead, s.Height(height), s.Margin(20, 0, 0, 0), s.Padding(4, 0, 0, 0), s.FontSize(size), s.FontWeight(weight)).
+			Group().Role(mui.RoleButton).Label(p.Title).
+			OnClick(p.OnFold)
+		head.Children(func() {
+			mui.Text(p.Title).Style(s.NoWrap(true), s.TextColor(func() s.Color {
+				switch {
+				case p.Alert():
+					return Overdue
+				case p.Dimmed != nil && p.Dimmed():
+					return TextSecondary
+				}
+				return TextPrimary
+			}))
+			mui.Text(func() string {
+				if n := p.Count(); n > 0 {
+					return strconv.Itoa(n)
+				}
+				return ""
+			}).Style(s.TextColor(TextSecondary), s.NoWrap(true))
+			mui.Spacer()
+			if p.Menu != nil {
+				// Room for the ⋯, which sits over the header (outside its group,
+				// so that it is a button of its own).
+				mui.Show(p.Menu.Has, func() { mui.Box().Style(s.Width(24), s.NoShrink(true)) })
 			}
-			return TextPrimary
-		}))
-		mui.Text(func() string {
-			if n := p.Count(); n > 0 {
-				return strconv.Itoa(n)
-			}
-			return ""
-		}).Style(s.TextColor(TextSecondary), s.NoWrap(true))
-		mui.Spacer()
-		mui.Box().Style(s.Rotate(func() float32 {
-			if p.Folded() {
-				return -90
-			}
-			return 0
-		}), mui.Animate(&mui.Transition{Pose: true})).Children(func() {
-			Icon("chevron-down", size+3, TextSecondary)
+			mui.Box().Style(s.Rotate(func() float32 {
+				if p.Folded() {
+					return -90
+				}
+				return 0
+			}), mui.Animate(&mui.Transition{Pose: true})).Children(func() {
+				Icon("chevron-down", size+3, TextSecondary)
+			})
+			// The line under the header.
+			mui.Box().Style(rowLine, s.Left(0), s.Height(1))
 		})
-		// The line under the header.
-		mui.Box().Style(rowLine, s.Left(0), s.Height(1))
+		return head
+	}
+	if p.Menu == nil {
+		return build()
+	}
+	wrap := mui.Box().Style(s.NoShrink(true))
+	wrap.Children(func() {
+		build()
+		mui.Show(p.Menu.Has, func() {
+			PlainButton("分组操作", nil, func() { Icon("ellipsis", size+3, TextSecondary) }).
+				Style(s.Position(s.Absolute), s.Right(size+3+6), s.Top(20+4+(height-4-20)/2), s.Width(24), s.Height(20), s.Justify(s.Center)).
+				Tooltip("分组操作").Menu(p.Menu.Fill)
+		})
 	})
-	return head
+	return wrap
 }
 
 // PlanCard is the 今日计划 card on 今天 (TodayPlanCard.swift): what today
