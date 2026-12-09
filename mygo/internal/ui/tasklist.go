@@ -61,6 +61,7 @@ func TaskList(p TaskListProps) mui.Element {
 	// The groups folded, by view and group (TaskListState.toggled).
 	folded := mui.NewSet[string]()
 	page := mui.NewMemoFunc(p.Page, func(a, b TaskPage) bool { return reflect.DeepEqual(a, b) })
+	ld := newListDrag(p, page.Get)
 	sectionIDs := mui.NewMemoFunc(func() []string {
 		var ids []string
 		for _, sec := range page.Get().Sections {
@@ -187,7 +188,7 @@ func TaskList(p TaskListProps) mui.Element {
 					}
 					return Section{ID: id}
 				}, func(a, b Section) bool { return reflect.DeepEqual(a, b) })
-				mui.Column().Style(s.NoShrink(true)).Children(func() {
+				ld.sectionColumn(id, func() {
 					mui.Show(func() bool { return sec.Get().Title != "" }, func() {
 						GroupHeader(GroupHeaderProps{
 							Title:  func() string { return sec.Get().Title },
@@ -215,7 +216,7 @@ func TaskList(p TaskListProps) mui.Element {
 							if rowMenu != nil {
 								props.Menu = rowMenu(t)
 							}
-							TaskRowView(t, props)
+							ld.row(t, sec.Get, props.Chosen, func() mui.Element { return TaskRowView(t, props) })
 						})
 					})
 				})
@@ -306,6 +307,7 @@ func optionsMenu(menu *mui.Menu, pg TaskPage, model *Model, d *Dialogs) {
 	if o == nil {
 		return
 	}
+	layoutItems(menu, pg, model)
 	viewID := pg.ID
 	if len(o.Groupings) > 0 {
 		menu.Submenu(o.Grouping, func(sub *mui.Menu) {

@@ -163,6 +163,10 @@ func (l *Live) page() ui.TaskPage {
 		out.QuickAdd = "添加任务至“" + domain.ListName(defaults.ListID, d.lists) + "”，回车创建"
 	}
 	out.Options = viewOptions(v, p)
+	if l.lay.decorate(&out, v, p) {
+		// A board or a timeline: no sections to work out (board.go).
+		return out
+	}
 
 	sections := domain.BuildSections(v, d.data.Tasks, d.lists, now, domain.ViewOptions{
 		Filters: d.filterRules, SectionsByList: d.sectionsByList, Grouping: p.grouping, Sort: p.sort,
@@ -190,6 +194,7 @@ func (l *Live) page() ui.TaskPage {
 		}
 		out.Sections = append(out.Sections, s)
 	}
+	sectionDrops(&out, v, sections)
 	return out
 }
 

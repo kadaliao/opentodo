@@ -93,6 +93,7 @@ type Live struct {
 
 	// cal is the calendar module (calendar.go).
 	cal *calendar
+	lay *layouts
 
 	// actions are what the shell does when asked from outside (a
 	// notification, the tray, the global shortcut); rem the reminders,
@@ -152,6 +153,7 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	l.tick()
 	l.watchData()
 	l.cal = newCalendar(l)
+	l.lay = newLayouts(l)
 	l.actions = &ui.ShellActions{}
 	if opts.Reminders != nil {
 		l.rem = newReminderView(l, opts.Reminders)
@@ -336,6 +338,7 @@ func (l *Live) Model() *ui.Model {
 		Settings:       settings,
 		TagSuggestions: l.tagSuggestions,
 
+		Layouts:      l.lay.model(),
 		SetGrouping:  l.setGrouping,
 		SetSort:      l.setSort,
 		SetShowsDone: l.setShowsDone,

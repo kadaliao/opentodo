@@ -133,6 +133,9 @@ type Model struct {
 	// Calendar is the 日历 module (calendar_model.go); nil shows a
 	// placeholder for it.
 	Calendar *CalendarModel
+	// Layouts are the board, the timeline and dragging tasks
+	// (board_model.go); nil: views show as lists, nothing drags.
+	Layouts *LayoutsModel
 
 	// Actions, when given, are filled in by the shell as it is made: what
 	// it does when asked from outside its controls (a notification

@@ -234,6 +234,7 @@ func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
 		OnAccount:   st.set.onAccount(m == Phone, st.m.OpenAccount),
 		AccountMenu: st.set.accountMenu(),
 		Metrics:     m,
+		Drops:       st.sidebarDrops(m),
 	}
 }
 
@@ -242,7 +243,7 @@ func (st *shellState) sidebar(m *Metrics) {
 }
 
 func (st *shellState) list(m *Metrics, phone bool, onOpen, onBack func()) mui.Element {
-	return TaskList(TaskListProps{
+	return TaskArea(TaskListProps{
 		Page:       st.m.Page,
 		Selected:   st.m.Selected,
 		OnOpen:     func(string) { call0(onOpen) },
