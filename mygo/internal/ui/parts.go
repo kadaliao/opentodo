@@ -122,10 +122,19 @@ func RoundButton(label string, onClick func(), fn func()) mui.Element {
 	return b
 }
 
-// shortcutLabel is how a shortcut of the platform's modifier is written:
-// ⌘F on a Mac, Ctrl+F elsewhere.
-func shortcutLabel(key string) string {
-	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+// keysOS is the system whose keys the hints name (runtime.GOOS; tests set
+// it).
+var keysOS = runtime.GOOS
+
+// shortcutHint is how a shortcut of the platform's modifier (mui.Cmd) with
+// key is written beside what it does: ⌘F on a Mac, Ctrl+F on Windows and
+// Linux, and nothing on a phone, where there is rarely a keyboard to press
+// it on.
+func shortcutHint(key string) string {
+	switch keysOS {
+	case "android", "ios":
+		return ""
+	case "darwin":
 		return "⌘" + key
 	}
 	return "Ctrl+" + key

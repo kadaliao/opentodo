@@ -60,18 +60,58 @@ func main() {
 	var cfg struct{ Version string }
 	_ = json.Unmarshal(config, &cfg)
 
+	// Reminders: the controller over the platform's backend (docs/mygo.md,
+	// 提醒). A notification clicked, the one that launched the app
+	// included, opens its task.
+	reminders := app.SystemReminders(db, repo, settings)
+	// Windows and Linux: the tray, the global shortcut, starting at login
+	// (nil on phones).
+	desk := app.LoadDesktop(ctx, db, app.SystemDesktop{})
+	if desk != nil {
+		// One instance: a second launch brings the first one's window
+		// forward and ends.
+		if !mygo.App.RequestSingleInstanceLock() {
+			return
+		}
+		mygo.App.OnSecondInstance(func([]string, string) { desk.ShowWindow() })
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { desk.Quitting() })
+		// The Dock icon clicked (a Mac, while developing): the hidden
+		// window back.
+		mygo.App.OnActivate(func(bool) { desk.ShowWindow() })
+	}
+	mygo.App.OnNotificationClick(func(id string) {
+		if desk != nil {
+			desk.ShowWindow()
+		}
+		// It may wait for the controller's start: off the main thread.
+		go reminders.Click(id)
+	})
+	// Awake again: what came due while the computer slept (the timer
+	// backend; it reads the database, off the main thread).
+	mygo.Power.OnResume(func() { go reminders.Check() })
+
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
+		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "OpenTodo",
 			Width:     1100,
 			Height:    720,
 			MinWidth:  360,
 			MinHeight: 480,
 			StateKey:  "main",
+			Hidden:    desk != nil && desk.StartsHidden(mygo.App.WasOpenedAtLogin()),
 			Content: mui.View(func() {
-				app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, Version: cfg.Version})
+				app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, Version: cfg.Version,
+					Reminders: reminders, Desktop: desk})
 			}),
 		})
+		if desk != nil {
+			desk.Attach(app.MyGoWindow{W: win})
+			win.OnClose(func(e *mygo.CloseEvent) {
+				if desk.Closing() {
+					e.PreventDefault()
+				}
+			})
+		}
 		// Loading the account reads the credential store, which may ask
 		// the person: off the main thread. It syncs from then on.
 		go func() {
@@ -79,10 +119,14 @@ func main() {
 				log.Print("sync: loading the account: ", err)
 			}
 		}()
+		// Reminders read the database and may ask for the permission.
+		go reminders.Start(ctx)
 	})
 	err = mygo.App.Run()
-	// Before the database closes: Stop cancels a pass in progress and
-	// waits for the controller's goroutines.
+	// Before the database closes: the reminders' controller, then its
+	// backend (Stop does both, in that order); Stop cancels a sync in
+	// progress and waits for the controller's goroutines.
+	reminders.Stop()
 	sync.Stop()
 	if err != nil {
 		log.Fatal(err)
