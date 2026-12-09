@@ -39,6 +39,9 @@ type SidebarProps struct {
 	// account (立即同步, 账号设置…, 退出登录…).
 	AccountMenu func(*mui.Menu)
 	Metrics     *Metrics
+	// Drops, when given, makes the rows take tasks dragged onto them
+	// (drag_sidebar.go).
+	Drops *SidebarDrops
 }
 
 var (
@@ -114,6 +117,7 @@ func Sidebar(p SidebarProps) mui.Element {
 					if menu := itemMenu(it.ID, p); menu != nil {
 						row.ContextMenu(menu)
 					}
+					p.Drops.target(row, it.ID)
 				})
 			}
 			group(func() []NavItem { return p.Data().Smart })

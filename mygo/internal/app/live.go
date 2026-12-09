@@ -80,6 +80,7 @@ type Live struct {
 
 	// cal is the calendar module (calendar.go).
 	cal *calendar
+	lay *layouts
 }
 
 // viewPrefs are a view's 显示选项.
@@ -133,6 +134,7 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	l.tick()
 	l.watchData()
 	l.cal = newCalendar(l)
+	l.lay = newLayouts(l)
 	return l
 }
 
@@ -296,6 +298,7 @@ func (l *Live) Model() *ui.Model {
 		Settings:       l.st.model(l.opts.Version),
 		TagSuggestions: l.tagSuggestions,
 
+		Layouts:      l.lay.model(),
 		SetGrouping:  l.setGrouping,
 		SetSort:      l.setSort,
 		SetShowsDone: l.setShowsDone,
