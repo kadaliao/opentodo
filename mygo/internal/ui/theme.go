@@ -85,6 +85,27 @@ var (
 	TintGray   = s.LightDark(s.Hex("#8E8E93"), s.Hex("#8E8E93"))
 )
 
+// ListColors are the colours the list editor offers, as stored (ARGB;
+// ListEditor.swift's colors).
+var ListColors = []int64{
+	0xFF14A38B, 0xFFFF3B30, 0xFFFF9500, 0xFFFFCC00, 0xFF34C759, 0xFF00C7BE,
+	0xFF32ADE6, 0xFF007AFF, 0xFF5856D6, 0xFFAF52DE, 0xFFFF2D55, 0xFFA2845E,
+}
+
+// ARGB is a stored list colour (0xAARRGGBB) as a colour.
+func ARGB(v int64) s.Color {
+	return s.RGBA(uint8(v>>16), uint8(v>>8), uint8(v), float32(uint8(v>>24))/255)
+}
+
+// ListTint is the colour of a list's icon: its own, or the accent
+// (Color(argb:) ?? .accentColor).
+func ListTint(argb int64, ok bool) s.Color {
+	if !ok {
+		return Accent
+	}
+	return ARGB(argb)
+}
+
 // PriorityColor is the ring of a task's checkbox and its flag.
 func PriorityColor(p Priority) s.Color {
 	switch p {

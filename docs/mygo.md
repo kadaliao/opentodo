@@ -10,15 +10,28 @@ Windows、Linux、Android 的客户端，用 [MyGo](https://github.com/egoist/my
 
 ```
 mygo/
-  main.go                入口：开主窗口
+  main.go                入口：打开数据库、第一次启动放欢迎清单、开主窗口
   mygo.json              应用名、包名、版本（Android 包名 com.liaoxingyi.opentodo，其余平台 com.liaoxingyi.opentodo.mygo）
   resources/icon.png     图标（和 Swift 版同一张）
   internal/domain/       规则，纯函数：照 OpenTodoDomain 逐个文件移植，不引用 MyGo
   internal/data/         数据库、仓库、codec、同步引擎：照 OpenTodoData 移植，不引用 MyGo
-  internal/ui/           界面（MyGo 的原生 UI）
+  internal/app/          把数据接到界面上：库的快照、派生出侧栏和各页、所有写操作（Live）
+  internal/ui/           界面（MyGo 的原生 UI），只认 viewmodel.go 里的普通结构体和 Model 上的函数
+    icons/               Lucide 图标（SVG）、`sf:<名字>` 到 Lucide 的对照、清单图标选择器的分类
 ```
 
-`domain` 和 `data` 不引用 MyGo：框架还在测试版、改动很频繁，规则和数据要能脱离它单独编、单独测。
+`domain` 和 `data` 不引用 MyGo：框架还在测试版、改动很频繁，规则和数据要能脱离它单独编、单独测。`ui` 反过来不引用 `domain` 和 `data`：它画的是 `Model`，演示数据（`demo.go`，给 `ui` 自己的测试和截图用）和真数据（`app.Live`）都给它一个 `Model`。
+
+### 界面怎么接数据（`internal/app`）
+
+- `app.New(db, repo, opts)` 在窗口的视图里调用（`app.Shell` 顺手把外壳也画出来），返回的 `Live` 的 `Model()` 交给 `ui.Shell`。
+- **读**：`Live` 持有一份 `data.TaskData` 快照（一个信号）。库每次提交，`DB.Subscribe` 的回调在写入方的协程里被叫到，只做一件事：排一次读。连着来的几次提交合成一次（读还没开始就不再排），读完用 `Context.Post` 回到界面线程换掉快照。侧栏、数字、各页的分组（`domain.BuildSections`）、任务详情、搜索结果都是快照上的 memo（`reflect.DeepEqual` 比较，没变的部分不重画）。
+- **写**：界面上的操作（打勾、快速添加、改标题……）不在界面线程上碰库，交给 `Live` 的一个工作协程按顺序做（先进先出，读也排在同一条队里，所以读到的总是写完以后的样子）。写完不用自己刷新界面，库的通知会带来新的快照；要在写完以后做的界面上的事（提示条、选中新任务）用 `Post` 回到界面线程做。写失败弹一条“没有成功：……”。
+- **规矩**：界面线程上不调 `repo` 的任何方法，也不调 `DB.ReadTaskData`；工作协程里不碰信号，只 `Post`。同步、别的窗口、测试里直接写库，界面一样会跟着变。
+- “今天”取自 `Options.Now`（测试里给固定的时间），每分钟重算一次，过了零点日期会跟着变。
+- 视图的“显示选项”（分组、排序、显示已完成）现在只记在内存里，重开应用就回到默认；等设置仓库好了再存。
+- 同步的接口留在 `app.Options.Sync`（侧栏底下的账号行显示什么、点了做什么）；没给的时候账号行只显示“登录以同步”，不能点。
+- 测试：`data.InMemory()` 加 `mui.NewTesterWith`，每次操作以后 `Live.Wait()` 再 `Frame()`（`live_test.go` 的 `settle`）。
 
 ## 2. 命令
 
@@ -62,7 +75,7 @@ go tool mygo build -platform android/arm64    # 要 Android SDK 和 NDK
 - 表结构和 Swift 版的 `Schema.swift` 一字不差（schema 8），`PRAGMA user_version` 一样。以后加表加列：两边一起加，版本加一、写迁移。
 - 要同步的字段改动，三个 codec 都要改：Swift（`Codec.swift`）、Flutter（`codec.dart`）、这里（`internal/data/codec.go`），读的一侧给默认值。
 - 同步引擎先应用拉回的记录，再标记推送成功，顺序不能反。
-- 数据库文件在系统给应用的数据目录里（MyGo 的 `PathUserData`）。在 Mac 上开发时用的是 `com.liaoxingyi.opentodo.mygo` 自己的目录，碰不到 Swift 版的数据。
+- 数据库文件是应用数据目录里的 `opentodo.sqlite`（`data.FileName`）。目录是 MyGo 的 `PathUserData`：系统给每个用户的配置目录下、以应用名（`mygo.json` 的 `name`，`OpenTodo`）命名的文件夹，Windows 是 `%AppData%\OpenTodo`，Linux 是 `$XDG_CONFIG_HOME/OpenTodo`（默认 `~/.config/OpenTodo`），在 Mac 上开发时是 `~/Library/Application Support/OpenTodo`。Swift 版的库在沙盒容器或 App Group 里，碰不到。
 - 测试用内存数据库或临时文件。
 
 ## 5. 平台上要另做的
@@ -75,7 +88,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 通知上的“完成”“稍后提醒” | 没有 | Android 在原生模块里做；Windows / Linux 先不做 |
 | 定时提醒（Windows / Linux） | 同上 | 应用开着时用计时器到点弹（常驻托盘），和 Flutter 版一样 |
 | Android 桌面小组件 | 没有 | 原生模块，后做 |
-| 系统符号图标（`sf:<名字>`） | SF Symbols 只能在苹果平台用 | 对应到一套开源图标，对应不上的用通用图标 |
+| 系统符号图标（`sf:<名字>`） | SF Symbols 只能在苹果平台用 | 已做：Swift 版图标选择器里的每个符号都对应到 Lucide（`icons/icons.go`），对应不上的画通用的清单图标 |
 
 ## 6. 做到哪了
 
@@ -90,8 +103,8 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 数据：库 | 完成 | 建表、迁移、读写事务、`key_values` |
 | 数据：codec、同步 | 完成 | 记录和表的映射、codec、账号、令牌存储（接口，系统钥匙串由应用层给）、同步引擎；集成测试对着本地编出来的服务端跑 |
 | 数据：仓库（任务、效率） | 未开始 | |
-| 界面：外壳 | 完成（演示数据） | 主题、Lucide 图标、侧栏、任务列表、任务详情、宽屏三栏 / 中屏两栏 / 手机单栏；组件吃的是 `viewmodel.go` 里的普通结构体，还没接真数据 |
-| 界面：任务接真数据 | 未开始 | |
+| 界面：外壳 | 完成 | 主题、Lucide 图标、侧栏、任务列表、任务详情、宽屏三栏 / 中屏两栏 / 手机单栏 |
+| 界面：任务接真数据 | 完成 | 打开本地库；侧栏数字、清单（图标和颜色）、过滤器、标签、已完成、垃圾桶；打勾（重复任务顺延并留一条完成的副本，可撤销）、快速添加（视图的默认值、识别出的部分标色）、任务详情的各项修改、日期弹窗（日历、时间、提醒、重复）、右键菜单、垃圾桶（删除、恢复、永久删除、清空）、清单增改删（符号 / Emoji / 自定义图标、颜色）、搜索（拼音、标黄）、显示选项。没做：时间段、自定义重复和提醒、过滤器编辑器、拖动排序、分组的改名删除、多选、今日计划卡片 |
 | 界面：日历、看板、时间线 | 未开始 | |
 | 界面：效率模块、设置、账号 | 未开始 | |
 | AI 助手 | 未开始 | |
@@ -105,3 +118,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - Android 上输入法还在组合的词不在输入框的值里：输入 “buy milk” 后直接点按钮，只拿到 “buy”（2026-12-09 在模拟器上用 adb 输入看到的）。提交前要先结束组合。
 - Linux 的包要求 GTK 4.14 以上（Ubuntu 22.04、Debian 12 自带的不够）。
 - MyGo 更新很勤，常有破坏性改动：版本钉在 `go.mod` 里，升级单独做、升完全部重测。
+- `TextInputBase(...)` 返回的 `*TextInputElement` 才有 `Placeholder`、`OnSubmit`、`OnChange`、`TextRanges`、`ReadOnly`；`.Label`、`.Style` 返回的是 `Element`，所以这些要写在 `.Label`、`.Style` 前面。
+- 换视图时清掉选中的任务要在侧栏的 `OnChoose` 里做，不能放在 `Current` 的 `Watch` 里：搜索结果、新建后选中等“跳过去并打开”的操作是先改 `Current` 再改 `Selected`，放在 `Watch` 里会把刚选中的又清掉。
+- 视图的 body 里不能写信号（`mygo vet` 会报）：对话框之类要按传进来的值起头的，先算好初值再 `NewSignal(初值)`。
+- 界面上的 `ui.Priority` 和库里存的数一样（0 无、1 低、2 中、3 高，`domain.Priority`）；演示数据原来用的是别的数，接真数据时改过来了，`internal/app` 里直接换算类型，不再查表。

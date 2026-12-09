@@ -1,0 +1,321 @@
+// Package app joins the interface (internal/ui) to the database
+// (internal/data) and the rules (internal/domain): Live keeps the latest
+// snapshot of the task tables and derives from it, with the rules, the
+// plain values the screens draw (ui.Model); its actions write through the
+// repository. It is the Swift version's AppModel (Model/AppModel.swift and
+// AppModel+Actions.swift) for the task screens.
+//
+// Threading: the main thread never touches the database. Writes and reads
+// run on the database's own goroutine, one after another (worker.go). A
+// committed write, the app's or another's (sync), queues one read of the
+// snapshot, which is handed to the main thread with Context.Post and set
+// in a signal there; every screen is a memo of that signal. Results a
+// screen needs from a write (an undo, the new task to open) come back the
+// same way.
+package app
+
+import (
+	"context"
+	"reflect"
+	"time"
+
+	mui "github.com/egoist/mygo/ui"
+
+	"github.com/kadaliao/opentodo/mygo/internal/data"
+	"github.com/kadaliao/opentodo/mygo/internal/domain"
+	"github.com/kadaliao/opentodo/mygo/internal/ui"
+)
+
+// Options are what Live takes besides the database; the zero value of
+// each field is the app's default.
+type Options struct {
+	// Now is the clock; nil is time.Now. Tests and screenshots fix it.
+	Now func() time.Time
+	// Location is the time zone today's date is in; nil is time.Local.
+	Location *time.Location
+	// Defaults are the person's task defaults (reminders a new task gets);
+	// nil is domain.StandardTaskDefaults. The settings repository will
+	// give them.
+	Defaults func() domain.TaskDefaults
+	// Sync is where the sync controller plugs in; the zero value shows
+	// 登录以同步 at the sidebar's foot, doing nothing on a click.
+	Sync Sync
+}
+
+// Sync is the seam for the sync controller (signing in, syncing, its
+// status). Its writes go through the repository and the database like any
+// other, so the screens follow them with nothing more; what it adds to the
+// screens is the sidebar's foot.
+type Sync struct {
+	// Account is what the sidebar's foot shows: who is signed in and when
+	// the last sync was, or how to sign in. It is read in a binding, so it
+	// follows the signals it reads.
+	Account func() ui.Account
+	// Open runs on a click on the foot: sign in, or the account's screen.
+	Open func()
+}
+
+// Live is the task screens' state over a database. Make it in a view.
+type Live struct {
+	db   *data.DB
+	repo *data.TaskRepo
+	opts Options
+	loc  *time.Location
+	c    *mui.Context
+	w    *worker
+
+	// snap is the latest snapshot; loaded tells the first has come in.
+	snap   *mui.Signal[data.TaskData]
+	loaded *mui.Signal[bool]
+	// now is the wall clock, a minute at a time.
+	now *mui.Signal[domain.LocalDateTime]
+
+	current  *mui.Signal[string]
+	selected *mui.Signal[string]
+	search   *mui.Signal[string]
+	// prefs are 显示选项's choices by view ID, for the session (the
+	// settings repository will keep them).
+	prefs *mui.Signal[map[string]viewPrefs]
+
+	derived *mui.Memo[*derived]
+	counts  *mui.Memo[domain.OpenCounts]
+}
+
+// viewPrefs are a view's 显示选项.
+type viewPrefs struct {
+	grouping domain.Opt[domain.TaskGrouping]
+	sort     domain.Opt[domain.TaskSort]
+	hideDone bool
+}
+
+// New makes the state over db, writing through repo, and starts reading
+// the database; it stops as the view goes. Call it in a view.
+func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	loc := opts.Location
+	if loc == nil {
+		loc = time.Local
+	}
+	if opts.Defaults == nil {
+		opts.Defaults = domain.StandardTaskDefaults
+	}
+	l := &Live{
+		db: db, repo: repo, opts: opts, loc: loc, c: mui.Current(),
+		snap:     mui.NewSignalFunc(data.TaskData{}, nil),
+		loaded:   mui.NewSignal(false),
+		now:      mui.NewSignal(domain.LocalDateTimeIn(opts.Now(), loc)),
+		current:  mui.NewSignal("smart:today"),
+		selected: mui.NewSignal(""),
+		search:   mui.NewSignal(""),
+		prefs:    mui.NewSignalFunc(map[string]viewPrefs{}, nil),
+	}
+	l.derived = mui.NewMemoFunc(func() *derived { return derive(l.snap.Get()) }, nil)
+	l.counts = mui.NewMemoFunc(func() domain.OpenCounts {
+		return domain.OpenCountsFor(l.snap.Get().Tasks, l.now.Get(), l.derived.Get().filterRules)
+	}, func(a, b domain.OpenCounts) bool { return reflect.DeepEqual(a, b) })
+
+	l.w = newWorker(l.read)
+	cancel := db.Subscribe(l.w.changed)
+	l.w.changed()
+	mui.OnCleanup(func() {
+		cancel()
+		l.w.close()
+	})
+	l.tick()
+	l.watchData()
+	return l
+}
+
+// Wait blocks until the database's goroutine has nothing left to do: what
+// it read or wrote is then posted to the main thread, for the next frame
+// to take in. For tests.
+func (l *Live) Wait() { l.w.wait() }
+
+// read reads the snapshot, on the database's goroutine, and hands it to the
+// main thread.
+func (l *Live) read(ctx context.Context) {
+	d, err := l.db.ReadTaskData(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			l.c.Post(func() { l.fail("读取数据出错", err) })
+		}
+		return
+	}
+	l.c.Post(func() {
+		l.snap.Set(d)
+		l.loaded.Set(true)
+	})
+}
+
+// write runs fn on the database's goroutine; a failure shows as a note.
+// then, when given, runs on the main thread after fn succeeded.
+func (l *Live) write(fn func(ctx context.Context) error, then func()) {
+	l.w.do(func(ctx context.Context) {
+		err := fn(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		l.c.Post(func() {
+			if err != nil {
+				l.fail("没有成功", err)
+				return
+			}
+			if then != nil {
+				then()
+			}
+		})
+	})
+}
+
+// fail shows what went wrong (AppModel.attempt's note).
+func (l *Live) fail(what string, err error) {
+	l.c.AddToast(mui.Toast{Title: what + "：" + err.Error(), Type: "error"})
+}
+
+// tick keeps now current: at each minute's turn, from the clock, until the
+// view goes.
+func (l *Live) tick() {
+	var cancel func()
+	var schedule func()
+	schedule = func() {
+		t := l.opts.Now()
+		wait := time.Minute - time.Duration(t.Second())*time.Second - time.Duration(t.Nanosecond()) + 50*time.Millisecond
+		cancel = l.c.After(wait, func() {
+			l.now.Set(domain.LocalDateTimeIn(l.opts.Now(), l.loc))
+			schedule()
+		})
+	}
+	schedule()
+	mui.OnCleanup(func() { cancel() })
+}
+
+// watchData keeps the choices pointing at what exists (AppModel.receive):
+// a task deleted elsewhere closes, a list or filter deleted elsewhere
+// leaves its view.
+func (l *Live) watchData() {
+	mui.WatchFunc(func() *derived { return l.derived.Get() }, func(d, _ *derived) {
+		if !l.loaded.Peek() {
+			return
+		}
+		if id := l.selected.Peek(); id != "" {
+			if _, ok := d.tasks[id]; !ok {
+				l.selected.Set("")
+			}
+		}
+		v, ok := parseView(l.current.Peek())
+		switch {
+		case !ok:
+		case v.Kind == domain.ViewKindList && !d.hasList(v.Value):
+			l.current.Set("smart:inbox")
+		case v.Kind == domain.ViewKindFilter && !d.hasFilter(v.Value):
+			l.current.Set("smart:today")
+		}
+	}, nil)
+}
+
+// today is the clock's date.
+func (l *Live) today() domain.Day { return l.now.Peek().Day() }
+
+// dayTime is the day's midnight in the app's time zone, as the interface
+// keeps dates.
+func (l *Live) dayTime(d domain.Day) time.Time { return d.Start(l.loc) }
+
+// dayOf is the day of a time the interface gives.
+func (l *Live) dayOf(t time.Time) domain.Day { return domain.DayIn(t, l.loc) }
+
+// Model is the state as the shell takes it.
+func (l *Live) Model() *ui.Model {
+	sidebar := mui.NewMemoFunc(l.sidebar, func(a, b ui.SidebarData) bool { return reflect.DeepEqual(a, b) })
+	page := mui.NewMemoFunc(l.page, func(a, b ui.TaskPage) bool { return reflect.DeepEqual(a, b) })
+	detail := mui.NewMemoFunc(l.detail, func(a, b *ui.TaskDetail) bool { return reflect.DeepEqual(a, b) })
+	lists := mui.NewMemoFunc(l.listChoices, func(a, b []ui.ListChoice) bool { return reflect.DeepEqual(a, b) })
+	tags := mui.NewMemoFunc(func() []string { return l.derived.Get().tags }, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
+	results := mui.NewMemoFunc(l.results, func(a, b ui.SearchResults) bool { return reflect.DeepEqual(a, b) })
+	return &ui.Model{
+		Sidebar:    sidebar.Get,
+		Current:    l.current,
+		Page:       page.Get,
+		Selected:   l.selected,
+		Detail:     detail.Get,
+		Lists:      lists.Get,
+		Tags:       tags.Get,
+		Search:     l.search,
+		Results:    results.Get,
+		OpenResult: l.openResult,
+
+		Toggle:        l.toggle,
+		QuickAdd:      l.quickAdd,
+		Preview:       l.preview,
+		ToggleSubtask: l.toggleSubtask,
+		AddSubtask:    l.addSubtask,
+		RenameSubtask: l.renameSubtask,
+		DeleteSubtask: l.deleteSubtask,
+		Rename:        l.rename,
+		SetNotes:      l.setNotes,
+		SetPinned:     l.setPinned,
+		SetPriority:   l.setPriority,
+		SetList:       l.setList,
+		AddTag:        l.addTag,
+		RemoveTag:     l.removeTag,
+
+		Describe:    l.describe,
+		SetSchedule: l.setSchedule,
+		QuickDate:   l.quickDate,
+		Skip:        l.skip,
+		Duplicate:   l.duplicate,
+		Trash:       l.trash,
+		Restore:     l.restore,
+		Purge:       l.purge,
+		EmptyTrash:  l.emptyTrash,
+
+		AddList:        l.addList,
+		UpdateList:     l.updateList,
+		DeleteList:     l.deleteList,
+		CustomListIcon: customListIcon,
+		DeleteFilter:   l.deleteFilter,
+		OpenAccount:    l.opts.Sync.Open,
+		TagSuggestions: l.tagSuggestions,
+
+		SetGrouping:  l.setGrouping,
+		SetSort:      l.setSort,
+		SetShowsDone: l.setShowsDone,
+		AddSection:   l.addSection,
+	}
+}
+
+// parseView reads a sidebar item's ID as a view.
+func parseView(id string) (domain.ViewRef, bool) {
+	kind, value, ok := cut(id)
+	if !ok {
+		return domain.ViewRef{}, false
+	}
+	switch kind {
+	case "smart":
+		k, ok := domain.SmartKindOf(value).Get()
+		if !ok {
+			return domain.ViewRef{}, false
+		}
+		return domain.SmartView(k), true
+	case "list":
+		if value == domain.InboxListID {
+			return domain.SmartView(domain.SmartKindInbox), true
+		}
+		return domain.ListView(value), true
+	case "tag":
+		return domain.TagView(value), true
+	case "filter":
+		return domain.FilterView(value), true
+	}
+	return domain.ViewRef{}, false
+}
+
+func cut(id string) (kind, value string, ok bool) {
+	for i := 0; i < len(id); i++ {
+		if id[i] == ':' {
+			return id[:i], id[i+1:], true
+		}
+	}
+	return "", "", false
+}

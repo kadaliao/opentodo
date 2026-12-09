@@ -8,8 +8,8 @@ import (
 	mui "github.com/egoist/mygo/ui"
 )
 
-// Root is the content of the main window: the shell, showing the demo's
-// tasks until internal/data is wired in.
+// Root is a window's content showing the demo's tasks: for trying the
+// screens without a database. The app shows the database's (internal/app).
 func Root() mygo.Content {
 	return mui.View(func() {
 		Shell(NewDemo(time.Now()).Model())

@@ -5,17 +5,21 @@ package ui
 // that the interface doesn't depend on internal/domain or internal/data:
 // those translate their records into these.
 
-import s "github.com/egoist/mygo/style"
+import (
+	"time"
+
+	s "github.com/egoist/mygo/style"
+)
 
 // Priority is a task's priority, with the numbers the database keeps
-// (Priority's rawValue in the Swift version).
+// (Priority's rawValue in the Swift version, domain.Priority).
 type Priority int
 
 const (
 	PriorityNone   Priority = 0
 	PriorityLow    Priority = 1
-	PriorityMedium Priority = 3
-	PriorityHigh   Priority = 5
+	PriorityMedium Priority = 2
+	PriorityHigh   Priority = 3
 )
 
 // PriorityName is how the detail names a priority.
@@ -123,6 +127,12 @@ type TaskRow struct {
 	// Tags show as #tag in the accent, three at most.
 	Tags   []string
 	Pinned bool
+	// ListID is the task's list ("inbox" for 收集箱), which its menu's
+	// 移到清单 ticks.
+	ListID string
+	// Trashed: in the trash, its checkbox does nothing and its menu offers
+	// 恢复 and 永久删除 only.
+	Trashed bool
 }
 
 // Section is a group of a task list, under its header (已过期 4, 今天, 周一 5).
@@ -157,6 +167,8 @@ type Countdown struct {
 
 // TaskPage is a view's tasks, as the list column shows them.
 type TaskPage struct {
+	// ID is the view's (NavItem.ID): the groups folded are kept per view.
+	ID    string
 	Title string
 	// Count is the number of open tasks (9 个任务); 0 shows none.
 	Count int
@@ -168,6 +180,34 @@ type TaskPage struct {
 	Sections   []Section
 	// Empty is what shows when there are no sections.
 	Empty EmptyState
+	// Trash: the trash's page, with 清空 at the top and a note under the
+	// tasks.
+	Trash bool
+	// Options are what 显示选项 offers; nil hides the button.
+	Options *ViewOptions
+}
+
+// Choice is an item of a menu choosing one of a few: its ID, its words,
+// and whether it is the one chosen.
+type Choice struct {
+	ID, Title string
+	Checked   bool
+}
+
+// ViewOptions are 显示选项's (ViewOptionsMenu in TaskListArea.swift): how
+// the view groups and sorts its tasks, and whether 已完成 shows.
+type ViewOptions struct {
+	// Grouping and Sort are the labels of the menus (分组：时间, 排序：时间);
+	// a menu shows only with more than one choice.
+	Grouping  string
+	Groupings []Choice
+	Sort      string
+	Sorts     []Choice
+	// DoneOffered: 显示已完成 is offered, ShowsDone ticks it.
+	DoneOffered bool
+	ShowsDone   bool
+	// AddSection: 添加分组 is offered (a list's view, the inbox's).
+	AddSection bool
 }
 
 // EmptyState is what a view without tasks shows (EmptyState.swift): an
@@ -208,9 +248,170 @@ type TaskDetail struct {
 	Subtasks  []Subtask
 	// Created is the line at the foot (创建于 11月30日 上午10:30).
 	Created string
+	// ListID is the task's list ("inbox" for 收集箱).
+	ListID string
+	// Trashed: in the trash, the form is read-only and offers 恢复 and
+	// 永久删除.
+	Trashed bool
+	// Schedule is what the date popover starts from.
+	Schedule Schedule
 }
 
-// ListChoice is a list the detail's 清单 menu offers.
+// ListChoice is a list the menus offer (清单, 移到清单), and what the list
+// editor starts from.
 type ListChoice struct {
 	ID, Name, Emoji string
+	// Stored is the icon as kept (an emoji, or sf:<name>), Color the list's
+	// ARGB colour, 0 for none.
+	Stored string
+	Color  int64
+}
+
+// MenuTask is what a task's menu (TaskMenu.swift) acts on: a row's right
+// click, the detail's 更多.
+type MenuTask struct {
+	ID       string
+	Done     bool
+	Trashed  bool
+	Pinned   bool
+	HasDate  bool
+	Repeats  bool
+	Priority Priority
+	ListID   string
+	Tags     []string
+}
+
+// MenuOf is the menu's view of a row.
+func (r TaskRow) MenuOf() MenuTask {
+	return MenuTask{ID: r.ID, Done: r.Done, Trashed: r.Trashed, Pinned: r.Pinned, HasDate: r.Due != "",
+		Repeats: r.Repeats, Priority: r.Priority, ListID: r.ListID, Tags: r.Tags}
+}
+
+// MenuOf is the menu's view of the detail's task.
+func (d TaskDetail) MenuOf() MenuTask {
+	return MenuTask{ID: d.ID, Done: d.Done, Trashed: d.Trashed, Pinned: d.Pinned, HasDate: d.Date != "",
+		Repeats: d.Repeats, Priority: d.Priority, ListID: d.ListID, Tags: d.Tags}
+}
+
+// Schedule is a task's date, time, reminders and repeat, as the date
+// popover edits them (ScheduleDraft.swift). Plain values, so that the
+// interface needs no internal/domain.
+type Schedule struct {
+	// Date is the day, at midnight in the app's time zone; the zero Time
+	// for none (清除).
+	Date time.Time
+	// Time is minutes after midnight, -1 all day.
+	Time int
+	// Duration is a span's minutes, -1 for none; the popover keeps it.
+	Duration int
+	// Reminders are offsets in minutes (Reminders.swift).
+	Reminders []int
+	// Repeat is the RRULE text, "" for none; RepeatFrom its RepeatFrom.
+	Repeat     string
+	RepeatFrom int
+}
+
+// Equal reports whether two schedules are the same.
+func (a Schedule) Equal(b Schedule) bool {
+	if !a.Date.Equal(b.Date) || a.Time != b.Time || a.Duration != b.Duration || a.Repeat != b.Repeat ||
+		a.RepeatFrom != b.RepeatFrom || len(a.Reminders) != len(b.Reminders) {
+		return false
+	}
+	for i := range a.Reminders {
+		if a.Reminders[i] != b.Reminders[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// ScheduleInfo is what the date popover shows of a Schedule, worked out
+// by the model (Model.Describe): the words, and the choices of its menus.
+type ScheduleInfo struct {
+	Today time.Time
+	// QuickDates are the shortcuts above the month: 今天, 明天, 下周一, 下个月.
+	QuickDates []QuickDate
+	// Reminders is 准时 / 提前30分钟、当天 09:00, "" for none.
+	Reminders       string
+	ReminderChoices []ReminderChoice
+	// Repeat is 每天 / 每周三, "" for none.
+	Repeat        string
+	RepeatChoices []RepeatChoice
+	// TimedReminders and AllDayReminders are what a task gets when its
+	// time is set or taken off.
+	TimedReminders, AllDayReminders []int
+}
+
+// QuickDate is a shortcut above the month.
+type QuickDate struct {
+	Title, Icon string
+	Date        time.Time
+}
+
+// ReminderChoice is an item of the 提醒 menu: what it says, whether the
+// schedule has it, and the reminders after choosing it.
+type ReminderChoice struct {
+	Title     string
+	Checked   bool
+	Reminders []int
+}
+
+// RepeatChoice is an item of the 重复 menu: what it says, whether it is
+// the schedule's, and the RRULE text it sets ("" for 不重复).
+type RepeatChoice struct {
+	Title   string
+	Checked bool
+	Rule    string
+}
+
+// Mark is a part of a text to set off: the recognised words of the
+// quick-add line (in runes), the words found by search (in bytes).
+type Mark struct{ Start, End int }
+
+// QuickAddPreview is what the quick-add line recognises in its text
+// (QuickAddField.swift): the parts to tint, and the date it will get.
+type QuickAddPreview struct {
+	// Marks are rune ranges of the text.
+	Marks []Mark
+	// Chip is 明天, 下午3:00 · 每周, "" when no date was recognised.
+	Chip    string
+	Repeats bool
+}
+
+// SearchResults is what search found for the text typed (SearchModel.swift):
+// lists, filters, tags and tasks, each a section.
+type SearchResults struct {
+	Sections []SearchSection
+	// Empty is what shows when nothing was found, or nothing typed.
+	Empty EmptyState
+	// More is 还有 N 个任务，多输几个字缩小范围, "" for none.
+	More string
+}
+
+// SearchSection is a group of results under its title (清单, 任务).
+type SearchSection struct {
+	Title string
+	Items []SearchItem
+}
+
+// SearchItem is a result. Marks are byte ranges of the texts.
+type SearchItem struct {
+	// ID is what opening it shows: "task:<id>", or a sidebar item's ID.
+	ID    string
+	Title string
+	Marks []Mark
+	// A task's: its check, the line saying why it was found, its list and
+	// its date.
+	Task         bool
+	Done         bool
+	Priority     Priority
+	Snippet      string
+	SnippetMarks []Mark
+	List         string
+	Due          string
+	Overdue      bool
+	// A view's icon.
+	Icon  string
+	Emoji string
+	Tint  s.Color
 }
