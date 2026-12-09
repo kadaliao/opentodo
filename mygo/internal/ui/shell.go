@@ -69,6 +69,9 @@ type shellState struct {
 	mode  *mui.Memo[layout]
 	// set is 设置 (settings.go).
 	set *settingsHost
+	// focusAdd puts the cursor in the quick-add field of the list showing
+	// (TaskListProps.FocusAdd).
+	focusAdd func()
 }
 
 // Shell is the main window's content, showing m.
@@ -87,6 +90,10 @@ func Shell(m *Model) mui.Element {
 	st.mode = mode
 	st.set = newSettingsHost(m, func() bool { return mode.Peek() == layoutPhone })
 	mui.Shortcut(0, mui.KeyEscape, func() { st.back(mode.Peek()) })
+	if a := m.Actions; a != nil {
+		a.Open, a.AddTask = st.reveal, st.addTask
+		mui.OnCleanup(func() { a.Open, a.AddTask = nil, nil })
+	}
 
 	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(WindowBackground), s.TextColor(TextPrimary))
 	root.Children(func() {
@@ -205,6 +212,7 @@ func (st *shellState) list(m *Metrics, phone bool, onOpen, onBack func()) mui.El
 		Phone:      phone,
 		Model:      st.m,
 		Dialogs:    st.d,
+		FocusAdd:   &st.focusAdd,
 	})
 }
 

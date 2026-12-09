@@ -53,6 +53,11 @@ type fixtureOptions struct {
 	// controller, nil for none.
 	db   *data.DB
 	sync *data.SyncController
+	// reminders and desktop are Options', nil for none; settings the
+	// LocalSettings they share with the shell, nil for new ones.
+	reminders *Reminders
+	desktop   *Desktop
+	settings  *data.LocalSettings
 }
 
 // newFixtureWith opens the shell as main.go does: the settings read from
@@ -68,7 +73,10 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 		}
 		t.Cleanup(func() { db.Close() })
 	}
-	settings := data.NewLocalSettings(context.Background(), db)
+	settings := o.settings
+	if settings == nil {
+		settings = data.NewLocalSettings(context.Background(), db)
+	}
 	repo := data.NewTaskRepo(db, data.TaskRepoOptions{Now: clock, Location: func() *time.Location { return testZone },
 		Defaults: settings.DefaultsProvider()})
 	if o.seed != nil {
@@ -79,7 +87,7 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 	f.tt = mui.NewTesterWith(func() {
 		f.c = mui.Current()
 		f.live = Shell(db, repo, Options{Now: clock, Location: testZone, Settings: settings, Appearance: appearance, Sync: o.sync,
-			Version: "0.1.0"})
+			Version: "0.1.0", Reminders: o.reminders, Desktop: o.desktop})
 	}, o.w, o.h, mui.TesterOptions{Dark: o.dark, Now: testNow})
 	t.Cleanup(f.tt.Close)
 	f.tt.SetLocale("zh-Hans")
