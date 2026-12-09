@@ -184,6 +184,14 @@ func TimelineView(p TaskListProps) mui.Element {
 			focusAdd()
 		}
 	}
+	// Ctrl+N, the tray's 快速添加 and the global shortcut too, as the
+	// list's (tasklist.go).
+	if !p.Phone {
+		mui.Shortcut(mui.Cmd, mui.KeyN, newTask)
+		if p.FocusAdd != nil {
+			*p.FocusAdd = newTask
+		}
+	}
 	bg := WindowBackground
 	if p.Phone {
 		bg = PhoneBackground

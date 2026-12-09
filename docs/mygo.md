@@ -11,10 +11,13 @@ Windows、Linux、Android 的客户端，用 [MyGo](https://github.com/egoist/my
 ```
 mygo/
   main.go                入口：打开数据库、令牌存储、本机设置、同步控制器，第一次启动放欢迎清单，开主窗口；退出时先停同步再关库
+  datadir.go             数据库放在哪（第 4 节）：Linux 是 $XDG_DATA_HOME/OpenTodo，旧位置的库第一次启动时搬过去
   mygo.json              应用名、包名、版本（Android 包名 com.liaoxingyi.opentodo，其余平台 com.liaoxingyi.opentodo.mygo）
   resources/icon.png     图标（和 Swift 版同一张）
   internal/domain/       规则，纯函数：照 OpenTodoDomain 逐个文件移植，不引用 MyGo
   internal/data/         数据库、仓库、codec、同步引擎：照 OpenTodoData 移植，不引用 MyGo
+  internal/fonts/        Linux 上系统没有中文字体时注册自带的“OpenTodo Han”（思源黑体简体的子集，han.otf，OFL，见 OFL.txt；scripts/linux/han-font.sh 重新生成）
+  scripts/linux/         Linux 实机验证（第 9 节）：Docker 里的桌面（Dockerfile、session.sh）、截图和操作的小脚本、装包测试（pkgtest.sh）、一次跑完（check.sh）
   internal/alarms/       Android 的提醒：Kotlin 插件（AlarmManager、开机重排、通知上的按钮）和它的 data.ReminderBackend
   internal/app/          把数据接到界面上：库的快照、派生出侧栏和各页、所有写操作（Live）
     account.go           同步控制器的状态接到侧栏底部和“设置 › 账号”（登录、注册、立即同步、退出登录）
@@ -26,6 +29,7 @@ mygo/
     calendar.go          日历：看的那天、存起来的选项，算出每种视图要画的东西，拖动和新建写库
     efficiency*.go       效率模块：开关和路由、侧栏的字（efficiency.go），四象限（_matrix）、专注（_focus）、习惯（_habits）、倒数日（_countdowns）
     desktop.go           Windows、Linux：托盘、关窗口留在托盘、开机时启动、快速添加的全局快捷键（“设置 › 通用”）
+    trayhost_*.go        Linux 上问会话总线有没有 StatusNotifierWatcher（经 GIO，不靠命令行工具），别的平台总当有
     drag.go              列表里拖动（哪些分组收、哪些按位置排、≡ 怎么把视图切成自定义）、拖到侧栏
     filters.go           过滤器编辑器（FilterEditorModel）：普通 / 高级、条件、预览的数，保存和新建
     recent.go            最近搜索：读写 key_values 的 search.recent
@@ -35,7 +39,7 @@ mygo/
     sections.go          清单里的分组：重命名、上移下移（planSectionShift）、删除
     settings.go          LocalSettings 接到显示选项和“设置”；外观（KeyAppearance）
     timeline.go          时间线：泳道和任务条（PackRows）、顶上的日子、时间线选项，拖动、拖边、无日期、点空白处新建写库
-    tokens.go            令牌存储：系统的凭据库（mygo.Secrets），没有时放库里
+    tokens.go            令牌存储：系统的凭据库（mygo.Secrets），没有时放库里，“设置 › 账号”里说明（TokensInDatabase）
     undo.go              最近一条提示的撤销，Ctrl+Z
   internal/ui/           界面（MyGo 的原生 UI），只认 viewmodel.go 里的普通结构体和 Model 上的函数
     account.go           账号页（登录表单、登录后的摘要）、重新登录的对话框
@@ -96,7 +100,8 @@ mygo/
 - **托盘**（`desktop.go`，只在桌面）：“设置 › 通用 › 后台运行”的“关闭窗口后留在托盘”（默认开）打开时有托盘图标，菜单是“打开 OpenTodo”“快速添加”“退出”；关窗口变成隐藏窗口（`OnClose` 里 `PreventDefault`，`OnBeforeQuit` 之后的关闭照常关）。“开机时启动”就是 `App.SetOpenAtLogin`，状态读系统的；开机启动时如果留在托盘就不显示窗口。单实例：`RequestSingleInstanceLock`，第二次启动把第一个的窗口叫出来。
 - **全局快捷键**：“设置 › 通用 › 快速添加”，默认关（Windows、Linux 上全局快捷键会从所有应用手里拿走这组键），默认键 Ctrl+Shift+A（Swift 版的 ⌃⇧A）。按下时窗口回到最前、光标停在添加任务的输入框（当前视图不能添加时去收集箱）；没有 Mac 那样的浮动输入条（第二个窗口要自己的 Live 和库协程，不值得）。录新键时先注销（不然系统先吃掉按键）。注册失败、Wayland 桌面拒绝或改了键，都在下面用 Swift 版 `HotKeyProblem` 的样子说出来。
 - 选项存在 `key_values`：`desktop.closeToTray`（关时是 "0"）、`desktop.quickAddShortcutOn`、`desktop.quickAddShortcut`；和外观一样，退出登录时随 `key_values` 清掉。
-- Linux：托盘要有 StatusNotifierWatcher（KDE、大部分面板有；GNOME 要装 AppIndicator 扩展）。MyGo 没有 watcher 时照样“建好”托盘，所以关窗口前用 `gdbus`（没有就 `dbus-send`）问一次会话总线；没有 watcher 时关窗口就退出，设置里开关变灰并说明。Wayland 的全局快捷键走桌面门户（GNOME 48、KDE Plasma 6 以上，要装好应用）；没有门户时 `Register` 报 `ErrUnsupported`，设置里说明。
+- Linux：托盘要有 StatusNotifierWatcher（KDE、大部分面板有；GNOME 要装 AppIndicator 扩展）。MyGo 没有 watcher 时照样“建好”托盘，所以关窗口前经 GIO（`trayhost_linux.go`，purego 载入 `libgio-2.0.so.0`，GTK 本来就要它）问一次会话总线的 `NameHasOwner`；没有 watcher、没有会话总线时关窗口就退出，设置里开关变灰并说明。以前用 `gdbus`、`dbus-send` 命令，干净的系统上两个都可能没有，于是总当“问不出来、有托盘”，关窗口后窗口就找不回来了。Wayland 的全局快捷键走桌面门户（GNOME 48、KDE Plasma 6 以上，要装好应用）；没有门户时 `Register` 报 `ErrUnsupported`，设置里说明。
+- Linux 没有 Secret Service（没装 GNOME 密钥环、KWallet，或会话总线上没有）时登录状态存在库里，日志写一行，“设置 › 账号”底下也说明（`account.go` 的 `storageNote`），不会悄悄存成明文；装好以后重开应用，`tokens.go` 自己把它搬进凭据库。
 - 测试：`reminders_test.go` 用假时钟和假 `Post`（到点只弹一次、点击打开任务、设置改动到控制器、`Stop` 后没有剩下的协程），`desktop_test.go` 用假的系统和窗口；`go test -race ./internal/app/` 要干净。
 
 ### 日历（`internal/app/calendar.go`、`internal/ui/calendar*.go`）
@@ -207,7 +212,7 @@ go tool mygo build -platform android/arm64    # 要 Android SDK 和 NDK
 - 表结构和 Swift 版的 `Schema.swift` 一字不差（schema 8），`PRAGMA user_version` 一样。以后加表加列：两边一起加，版本加一、写迁移。
 - 要同步的字段改动，三个 codec 都要改：Swift（`Codec.swift`）、Flutter（`codec.dart`）、这里（`internal/data/codec.go`），读的一侧给默认值。
 - 同步引擎先应用拉回的记录，再标记推送成功，顺序不能反。
-- 数据库文件是应用数据目录里的 `opentodo.sqlite`（`data.FileName`）。目录是 MyGo 的 `PathUserData`：系统给每个用户的配置目录下、以应用名（`mygo.json` 的 `name`，`OpenTodo`）命名的文件夹，Windows 是 `%AppData%\OpenTodo`，Linux 是 `$XDG_CONFIG_HOME/OpenTodo`（默认 `~/.config/OpenTodo`），在 Mac 上开发时是 `~/Library/Application Support/OpenTodo`。Swift 版的库在沙盒容器或 App Group 里，碰不到。
+- 数据库文件是应用数据目录里的 `opentodo.sqlite`（`data.FileName`）。目录是 MyGo 的 `PathUserData`：系统给每个用户的配置目录下、以应用名（`mygo.json` 的 `name`，`OpenTodo`）命名的文件夹，Windows 是 `%AppData%\OpenTodo`，Linux 上库不放在这里，放在 `$XDG_DATA_HOME/OpenTodo`（默认 `~/.local/share/OpenTodo`，`datadir.go`），`PathUserData`（`~/.config/OpenTodo`）只留 MyGo 的窗口位置和日志；以前放在配置目录里的库（连 `-wal`、`-shm`）第一次启动时搬过去，新位置已经有库就不动。在 Mac 上开发时是 `~/Library/Application Support/OpenTodo`。Swift 版的库在沙盒容器或 App Group 里，碰不到。
 - 测试用内存数据库或临时文件。
 
 ## 5. 平台上要另做的
@@ -286,7 +291,8 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 提醒：数据层 | 完成 | `ReminderBackend`（加测试用的 `MemoryReminderBackend`）、`ReminderScheduler`、`ReminderController`、`ReminderActions`（稍后提醒、完成、`RunReminderAction`）；没有定时能力的平台用 `TimerReminderBackend`，专注结束用 `TimerFocusEndNotifier`。`ReminderTests.swift` 18 条全移植，计时器另有测试（假时钟，不睡） |
 | 提醒（应用层）、托盘、全局快捷键 | 完成 | 提醒接进应用（各平台）：到点弹通知、点通知打开任务、醒来补弹、“设置 › 通知”的系统通知一行；Windows、Linux：关窗口留在托盘（托盘菜单）、开机时启动、单实例、快速添加的全局快捷键（默认关）；Android：AlarmManager 插件（应用没开也弹、开机重排、“完成”“稍后提醒”），2026-12-09 在模拟器上验证过（第 8 节）；侧栏搜索的快捷键提示按平台写（⌘F / Ctrl+F / 手机不写）。没做：专注结束的通知（专注还没有页面）、Windows / Linux 通知上的按钮 |
 | Android 实机 | 模拟器上走过一遍 | 2026-12-09 在模拟器上把各页走了一遍（第 8 节）：系统返回键和返回手势、输入法组合中的字（回车、保存类按钮、从任务返回）、键盘弹出时藏标签栏、深色时系统栏一圈、系统字体大小、手机上看板翻到“添加分组”、时间线在泳道下面也能横划、后台被系统结束后回到原处、同步（本地服务端）、提醒全部 8 步。没做：搜索跟着输入法组合中的字实时出结果（MyGo 读不到组合中的字）；平板只看了布局 |
-| 打包发布 | 未开始 | |
+| Linux 实机 | Docker 里走过一遍 | 2026-12-10 在 Debian 13、Ubuntu 24.04、Fedora 42、Arch 的容器里（第 9 节）：X11 和 Wayland 下启动、字体（只有 DejaVu 时用自带的中文字体）、HiDPI、三种布局和最小尺寸、托盘和菜单、关窗口留在托盘、没有托盘时退出、单实例、开机启动、X11 的全局快捷键、通知和点通知、Secret Service 和没有它时的说明、IBus 和 Fcitx 5 拼音、剪贴板、右键、滚轮、四种拖动、同步（本地服务端）、两个进程同一个库、四种包的装和卸。没做：真机的 GPU、GNOME 和 KDE 本身、Wayland 上的门户快捷键 |
+| 打包发布 | Linux 的包装过 | `.deb`、`.rpm`、`PKGBUILD`、`tar.gz` + `install.sh` 在干净的系统里装、开、卸过（第 9 节）；还没发布 |
 
 ## 7. 踩过的坑
 
@@ -324,7 +330,12 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - 柱状图左边的刻度：每个字放在一个高 0 的列里居中，列用 `Justify(SpaceBetween)` 排满图的高度，字的中线正好对着网格线。负的 `Margin` 不管用。
 - 没有公开的 `Batch`：连着改几个信号就依次改，界面在下一帧才画。
 - MyGo 的 `KeyShortcut.Accelerator()` 把字母写成小写（“Ctrl+Shift+a”），和存的“Ctrl+Shift+A”直接比会以为变了；比快捷键要 `ParseKeyShortcut` 以后比 `KeyShortcut`。
-- Linux 上没有 StatusNotifierWatcher（GNOME 没装扩展）时 `mygo.NewTray` 也不报错，图标只是不出现：靠它判断托盘在不在会把窗口藏到找不回来的地方。
+- Linux 上没有 StatusNotifierWatcher（GNOME 没装扩展）时 `mygo.NewTray` 也不报错，图标只是不出现：靠它判断托盘在不在会把窗口藏到找不回来的地方。问会话总线也别靠 `gdbus`、`dbus-send` 这些命令，干净的系统上常没有（`trayhost_linux.go` 直接用 GIO）。
+- Linux 上只有 DejaVu（精简安装、容器）时中文全是空白：Pango 找不到字，也不画方框。`internal/fonts` 用 fontconfig 数一下 `:lang=zh-cn` 的字体，一个都没有就 `ui.RegisterFont` 自带的子集（GB2312 一二级字和界面上用到的字，1.7 MB）；包的依赖再要一个中文字体，所以装包的人用的是系统的全套字体。
+- MyGo 打 `.rpm` 时把依赖按“名字 运算符 版本”拆开：`font(:lang=zh-cn)` 被拆成 `font(:lang` = `zh-cn)`，dnf 报“nothing provides”。写成带括号的富依赖 `(font(:lang=zh-cn) or google-noto-sans-cjk-fonts)` 才原样传过去。
+- Linux 上 Ctrl+Alt+T 在 GNOME、Ubuntu 是打开终端，按了到不了应用：把选中的任务改到今天的快捷键在那些桌面上用不了，用右键菜单里的“今天”。
+- Docker 里跑 GTK：Xvfb + xfwm4（`--compositor=off`）、xfce4-panel 的状态托盘就是 StatusNotifierWatcher、dunst 是通知服务（默认 10 秒后通知自己消失，点晚了就没了）；gnome-keyring 用空密码解锁不会建“登录”钥匙串，要给个密码。sway 无屏（`WLR_BACKENDS=headless`）没有指针设备，`swaymsg seat … cursor` 和 `wlrctl` 都点不了，Wayland 上只能用键盘（`wtype`）操作。
+- `xdotool search` 找不到窗口时 `import -window ""` 会一直等人点一下：截窗口前先确认拿到了窗口号。
 - 测试里的假时钟 `Advance` 先把时间拨到终点再一个个触发计时器，于是控制器的一遍排程可能在提醒时刻之后、计时器后端到点之前跑，把它当“不再是以后的”取消掉。真机上电脑醒来时也会这样，所以 `TimerReminderBackend.Cancel` 改成：时刻已到的不取消，当到期处理。
 - 提醒和界面要用同一个 `LocalSettings`（`main.go` 里只建一个）；测试里各建一个的话，界面改了设置，提醒那边收不到。
 - 叠在上面的元素（哪怕没有任何事件，比如时间线上那条现在的红线）会先被命中，按在它下面的任务条上就拖不起来（找拖动源是从最上面命中的元素往上找）。只是画上去的东西用 `DrawOver` 画，不要建元素。
@@ -366,3 +377,49 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - **横屏和平板**：`settings put system user_rotation 1` 变成两栏；`wm size 1600x2560` + `wm density 240` 变成三栏，任务栏不挡内容。看完 `wm size reset`、`wm density reset`。
 
 看到了没修的：对话框关掉后，打开它的按钮上又出现焦点框（触屏上不该有，MyGo 的）；手机上看板的空列写“拖任务到这里”，手机上不能拖；系统菜单把子菜单拍平（“分组：时间 › 按时间”）；日期弹窗贴到屏幕边；搜索标签打开后不自动弹键盘；专注结束的通知只在应用开着时弹；模拟器上的帧时间不准（`app_time_stats` 偶尔几百毫秒），卡不卡要到真机上看。
+
+## 9. Linux 实机验证
+
+2026-12-10 在 Docker 里走过（arm64 的 Mac 上，容器是 linux/arm64；amd64 的包在仿真的 Debian 13 里也开过）。没有真机：GPU、GNOME 和 KDE 本身没看。
+
+**一次跑完**：`scripts/linux/check.sh [截图目录]`（在 `mygo/` 下），要 Docker 和 Go。它编出本机架构的 Linux 版，建桌面镜像（`scripts/linux/Dockerfile`：Debian 13 加 Xvfb、xfwm4、xfce4-panel、dunst、gnome-keyring、sway、IBus 和 Fcitx 5 的拼音、几种字体），在 X11 和 Wayland 下各起一个容器检查启动、托盘、单实例、布局、字体、HiDPI，再在干净的 Debian 13、Ubuntu 24.04、Fedora 42 里装包（`pkgtest.sh`），一项一行地报 ok 或 FAILED，截图和装包的日志留在目录里，最后删掉容器和镜像（`KEEP=1` 留着）。国内用 `REGISTRY=docker.m.daocloud.io/ MIRROR=mirrors.ustc.edu.cn FEDORA_MIRROR=https://mirrors.aliyun.com/fedora`。
+
+**手动看**：`KEEP=1` 跑完后容器还在，`docker exec -it opentodo-mygo-linux-x11 bash`，进去先 `. /tmp/session.env`。
+
+- `/scripts/session.sh x11 wm panel notify keyring [ibus|fcitx5]` 起一个桌面（`wayland` 是 sway）；`/scripts/shot.sh <名字> [变量=值…]` 重开应用并截全屏和窗口；`click.sh x y [键 [次数]]` 点窗口里的位置；`win.sh` 截窗口；`close.sh` 像人一样关窗口（Alt+F4）并说进程还在不在；`fonts.sh dejavu|wqy|noto [emoji]` 给 `FONTCONFIG_FILE` 用，只让应用看到这些字体；`device2.sh` 用另一个 HOME 起第二个设备。
+- 截图拷出来：`docker cp`，或者把目录挂到 `/shots`。
+- 同步：容器里起本机编的 `server/`（监听 127.0.0.1），设置里服务器填 `http://127.0.0.1:<端口>`。不要连正式服务器。
+
+**看过的**（✓ 正常，修 = 这次修好的）：
+
+| 项目 | 结果 |
+|---|---|
+| 启动 | ✓ Debian 13、Ubuntu 24.04（GTK 4.14.5）、Fedora 42（4.18）、amd64 仿真；GSK 用 cairo 软件渲染，没有 GPU 也开；没有无障碍总线、没有会话总线时 GTK 打警告，不影响 |
+| 字体 | 修：只有 DejaVu 时中文全空白 → 自带“OpenTodo Han”（`internal/fonts`）；文泉驿微米黑 ✓（没有真粗体）；Noto CJK ✓；没有彩色 Emoji 字体时清单的 Emoji 图标是空的（包依赖它） |
+| HiDPI | ✓ `GDK_SCALE=2` 整体放大；`Xft.dpi` 只放大字，窗口布局跟着 |
+| 布局 | ✓ 1200 宽三栏、820 两栏、420 手机样（底部标签栏）；最小 360×480 |
+| 装饰 | ✓ 系统标题栏（xfwm4），Wayland 下 xdg-shell、app_id `opentodo` 和桌面文件的 `StartupWMClass` 一样 |
+| 快捷键 | ✓ 键位表里的都试过（Ctrl+N、Ctrl+F、Ctrl+K、Ctrl+Shift+N、Ctrl+Shift+1/2/4、Ctrl+Enter、Ctrl+D、Ctrl+Backspace、Ctrl+Z、Ctrl+,…）；修：看板和时间线里 Ctrl+N 和托盘的“快速添加”不管用；Ctrl+Alt+T 在 GNOME、Ubuntu 被终端占了（第 7 节） |
+| 输入法 | ✓ IBus libpinyin：预编辑和候选框在光标处，组合中点快速添加的 + 加的是汉字，对话框里组合中点“添加”加的是整个名字；Fcitx 5 拼音 ✓（它的预编辑是拼音字母，组合中点 + 加的是字母） |
+| 剪贴板、右键、滚轮 | ✓ 中文复制进出；右键是 GTK 的弹出菜单；滚轮 |
+| 拖动 | ✓ 列表拖到侧栏“明天”、日历月视图改日期、看板拖到别的列、时间线拖动改日期（时间不变） |
+| 通知、提醒 | ✓ 到点经 org.freedesktop.Notifications 弹出（标题是任务，正文是时间）；点通知打开窗口和任务（dunst 10 秒后自己关掉，要在那之前点） |
+| 托盘 | ✓ 图标和菜单（打开 / 快速添加 / 退出）、关窗口留在托盘、托盘里再打开；没有 watcher 时关窗口退出、开关变灰；修：没有 `gdbus`、`dbus-send` 时窗口被藏起来找不回来 |
+| 单实例、开机启动 | ✓ 第二次启动退出并叫出第一个的窗口；“开机时启动”写 `~/.config/autostart/com.liaoxingyi.opentodo.mygo.desktop`（`--mygo-opened-at-login`，留在托盘时不显示窗口） |
+| 全局快捷键 | ✓ X11 上窗口藏着时 Ctrl+Shift+A 叫出快速添加；Wayland（sway，没有门户）下没点开关（无屏 sway 没有指针），没看到说明 |
+| 凭据 | ✓ gnome-keyring 里是 `service=com.liaoxingyi.opentodo.mygo account=sync.token`；修：没有 Secret Service 时日志一行，“设置 › 账号”里也说明（以前只有日志） |
+| 数据 | 修：库从 `~/.config/OpenTodo` 搬到 `~/.local/share/OpenTodo`（XDG 数据目录）；重开、重装后都在；两个进程（各自的锁目录）同一个库写了 16 条，`integrity_check` ok，互相要等下次读库或同步才看到 |
+| 同步 | ✓ 本地服务端：注册、第二台设备拉下 17 条，第二台加的回到第一台 |
+| 包 | ✓ `.deb` 在 Debian 13（装 179 个包）、Ubuntu 24.04；`.rpm` 在 Fedora 42；`PKGBUILD` 在 Arch 上 makepkg、依赖都找得到；`tar.gz` + `install.sh` 装到 `~/.local`，`--uninstall` 干净；菜单项、图标、`/usr/bin/opentodo`，卸载后不留文件。修：`mygo.json` 的 linux 一节（依赖、维护者、说明、分类、命令，去掉不用的 WebKit） |
+
+**各发行版要装的**（包都写进依赖了）：GTK 4.14 以上（带着 GLib/GIO、Pango、cairo、fontconfig、HarfBuzz、gdk-pixbuf、libX11）、libsecret、一个中文字体、彩色 Emoji 字体。
+
+| 发行版 | 包 |
+|---|---|
+| Debian 13、Ubuntu 24.04 | `libgtk-4-1 (>= 4.14)`、`libsecret-1-0`、`fonts-noto-cjk \| fonts-wqy-microhei \| fonts-wqy-zenhei`、`fonts-noto-color-emoji` |
+| Fedora 42 | `gtk4`、`libsecret`、`(font(:lang=zh-cn) or google-noto-sans-cjk-fonts)`、`font(notocoloremoji)` |
+| Arch | `gtk4>=1:4.14`、`libsecret`、`noto-fonts-cjk`、`noto-fonts-emoji` |
+
+不在依赖里、桌面一般都有的：Secret Service（GNOME 密钥环、KWallet；没有时登录状态存在库里并说明）、通知服务、StatusNotifierWatcher（KDE 和多数面板有，GNOME 要 AppIndicator 扩展；没有时关窗口就退出）、Wayland 上全局快捷键要的 GlobalShortcuts 门户。Debian 12、Ubuntu 22.04 的 GTK 太旧，装不上。
+
+**看到了没修的**：没有合成器时弹出菜单四周有一圈黑边（xfwm4 关了合成，GTK 的阴影画不出来）；开机启动的桌面文件 `Exec` 是程序的绝对路径、没有 `Icon`（MyGo 写的）；没有 Secret Service 时“设置 › AI 助手”说的是“钥匙串”（Swift 版的话）；两个进程同时开同一个库时彼此看不到对方刚写的，要等下次读库或同步。

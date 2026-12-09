@@ -22,8 +22,9 @@ package app
 // Linux: a tray needs a StatusNotifierWatcher (KDE Plasma, most panels;
 // GNOME only with the AppIndicator extension). MyGo makes the icon
 // whether or not one is there, so before the window hides itself the
-// session bus is asked whether a watcher runs (trayProblem); without one,
-// closing the window quits, and 设置 says why. Global shortcuts under
+// session bus is asked whether a watcher runs (trayhost_linux.go, through
+// GIO); without one, or without a session bus, closing the window quits,
+// and 设置 says why. Global shortcuts under
 // Wayland go through the desktop's portal (GNOME 48, KDE Plasma 6), which
 // may refuse them or pick other keys; what it says shows under the
 // shortcut.
@@ -32,10 +33,8 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"os/exec"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
@@ -406,25 +405,6 @@ func (SystemDesktop) RegisterShortcut(acc string, onKeys func(string), fn func()
 }
 
 func (SystemDesktop) UnregisterShortcut(acc string) { mygo.GlobalShortcut.Unregister(acc) }
-
-// statusNotifierWatcher asks the session bus whether a tray host runs
-// (org.kde.StatusNotifierWatcher has an owner), with gdbus or dbus-send;
-// known is false when neither is there to ask, or the bus doesn't answer.
-// It waits at most half a second.
-func statusNotifierWatcher() (watcher, known bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	const name = "org.kde.StatusNotifierWatcher"
-	if out, err := exec.CommandContext(ctx, "gdbus", "call", "--session", "--dest", "org.freedesktop.DBus",
-		"--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.NameHasOwner", name).Output(); err == nil {
-		return strings.Contains(string(out), "true"), true
-	}
-	if out, err := exec.CommandContext(ctx, "dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.DBus",
-		"/org/freedesktop/DBus", "org.freedesktop.DBus.NameHasOwner", "string:"+name).Output(); err == nil {
-		return strings.Contains(string(out), "true"), true
-	}
-	return false, false
-}
 
 // MyGoWindow is the main window as the desktop part uses it.
 type MyGoWindow struct{ W *mygo.Window }

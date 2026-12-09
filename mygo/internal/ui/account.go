@@ -30,6 +30,9 @@ type AccountModel struct {
 	// DefaultServer is the hosted service's address, which the form
 	// starts with.
 	DefaultServer string
+	// StorageNote, when not "", says under the pane where the sign-in is
+	// kept: unencrypted, on a device without a credential store.
+	StorageNote string
 }
 
 // AccountState is the account as the screens show it. The token is never
@@ -265,6 +268,7 @@ func submitButton(f *signInForm, onSubmit func()) mui.Element {
 // AccountPane is 设置 › 账号 (AccountPane): the form while signed out, the
 // account once in. h opens the confirmations and the sign-in sheet.
 func AccountPane(a *AccountModel, m *Metrics, phone bool, h *settingsHost) {
+	defer storageNote(a, m)
 	mui.DynamicOn(func() bool { return a.State().SignedIn }, func(in bool) {
 		if in {
 			accountSummary(a, m, phone, h)
@@ -294,6 +298,16 @@ func AccountPane(a *AccountModel, m *Metrics, phone bool, h *settingsHost) {
 		mui.Row().Style(s.Justify(s.End), s.Margin(12, 0, 0, 0), s.NoShrink(true)).Children(func() {
 			submitButton(f, submit)
 		})
+	})
+}
+
+// storageNote says where the sign-in is kept, when that needs saying.
+func storageNote(a *AccountModel, m *Metrics) {
+	if a.StorageNote == "" {
+		return
+	}
+	mui.Box().Style(s.Margin(14, 0, 0, 0), s.NoShrink(true)).Children(func() {
+		formNote(a.StorageNote, m)
 	})
 }
 

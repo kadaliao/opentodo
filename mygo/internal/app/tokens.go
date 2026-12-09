@@ -74,6 +74,14 @@ func OpenTokenStore(db *data.DB) data.TokenStore {
 	return openTokenStore(db, mygo.Secrets)
 }
 
+// TokensInDatabase reports whether store keeps the token in the database
+// (OpenTokenStore found no credential store): 设置 › 账号 says so, as the
+// token is not encrypted there.
+func TokensInDatabase(store data.TokenStore) bool {
+	_, ok := store.(*data.KeyValueTokenStore)
+	return ok
+}
+
 func openTokenStore(db *data.DB, secrets secretStore) data.TokenStore {
 	_, err := secrets.Get(tokenKey)
 	switch {

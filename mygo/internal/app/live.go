@@ -48,6 +48,9 @@ type Options struct {
 	// screens follow them with nothing more. Nil: no account, the foot
 	// only shows 登录以同步.
 	Sync *data.SyncController
+	// TokensInDatabase: this device has no credential store, the token
+	// is in the database (TokensInDatabase); 设置 › 账号 says so.
+	TokensInDatabase bool
 	// Version is the app's version, for 关于.
 	Version string
 	// Focus is the focus timer (专注); nil: Live makes one over Settings
@@ -158,6 +161,7 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	l.st = newSettingsState(l, opts.Settings, opts.Appearance)
 	if opts.Sync != nil {
 		l.acct = newAccount(l, opts.Sync)
+		l.acct.plain = opts.TokensInDatabase
 	}
 	l.derived = mui.NewMemoFunc(func() *derived { return derive(l.snap.Get()) }, nil)
 	l.counts = mui.NewMemoFunc(func() domain.OpenCounts {

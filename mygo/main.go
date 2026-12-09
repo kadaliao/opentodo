@@ -18,6 +18,7 @@ import (
 
 	"github.com/kadaliao/opentodo/mygo/internal/app"
 	"github.com/kadaliao/opentodo/mygo/internal/data"
+	"github.com/kadaliao/opentodo/mygo/internal/fonts"
 	"github.com/kadaliao/opentodo/mygo/internal/ui"
 )
 
@@ -31,11 +32,14 @@ func main() {
 	// calendar, the time field) speak it too, and draw Han characters as
 	// Chinese ones.
 	mygo.App.SetLanguages("zh-Hans")
+	// A Linux system without a font for Chinese draws none of it: the
+	// bundled one then (internal/fonts).
+	fonts.Ensure()
 	ctx := context.Background()
 
 	// The database lives in the app's per-user data directory (its own,
-	// apart from the Swift client's on a Mac).
-	dir, err := mygo.App.Path(mygo.PathUserData)
+	// apart from the Swift client's on a Mac; datadir.go).
+	dir, err := dataDir()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -121,7 +125,7 @@ func main() {
 			Content: mui.View(func() {
 				// The end of a focus or a break is a notification too,
 				// posted as the reminders are (and no more once they stop).
-				app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, Version: cfg.Version,
+				app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, TokensInDatabase: app.TokensInDatabase(tokens), Version: cfg.Version,
 					Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places,
 					AI: app.AIOptions{Keys: aiKeys}})
 			}),

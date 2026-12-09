@@ -43,6 +43,8 @@ type account struct {
 	jobs   sync.WaitGroup
 	ctx    context.Context
 	cancel context.CancelFunc
+	// plain: the token is kept in the database (Options.TokensInDatabase).
+	plain bool
 }
 
 // newAccount follows ctrl from the view being made, and syncs when the app
@@ -180,7 +182,20 @@ func (a *account) model() *ui.AccountModel {
 		SyncNow:       a.ctrl.SyncNow,
 		SignOut:       a.signOut,
 		DefaultServer: data.DefaultServerURL,
+		StorageNote:   storageNote(a.plain),
 	}
+}
+
+// tokensInDatabaseNote is what 设置 › 账号 says on a device without a
+// credential store (a Linux desktop without GNOME Keyring or KWallet), where
+// the sign-in is kept in the database.
+const tokensInDatabaseNote = "这台电脑没有系统的凭据库（Secret Service，比如 GNOME 密钥环、KWallet），登录状态存在 OpenTodo 的数据库里，没有加密。装好以后重新打开 OpenTodo，会自动移进凭据库。"
+
+func storageNote(plain bool) string {
+	if plain {
+		return tokensInDatabaseNote
+	}
+	return ""
 }
 
 // MARK: - How it reads (AccountPresentation.swift)

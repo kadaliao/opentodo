@@ -6,5 +6,35 @@
   "copyright": "© 2026 Kada Liao",
   "license": "AGPL-3.0-only",
   "out": "build",
-  "android": { "identifier": "com.liaoxingyi.opentodo", "minSdk": 26 }
+  "android": {
+    "identifier": "com.liaoxingyi.opentodo",
+    "minSdk": 26
+  },
+  "linux": {
+    "maintainer": "Kada Liao <kadaliao@gmail.com>",
+    "comment": "待办清单：清单、日历、看板、提醒，和手机同步",
+    "categories": [
+      "Office",
+      "ProjectManagement"
+    ],
+    "command": "opentodo",
+    "webview": false,
+    "depends": {
+      "deb": [
+        "libsecret-1-0",
+        "fonts-noto-cjk | fonts-wqy-microhei | fonts-wqy-zenhei",
+        "fonts-noto-color-emoji"
+      ],
+      "rpm": [
+        "libsecret",
+        "(font(:lang=zh-cn) or google-noto-sans-cjk-fonts)",
+        "font(notocoloremoji)"
+      ],
+      "arch": [
+        "libsecret",
+        "noto-fonts-cjk",
+        "noto-fonts-emoji"
+      ]
+    }
+  }
 }
