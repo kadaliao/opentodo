@@ -364,6 +364,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - MyGo 打 `.rpm` 时把依赖按“名字 运算符 版本”拆开：`font(:lang=zh-cn)` 被拆成 `font(:lang` = `zh-cn)`，dnf 报“nothing provides”。写成带括号的富依赖 `(font(:lang=zh-cn) or google-noto-sans-cjk-fonts)` 才原样传过去。
 - Linux 上 Ctrl+Alt+T 在 GNOME、Ubuntu 是打开终端，按了到不了应用：把选中的任务改到今天的快捷键在那些桌面上用不了，用右键菜单里的“今天”。
 - Docker 里跑 GTK：Xvfb + xfwm4（`--compositor=off`）、xfce4-panel 的状态托盘就是 StatusNotifierWatcher、dunst 是通知服务（默认 10 秒后通知自己消失，点晚了就没了）；gnome-keyring 用空密码解锁不会建“登录”钥匙串，要给个密码。sway 无屏（`WLR_BACKENDS=headless`）没有指针设备，`swaymsg seat … cursor` 和 `wlrctl` 都点不了，Wayland 上只能用键盘（`wtype`）操作。
+- 电脑上（GTK 的输入法经 `TextInputClient.SetMarkedText` 进来）组合开始时 `Composing()` 不会让读它的 `Disabled` 重算：MyGo 在那里直接改 `composing`，不发 `composeSig`（`Tester.Compose` 走的是 `setComposing`，测试里看不出来）。所以 Linux 上只有组合中的字时“添加清单”的“添加”、加分组的“确定”还是灰的，选了字才亮；已经有字时组合中点按钮照样把组合的字并进去。
 - `xdotool search` 找不到窗口时 `import -window ""` 会一直等人点一下：截窗口前先确认拿到了窗口号。
 - 测试里的假时钟 `Advance` 先把时间拨到终点再一个个触发计时器，于是控制器的一遍排程可能在提醒时刻之后、计时器后端到点之前跑，把它当“不再是以后的”取消掉。真机上电脑醒来时也会这样，所以 `TimerReminderBackend.Cancel` 改成：时刻已到的不取消，当到期处理。
 - 提醒和界面要用同一个 `LocalSettings`（`main.go` 里只建一个）；测试里各建一个的话，界面改了设置，提醒那边收不到。
@@ -528,7 +529,7 @@ keytool -genkeypair -keystore ~/.config/opentodo/upload.jks -storetype PKCS12 \
 | 布局 | ✓ 1200 宽三栏、820 两栏、420 手机样（底部标签栏）；最小 360×480 |
 | 装饰 | ✓ 系统标题栏（xfwm4），Wayland 下 xdg-shell、app_id `opentodo` 和桌面文件的 `StartupWMClass` 一样 |
 | 快捷键 | ✓ 键位表里的都试过（Ctrl+N、Ctrl+F、Ctrl+K、Ctrl+Shift+N、Ctrl+Shift+1/2/4、Ctrl+Enter、Ctrl+D、Ctrl+Backspace、Ctrl+Z、Ctrl+,…）；修：看板和时间线里 Ctrl+N 和托盘的“快速添加”不管用；Ctrl+Alt+T 在 GNOME、Ubuntu 被终端占了（第 7 节） |
-| 输入法 | ✓ IBus libpinyin：预编辑和候选框在光标处，组合中点快速添加的 + 加的是汉字，对话框里组合中点“添加”加的是整个名字；Fcitx 5 拼音 ✓（它的预编辑是拼音字母，组合中点 + 加的是字母） |
+| 输入法 | ✓ IBus libpinyin：预编辑和候选框在光标处，组合中点快速添加的 + 加的是汉字，对话框里已有字时组合中点“添加”加的是整个名字；只有组合中的字时“添加”是灰的（MyGo 的，第 7 节）；Fcitx 5 拼音 ✓（它的预编辑是拼音字母，组合中点 + 加的是字母） |
 | 剪贴板、右键、滚轮 | ✓ 中文复制进出；右键是 GTK 的弹出菜单；滚轮 |
 | 拖动 | ✓ 列表拖到侧栏“明天”、日历月视图改日期、看板拖到别的列、时间线拖动改日期（时间不变） |
 | 通知、提醒 | ✓ 到点经 org.freedesktop.Notifications 弹出（标题是任务，正文是时间）；点通知打开窗口和任务（dunst 10 秒后自己关掉，要在那之前点） |
