@@ -176,7 +176,7 @@ func (h *settingsHost) onAccount(phone bool, fallback func()) func() {
 // back closes the phone's top screen; false when none shows.
 func (h *settingsHost) back() bool {
 	switch h.phone.Peek() {
-	case phoneAccount:
+	case phoneAccount, phoneAI:
 		h.phone.Set(phoneSettings)
 	case phoneSettings:
 		h.phone.Set(0)
@@ -210,6 +210,9 @@ func (h *settingsHost) tabs() []int {
 	if h.m.Settings != nil {
 		out = append(out, settingsGeneral, settingsTasks, settingsNotifications)
 	}
+	if h.assistantSettingsOn() {
+		out = append(out, settingsAI)
+	}
 	if h.m.Account != nil {
 		out = append(out, settingsAccount)
 	}
@@ -229,6 +232,8 @@ func tabTitle(t int) (title, icon string) {
 		return "通知", "bell"
 	case settingsAccount:
 		return "账号", "circle-user"
+	case settingsAI:
+		return "AI 助手", "sparkles"
 	}
 	return "关于", "info"
 }
@@ -302,6 +307,8 @@ func (h *settingsHost) pane(t int) {
 		notificationsSection(sm, m, false)
 	case settingsAccount:
 		AccountPane(h.m.Account, m, false, h)
+	case settingsAI:
+		AssistantSettingsPane(h.m.Assistant.Settings, m)
 	case settingsAbout:
 		appBadge(sm.Version, m)
 		aboutSection(sm, m, false)
@@ -325,6 +332,7 @@ func (h *settingsHost) phoneScreens() {
 					AccountPane(h.m.Account, Phone, true, h)
 				})
 			})
+			h.assistantPhoneScreen()
 		})
 	})
 }
@@ -354,6 +362,7 @@ func (h *settingsHost) phoneSettingsList() {
 		formSpace(m)
 		formCard(m, func() { accountSettingsRow(a, m, func() { h.phone.Set(phoneAccount) }) })
 	}
+	h.assistantSettingsRow(m)
 	if sm == nil {
 		return
 	}

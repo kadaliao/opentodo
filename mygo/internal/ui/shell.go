@@ -129,6 +129,7 @@ func Shell(m *Model) mui.Element {
 		})
 		st.d.make()
 		st.set.make()
+		st.assistant()
 	})
 	return root
 }
@@ -257,7 +258,7 @@ func (st *shellState) sidebar(m *Metrics) {
 }
 
 func (st *shellState) list(m *Metrics, phone bool, onOpen, onBack func()) mui.Element {
-	return TaskArea(TaskListProps{
+	return st.taskArea(TaskListProps{
 		Page:       st.m.Page,
 		Selected:   st.m.Selected,
 		OnOpen:     func(string) { call0(onOpen) },

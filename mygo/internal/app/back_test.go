@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	mui "github.com/egoist/mygo/ui"
 
@@ -39,7 +40,7 @@ func TestPhoneBackGoesUpThenLeaves(t *testing.T) {
 		}
 	}
 	// 今天, a task in it: back to 今天, to the views, then out.
-	f.click("写第四季度工作总结")
+	f.openOnPhone(844, "写第四季度工作总结")
 	f.has("子任务")
 	f.back()
 	f.has("已过期")
@@ -99,7 +100,7 @@ func TestDesktopEscapeGoesOnAtTheRoot(t *testing.T) {
 		t.Fatalf("Escape went on %d times, want 1", left)
 	}
 	f = backFixture(t, 800, 700, &left)
-	f.click("写第四季度工作总结")
+	f.openOnPhone(844, "写第四季度工作总结")
 	f.back()
 	if left != 1 {
 		t.Fatalf("Escape closing the detail went on too")
@@ -108,4 +109,22 @@ func TestDesktopEscapeGoesOnAtTheRoot(t *testing.T) {
 	if left != 2 {
 		t.Fatalf("Escape went on %d times, want 2", left)
 	}
+}
+
+// openOnPhone scrolls the list of a phone h tall until the task's row is
+// whole, under what may stand above it (今日计划), and opens it.
+func (f *fixture) openOnPhone(h float32, title string) {
+	f.t.Helper()
+	for range 20 {
+		it, ok := f.tt.AccessByRole(mui.RoleListItem, title)
+		if ok && it.Bounds.H > 0 && it.Bounds.Y > 0 && it.Bounds.Y+it.Bounds.H < h-120 {
+			f.tt.ClickAt(it.Bounds.Center())
+			f.settle()
+			return
+		}
+		f.tt.Scroll(mui.Point{X: 195, Y: h / 2}, 0, 120)
+		f.tt.Advance(time.Second)
+		f.settle()
+	}
+	f.t.Fatalf("%q doesn't come into view", title)
 }

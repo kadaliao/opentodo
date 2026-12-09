@@ -160,7 +160,7 @@ private struct TaskDetailForm: View {
     private func paneButtons(_ chrome: TaskDetailChrome) -> some View {
         HStack(spacing: 10 * s) {
             Menu {
-                TaskMenu(task: task)
+                TaskMenu(task: task, alone: true)
             } label: {
                 Image(systemName: "ellipsis")
                     .frame(width: 20 * s, height: 20 * s)
@@ -670,7 +670,7 @@ private struct ScreenChrome: ViewModifier {
                 .toolbar {
                     ToolbarItem {
                         Menu {
-                            TaskMenu(task: task)
+                            TaskMenu(task: task, alone: true)
                         } label: {
                             Label("更多", systemImage: "ellipsis")
                         }

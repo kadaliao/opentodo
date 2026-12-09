@@ -150,7 +150,7 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
   - 文件 › 新建任务 ⌘N、新建清单 ⇧⌘N；编辑 › 搜索 ⌘F、AI 助手 ⌘K（AI 助手关着时灰掉；⌘A、Esc 归列表和日历自己）。
   - 显示 › 各模块 ⌘1–⌘6；任务模块的显示为列表 / 看板 / 时间线 ⌃⌘1–3、显示已完成 ⇧⌘H；日历的日 / 3天 / 周 / 月 / 日程 ⌃⌘1–5、年、多周；放大 ⌘+（⌘= 也行，`InterfaceSizeKeys`）、缩小 ⌘-、实际大小 ⌘0（界面大小，不要窗口在前台）。
   - 前往 › 今天 / 明天 / 最近7天 / 收集箱 ⇧⌘1–4、各清单、已完成、垃圾桶；日历的回到今天 ⌃⌘T、上一页 ⌃⌘←、下一页 ⌃⌘→。
-  - 任务 › 完成 ⌘↩、日期（今天 ⌃⌘T、明天 ⌃⌘M、下周一、选择日期… ⌘D、清除日期）、优先级 ⌥⌘1/2/3/0、置顶 ⇧⌘P、跳过此次、创建副本、删除 ⌘⌫。对打开的任务（在日历里是日历打开的），有多选时完成、优先级、删除对所选的。
+  - 任务 › 完成 ⌘↩、日期（今天 ⌃⌘T、明天 ⌃⌘M、下周一、选择日期… ⌘D、清除日期）、优先级 ⌥⌘1/2/3/0、置顶 ⇧⌘P、跳过此次、创建副本、删除 ⌘⌫。对打开的任务（在日历里是日历打开的），有多选时完成、日期、优先级、置顶、删除对所选的（跳过此次、创建副本只对单个，多选时不可用）。
   - 清单 › 编辑清单、添加分组、删除清单（当前清单）。
   - 两个模块共用的快捷键（⌃⌘1–3、⌃⌘T）同一时间只有一个可用；日历的单键（D W M A T ← →）只在日历有焦点时生效，不进菜单，所以不会抢输入框里的字。撤销提示同时登记到窗口的 `UndoManager`，⌘Z 也能撤销。新命令加在 `AppCommands` 对应的菜单里，先查这张表别撞键。
 - **窗口恢复**（`Shell/WindowRestoration.swift`）：每个窗口用 `@SceneStorage` 记住模块、视图和打开的任务，数据到了以后恢复；有 `-OTOpen` 时不恢复。日历的模式和效率模块的状态在各自的本机设置里，不靠这个。
@@ -162,7 +162,7 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
 - **列表**（`TaskListArea` → `LayoutContent` → `TaskListView`）：按视图的 `ViewPrefs`（分组、排序、布局）显示，“显示选项”（⋯）里改，存在 `key_values`；“显示已完成”只在这个窗口有效（Flutter 版没有这一项，没存进 `ViewPrefs`）。分组可折叠；清单的自定义分组标题带 ⋯（重命名、上移、下移、删除分组）；今天 / 最近7天里空的日子也显示（不带数字、灰色）。垃圾桶有“清空”（先确认）和底部说明。拖动（`Drag/TaskListDrag.swift`）：排序靠每行右端的 ≡ 把手（`SortHandle`，两个平台一样）：按住它，任务只跟着上下走、不会左右漂，限在本分组的行之间，经过的行让开位置、松手滑进空出来的地方（和子任务一样用 `StackDrag` 算，`DragController.beginLift` / `moveLift(by:)` / `dropLift()`）。拖的时候本分组的行整组由拖放区域画在列表上面（`Lift.rows`、`liftPlaces`），列表自己的这几行藏起来、留在原处继续量位置（列表行挪出自己的格子会被裁掉，所以不在列表里挪）；松手后这层留到列表按新顺序排好（`settle()`，最多一秒）再撤，不会闪回原位。iOS 上这些拖着画的行也带 ≡（`SortHandleGlyph`，不然排序时一拖所有把手都闪没了），拖的过程有触感（`reorderFeedback`，`Components/ReorderStack.swift`，子任务和四象限也用：拿起一下、每越过一行一下 `.selection`、放下一下；任务列表按 `DragController.liftPosition` 触发）。同一分组内的排序只改 `sortOrder`（目标是 `.order`），跨好几天的任务在“今天”里排序不会被改日期。Mac 上鼠标停在手动排序分组的行上时显示把手，鼠标离开这一行进到行和行之间的空隙时把手不消失，到了下一行、分组标题或离开列表才换（`DragController.pointerRow`，和子任务一样一直看得见）；行的其他地方照旧能自由拖到别的位置、别的分组（改日期 / 清单 / 优先级）和侧栏，多选的一起走。iOS 和 iPadOS 上要先进“排序”：在手动排序的分组里长按任务行的右端（最后 64 点），这些行右边出现把手，右上角“完成”退出（离开这个视图也会退出）；长按行的其他地方还是菜单（第 11 节）。系统列表的 `onMove` 不再用：拖起来的行会左右漂（用户不要）。今天 / 明天 / 最近7天 / 标签 / 过滤器的排序选项里也有“自定义”（排在最后，默认还是时间）：在不是自定义的视图里按下把手，`model.sortByHand(view)` 先按看到的顺序重写这些任务的 `sortOrder`（`ordersFollowing`：只在它们自己原有的值之间重新分配，不影响别处），再把视图改成自定义，然后照常拖（`handleGroup`）。`sortOrder` 只有一个，所以在“今天”里排的顺序也会体现在各自清单的自定义顺序里。iOS 列表行里的手势读不到拖放区域的命名坐标系（读到的是自己的局部坐标），所以把手按位移算：从行的中线出发加上手指移动的距离。
 - **快速添加**（`QuickAddField`）：边输入边高亮识别出的日期、时间、重复、#标签、!优先级，末尾显示识别出的日期；回车添加，带上当前视图的默认值（`quickAddDefaults`），有日期时加上设置里的默认提醒；新任务不在当前视图里时提示加到了哪。Mac 和 iPad 在列表顶上（⌘N 让它获得焦点），iPhone 是导航栏“+”弹出的 sheet。
 - **详情**：标题、标签（点掉 / 添加）、描述（停 0.4 秒或离开时保存）；日期一行（点开日期对话框，重复和提醒的文字列在下面）；清单、优先级、置顶；子任务（勾选、改名、删除、拖动排序、添加；排序也是 ≡ 把手、只能上下：子任务排成表单里一行中的一摞（`ChecklistStack`），拖着的那条跟手上下走，经过的让开位置，松手写库；Mac 上一直是这一摞，鼠标停在行上显示把手；iOS 上点分组标题旁的“排序”（或长按菜单里的“排序”）才换成这一摞，平时是能左滑删除的普通行）；垃圾桶里的任务只读，可以恢复 / 永久删除。
-- **右键菜单 / 长按菜单**（`TaskMenu`，也是详情的“更多”）：完成；今天 / 明天 / 下周一 / 选择日期… / 清除日期 / 跳过此次；优先级；移到清单；标签；置顶；创建副本；删除。iOS 滑动：左滑出“完成”，右滑出“删除 / 置顶 / 明天”。完成重复任务、删除、跳过此次之后底部有提示，前两种带“撤销”。
+- **右键菜单 / 长按菜单**（`TaskMenu`，也是详情的“更多”）：完成；今天 / 明天 / 下周一 / 选择日期… / 清除日期 / 跳过此次；优先级；移到清单；标签；置顶；创建副本；删除。iOS 滑动：左滑出“完成”，右滑出“删除 / 置顶 / 明天”。完成重复任务、删除、跳过此次之后底部有提示，前两种带“撤销”。点的那个任务是多选里的一个（选了不止一个）时，菜单换成 `PickedTasksMenu`，每一项对所选的全部生效（`model.picked(with:)` 决定，走 `performBatch`，和批量面板同一套规则）：完成、今天 / 明天 / 下周一 / 选择日期… / 清除日期（各自的时间不变）、优先级和移到清单（都一样才打勾）、标签（都有打勾，部分有是横线，点一下全加上、都有时全去掉）、新标签…、置顶、取消选择、删除；开始专注、拆成子任务、跳过此次、创建副本只对单个，不在里面。点多选以外的任务还是它自己的菜单。详情的“更多”始终是这一个任务的（`TaskMenu(task:alone: true)`）。
 - **多选**（`Tasks/TaskListPicking.swift`、`Model/AppModel+Batch.swift`）：列表用系统 List 自带的集合选择，⌘ 点选（第一次带上正开着的任务）、Shift 连选（按显示顺序，折叠的分组不在里面）、⌘A（光标在输入框里时归输入框），结果放进 `model.selection`；不带修饰键点一个就是打开它，Esc 取消。iPhone 在长按菜单里点“多选”进入列表的编辑模式，之后点一下选一个，右上角“完成”退出。垃圾桶里不能多选。打开的任务是 `model.selectedTaskId`，和多选分开：有多选时行的高亮看多选。看板、时间线、日历也用 `model.selection.tap(_:modifiers:order:current:)`，顺序用自己屏幕上的顺序（列表的是 `model.shownOrder(in:)`）。
 - **批量操作**：有多选时宽屏右边的详情换成 `BatchPanel`（`BatchDetail`），iPhone 底部是 `batchBottomBar`（这时不显示加号）。每个 `BatchAction` 在 `model.performBatch(_:)` 里一个一个调 TaskRepo；完成和删除之后清空选择，底部提示可以撤销（重复任务的完成用 `undoRepeatCompletion` 撤回）。
 
@@ -203,7 +203,7 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
 ### 弹日期对话框
 
 - 有按钮可以指着的（详情的日期行、工具栏按钮）：在按钮上加 `.scheduleEditor(isPresented:schedule:defaults:onCommit:)`（`Schedule/SchedulePresentation.swift`），`schedule` 用 `ScheduleDraft(task:)`，`onCommit` 里 `model.run { await model.setSchedule(task.id, draft) }`。
-- 没有按钮的（右键菜单、菜单栏的“选择日期…”）：`model.present.schedule = ScheduleRequest(taskId:)`，`DialogHost` 用 sheet 显示，确定后自动写回。批量改日期用批量面板自己的选日子框（`Batch/`），每个任务保留各自的时间。
+- 没有按钮的（右键菜单、菜单栏的“选择日期…”）：`model.present.schedule = ScheduleRequest(taskId:)`，`DialogHost` 用 sheet 显示，确定后自动写回。批量改日期用批量面板自己的选日子框（`Batch/`），每个任务保留各自的时间；多选时右键菜单和菜单栏的“选择日期…”没有按钮可以挂 popover，用 `model.present.batchDay = BatchDayRequest(taskIds:)`，`DialogHost` 用 sheet 显示同一个 `DayPickerView`。
 
 ### 在列表区域换布局（看板、时间线）
 
@@ -837,6 +837,7 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 - macOS 上数据保护钥匙串（`kSecUseDataProtectionKeychain`）要 `application-identifier` 权限，只有带描述文件的构建才有；没有描述文件的调试版读得出“没有这项”，写才报 -34018。所以判断钥匙串能不能用要试写一次（`KeychainTokenStore.isUsable`）；macOS 退到登录钥匙串（沙盒应用不用额外权限），`swift test` 里两个都不行，退到存库。
 - GRDB 的挂起 / 恢复只有进程级的通知（`Database.suspendNotification`），会把同一进程里所有数据库一起挂起：单元测试里不能真挂起（会卡住同时在跑的别的测试），用 `AppLifecycle.Hooks` 记下调用；真挂起在应用里用 `-OTOpen selftest:suspend` 验。
 - iOS 在后台挂起了数据库，通知按钮（完成、稍后提醒）把应用从后台唤起时，要先恢复数据库、开后台任务，写完、重排完提醒再挂起；`didReceive` 返回就是告诉系统处理完了，不能先返回再写。`AppServices.launch()` 要在 App 的初始化里调，从后台唤起时可能不建窗口，挂在视图的 `.task` 上就不会跑。
+- 通知中心的代理（`SystemReminderBackend`）用带完成回调的方法，不用 `async` 的。`async` 版的 `userNotificationCenter(_:didReceive:)` 由 Swift 生成的桥在协作线程池里跑，返回后在那个线程上调系统的完成回调；iOS 上这个回调要更新应用快照（`UIApplication _updateSnapshotAndStateRestorationWithAction:`），不在主线程就抛 `NSInternalInconsistencyException: Call must be made on main thread`，应用当场被杀。0.7.4 及以前，应用在后台或没运行时点通知（任务、习惯、倒数日、回顾都复现了；按代码看专注结束的和“完成”“稍后提醒”按钮也一样）就闪退，应用在前台时点没崩（iOS 27 模拟器上）；`swift test` 和自检都没走到这里（自检直接调 `ReminderController.handle`），模拟器上点真通知一次就复现。现在 `didReceive` 处理完再把完成回调派回主线程（`respond(_:then:)`），`willPresent` 当场调。测试：`OpenTodoDataTests/SystemReminderBackendTests.swift` 从后台线程经 Objective-C 入口调代理，查回调在主线程、在处理完以后；`UITestsIOS/Notifications/NotificationTapUITests.swift` 在模拟器里点真横幅（应用在前台、后台、没运行；任务、习惯、倒数日、回顾），通知由调试路由 `notify:<kind>` 排在几秒后。这组界面测试不带 `-OTDatabasePath`（那样通知放在内存里），用的是模拟器上调试版自己的库；模拟器同时被别的项目的界面测试用着时，别的应用会被拉到前台，测试在“应用在前台”那一步失败，等模拟器空了再跑。
 - `xcrun simctl privacy` 没有通知这一项，授不了通知权限；`.provisional` 授权不弹窗，自检用它。iOS 27 模拟器的通知服务有时不回应（`simctl push` 也卡住，抹掉重启也一样），自检里每个系统调用都加了超时。Mac 上调试版的通知可能在系统设置里被关着，这时只能验证排进系统，验证不了送达。
 - 应用的 stdout 不是终端时有缓冲，被 `timeout` 杀掉或卡住时什么也看不到。自检（`selftest:` 路由）每行同时写进应用临时目录的 `selftest.log`。
 - 同一个测试目标里，两个文件各写一个顶层的 `let now` 会报重复声明（`private` 的也和别的文件的非 private 冲突）；测试文件里的顶层常量起个带前缀的名字。

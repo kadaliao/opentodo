@@ -163,6 +163,7 @@ func (l *Live) page() ui.TaskPage {
 		out.QuickAdd = "添加任务至“" + domain.ListName(defaults.ListID, d.lists) + "”，回车创建"
 	}
 	out.Options = viewOptions(v, p)
+	out.Plan = l.ai.planCard(v)
 	if l.lay.decorate(&out, v, p) {
 		// A board or a timeline: no sections to work out (board.go).
 		return out

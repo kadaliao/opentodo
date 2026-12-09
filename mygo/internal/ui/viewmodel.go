@@ -172,6 +172,8 @@ type Plan struct {
 	Summary string // 今天 4 件 · 过期 4 件 · 你平时一天完成 3–5 件
 	Arrange string // 帮我排一下
 	Overdue string // 4 个过期 · 整理, "" when nothing is overdue
+	// Busy: the assistant is on a command; the buttons wait.
+	Busy bool
 }
 
 // Countdown is a countdown whose day is today, shown under the plan.

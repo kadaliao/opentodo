@@ -448,3 +448,16 @@ func TestFocusEndPostsWithTheRemindersUntilStop(t *testing.T) {
 	}
 	notifier.Stop()
 }
+
+// The weekly review's notification opens 回顾 over 已完成.
+func TestReviewReminderOpensReview(t *testing.T) {
+	f, r, _ := remindersFixture(t, 1280, 800, false, nil)
+	if !r.Click("1/review/weekly") {
+		t.Fatal("not a reminder's")
+	}
+	f.settle()
+	if f.live.current.Peek() != "smart:completed" || !f.live.ai.review.shown.Peek() {
+		t.Errorf("view %q, 回顾 %v", f.live.current.Peek(), f.live.ai.review.shown.Peek())
+	}
+	f.has("一天里的钟点")
+}

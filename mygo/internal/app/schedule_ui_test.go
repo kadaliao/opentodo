@@ -124,6 +124,8 @@ func TestDateDialogClears(t *testing.T) {
 
 func TestPhoneDateSheet(t *testing.T) {
 	f := newFixture(t, 390, 844, false, seedScreens)
+	// 今日计划 takes the room the task was in.
+	f.click("关闭今日计划")
 	f.click("写第四季度工作总结")
 	f.click("日期")
 	f.has("清除日期", "提醒", "重复")
@@ -160,6 +162,7 @@ func TestDateDialogGoldens(t *testing.T) {
 	}
 
 	f := newFixture(t, 390, 844, false, seedScreens)
+	f.click("关闭今日计划")
 	f.click("写第四季度工作总结")
 	f.click("日期")
 	golden.Match(t, f.tt, "testdata/date-phone.png")

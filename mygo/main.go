@@ -65,6 +65,9 @@ func main() {
 		log.Print(err)
 	}
 	sync := data.NewSyncController(db, tokens, data.SyncControllerOptions{})
+	// The AI assistant's own service key, where this device can keep one
+	// (never the database).
+	aiKeys := app.OpenAIKeyStore()
 	appearance := app.LoadAppearance(ctx, db)
 	var cfg struct{ Version string }
 	_ = json.Unmarshal(config, &cfg)
@@ -119,7 +122,8 @@ func main() {
 				// The end of a focus or a break is a notification too,
 				// posted as the reminders are (and no more once they stop).
 				app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, Version: cfg.Version,
-					Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places})
+					Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places,
+					AI: app.AIOptions{Keys: aiKeys}})
 			}),
 		})
 		if desk != nil {

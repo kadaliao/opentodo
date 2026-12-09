@@ -25,7 +25,7 @@ func placesFixture(t *testing.T, f0 *fixture, p *ui.Places) *fixture {
 func TestPhoneComesBackWhereItWas(t *testing.T) {
 	p := ui.NewPlaces(nil)
 	f := placesFixture(t, nil, p)
-	f.click("写第四季度工作总结")
+	f.openOnPhone(844, "写第四季度工作总结")
 	f.has("子任务")
 	saved := p.Save()
 	if saved == nil {
