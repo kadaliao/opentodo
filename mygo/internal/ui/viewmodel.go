@@ -363,6 +363,14 @@ type SearchResults struct {
 	More string
 }
 
+// RecentSearches are what was searched for lately (newest first), and
+// their 清除 and 从最近搜索中移除.
+type RecentSearches struct {
+	Queries func() []string
+	Clear   func()
+	Remove  func(query string)
+}
+
 // SearchSection is a group of results under its title (清单, 任务).
 type SearchSection struct {
 	Title string

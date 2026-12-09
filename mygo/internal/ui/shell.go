@@ -69,12 +69,16 @@ type shellState struct {
 	mode  *mui.Memo[layout]
 	// set is 设置 (settings.go).
 	set *settingsHost
+	// searchOpen: the search field was entered (its recent searches show
+	// until a view or result is chosen, or Esc).
+	searchOpen *mui.Signal[bool]
 }
 
 // Shell is the main window's content, showing m.
 func Shell(m *Model) mui.Element {
 	UseTheme()
-	st := &shellState{m: m, d: newDialogs(m), pushed: mui.NewSignal(false), depth: mui.NewSignal(1), tab: mui.NewSignal(tabTasks)}
+	st := &shellState{m: m, d: newDialogs(m), pushed: mui.NewSignal(false), depth: mui.NewSignal(1), tab: mui.NewSignal(tabTasks),
+		searchOpen: mui.NewSignal(false)}
 	// Another view with nothing chosen in it (the sidebar clears the
 	// choice; a search result chooses a task there): back to its list.
 	mui.Watch(m.Current.Get, func(_, prev string) {
@@ -111,9 +115,14 @@ func (st *shellState) batchActive() bool {
 	return st.m.Batch != nil && st.m.Batch.State != nil && st.m.Batch.State().Active
 }
 
-// searching reports whether search results take the list's place.
+// searching reports whether search results take the list's place: while
+// something is typed, or while the field was just entered with recent
+// searches to show.
 func (st *shellState) searching() bool {
-	return st.m.Results != nil && strings.TrimSpace(st.m.Search.Get()) != ""
+	if st.m.Results == nil {
+		return false
+	}
+	return strings.TrimSpace(st.m.Search.Get()) != "" || st.searchOpen.Get() && hasRecent(st.m.Recent, st.m.Search.Get)
 }
 
 // openResult shows a search result: where it lives, opened; the field is
@@ -123,6 +132,7 @@ func (st *shellState) openResult(id string) {
 		return
 	}
 	st.m.OpenResult(id)
+	st.searchOpen.Set(false)
 	task := strings.HasPrefix(id, "task:")
 	switch st.mode.Peek() {
 	case layoutPhone:
@@ -141,7 +151,8 @@ func (st *shellState) openResult(id string) {
 }
 
 func (st *shellState) search(m *Metrics, phone bool) mui.Element {
-	p := SearchPageProps{Results: st.m.Results, OnOpen: st.openResult, OnToggle: st.m.Toggle, Metrics: m, Phone: phone}
+	p := SearchPageProps{Results: st.m.Results, OnOpen: st.openResult, OnToggle: st.m.Toggle, Metrics: m, Phone: phone,
+		Recent: st.m.Recent, Typed: st.m.Search.Get, OnRecent: st.m.Search.Set}
 	if phone {
 		p.Query = st.m.Search
 	}
@@ -151,6 +162,10 @@ func (st *shellState) search(m *Metrics, phone bool) mui.Element {
 // back goes back a step: from the detail to the list.
 func (st *shellState) back(l layout) {
 	if st.set.back() {
+		return
+	}
+	if st.searchOpen.Peek() {
+		st.searchOpen.Set(false)
 		return
 	}
 	// Esc stops picking first.
@@ -187,6 +202,7 @@ func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
 		Search:  st.m.Search,
 		// Another view: nothing chosen in it.
 		OnChoose: func(string) {
+			st.searchOpen.Set(false)
 			st.m.Selected.Set("")
 			st.pushed.Set(false)
 			call0(onChoose)
@@ -197,9 +213,14 @@ func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
 		OnDeleteFilter: st.d.AskDeleteFilter(),
 		OnAddFilter:    st.d.AddFilter(),
 		OnEditFilter:   st.d.EditFilter(),
-		OnAccount:      st.set.onAccount(m == Phone, st.m.OpenAccount),
-		AccountMenu:    st.set.accountMenu(),
-		Metrics:        m,
+		OnSearchFocus: func(on bool) {
+			if on {
+				st.searchOpen.Set(true)
+			}
+		},
+		OnAccount:   st.set.onAccount(m == Phone, st.m.OpenAccount),
+		AccountMenu: st.set.accountMenu(),
+		Metrics:     m,
 	}
 }
 

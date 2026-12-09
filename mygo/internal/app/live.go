@@ -71,7 +71,9 @@ type Live struct {
 	// picks are the tasks picked together (batch.go).
 	picks *mui.Signal[picking]
 	// undo is what Ctrl+Z undoes (undo.go).
-	undo     func()
+	undo func()
+	// recent are the recent searches (recent.go).
+	recent   *mui.Signal[domain.RecentSearches]
 	selected *mui.Signal[string]
 	search   *mui.Signal[string]
 	// st are the settings (settings.go); acct the account, nil without a
@@ -265,6 +267,7 @@ func (l *Live) Model() *ui.Model {
 		Search:     l.search,
 		Results:    results.Get,
 		OpenResult: l.openResult,
+		Recent:     l.recentModel(),
 
 		Toggle:        l.toggle,
 		QuickAdd:      l.quickAdd,

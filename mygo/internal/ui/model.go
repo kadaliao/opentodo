@@ -109,6 +109,8 @@ type Model struct {
 	CustomListIcon func(typed string) string
 	// DeleteFilter is the sidebar's 删除过滤器.
 	DeleteFilter func(filterID string)
+	// Recent are the recent searches, shown before anything is typed.
+	Recent *RecentSearches
 	// Batch is multi-select and the batch actions (batch_model.go).
 	Batch *BatchModel
 	// A list section's ⋯ (sections.go): 重命名, 上移 / 下移 (delta -1, 1),

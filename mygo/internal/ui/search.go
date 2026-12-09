@@ -19,9 +19,14 @@ type SearchPageProps struct {
 	OnOpen   func(id string)
 	OnToggle func(taskID string)
 	// Query, when given, puts a search field at the top (the phone's tab).
-	Query   *mui.Signal[string]
-	Metrics *Metrics
-	Phone   bool
+	Query *mui.Signal[string]
+	// Recent are the recent searches, shown while Typed is empty; OnRecent
+	// types one.
+	Recent   *RecentSearches
+	Typed    func() string
+	OnRecent func(query string)
+	Metrics  *Metrics
+	Phone    bool
 }
 
 // SearchMark is the yellow behind matched words, toned down in the dark.
@@ -86,8 +91,12 @@ func SearchPage(p SearchPageProps) mui.Element {
 					})
 				}
 			})
-			mui.Show(func() bool { return len(res.Get().Sections) == 0 }, func() {
-				emptyState(func() EmptyState { return res.Get().Empty }, m)
+			mui.Show(func() bool { return hasRecent(p.Recent, p.Typed) }, func() {
+				recentSection(p.Recent, func(q string) { call1(p.OnRecent, q) }, m)
+			}, func() {
+				mui.Show(func() bool { return len(res.Get().Sections) == 0 }, func() {
+					emptyState(func() EmptyState { return res.Get().Empty }, m)
+				})
 			})
 		})
 	})
