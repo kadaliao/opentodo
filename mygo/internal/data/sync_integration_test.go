@@ -5,12 +5,9 @@
 // `-auth-per-minute 1000`). Skipped when Go isn't installed or the server
 // can't be built.
 //
-// The Swift tests make their changes with TaskRepo, which isn't ported yet.
-// Here each device has stand-ins (repo_stand_in_test.go says which
-// TaskRepo method each one is) that write the same rows TaskRepo writes:
-// what these tests check is how those rows travel. Finishing a repeating
-// task takes the next date from the test instead of working it out
-// (Recurrence.swift isn't ported yet either).
+// Each device makes its changes with its own TaskRepo, as in Swift, on the
+// device's clock; finishing a repeating task works out the next date with
+// the real recurrence rules.
 
 package data
 
@@ -142,12 +139,13 @@ func stopGoServer() {
 // MARK: - Devices
 
 // device is one simulated install: its own database, token store, HTTP
-// client and clock (starting at 10:00 on 2026-11-15).
+// client, clock (starting at 10:00 on 2026-11-15) and task repository.
 type device struct {
 	db     *DB
 	tokens *KeyValueTokenStore
 	client *http.Client
 	now    time.Time
+	repo   *TaskRepo
 	engine *SyncEngine
 }
 
@@ -157,10 +155,12 @@ func newDevice(t *testing.T) *device {
 	tokens := NewKeyValueTokenStore(db)
 	client := &http.Client{Transport: &http.Transport{}}
 	t.Cleanup(client.CloseIdleConnections)
-	return &device{
+	d := &device{
 		db: db, tokens: tokens, client: client, now: testStart(),
 		engine: &SyncEngine{DB: db, Client: client, Tokens: tokens, PageSize: DefaultPageSize},
 	}
+	d.repo = NewTaskRepo(db, TaskRepoOptions{Now: func() time.Time { return d.now }, Tokens: tokens})
+	return d
 }
 
 // twoDevices is the suite's phone and Mac, once the server is up.
@@ -222,9 +222,9 @@ func TestSyncIntegrationConverge(t *testing.T) {
 	phone.signIn(t, email, true)
 	mac.signIn(t, email, false)
 
-	listID := phone.addList(t, "工作", domain.Some("💼"))
-	taskID := phone.addTask(t, domain.Task{Title: "写周报", ListID: listID})
-	phone.addChecklistItem(t, taskID, "整理数据")
+	listID := addList(t, phone.repo, "工作", domain.Some("💼"), domain.None[int64]())
+	taskID := addTask(t, phone.repo, AddTaskArgs{Title: "写周报", ListID: listID})
+	addChecklistItem(t, phone.repo, taskID, "整理数据")
 	expectEqual(t, phone.sync(t).Pushed, 3)
 
 	mac.sync(t)
@@ -237,8 +237,8 @@ func TestSyncIntegrationConverge(t *testing.T) {
 	expectEqual(t, dirtyCountOf(t, mac.db), 0)
 
 	mac.advance(1)
-	mac.setTitle(t, taskID, "写周报（周五前）")
-	mac.setCompleted(t, taskID, true)
+	must(t, mac.repo.SetTitle(ctx, taskID, "写周报（周五前）"))
+	setCompleted(t, mac.repo, taskID, true)
 	mac.sync(t)
 	phone.sync(t)
 	onPhone, ok := phone.task(t, taskID)
@@ -247,15 +247,15 @@ func TestSyncIntegrationConverge(t *testing.T) {
 	expectEqual(t, onPhone.Status, domain.TaskStatusDone)
 
 	phone.advance(1)
-	phone.trashTask(t, taskID)
-	phone.emptyTrash(t)
+	must(t, phone.repo.TrashTask(ctx, taskID))
+	must(t, phone.repo.EmptyTrash(ctx))
 	phone.sync(t)
 	mac.sync(t)
 	_, ok = mac.task(t, taskID)
 	expectTrue(t, !ok, "the task is gone from the Mac")
 	expectTrue(t, len(checklistOf(t, mac.db, taskID)) == 0, "its checklist is gone")
 	// Tombstones the server has are purged locally.
-	expectTrue(t, !mac.getTask(t, taskID).OK, "the tombstone is purged")
+	expectTrue(t, !getTask(t, mac.repo, taskID).OK, "the tombstone is purged")
 }
 
 // SyncIntegrationTests: "the newer edit wins a conflict"
@@ -264,15 +264,15 @@ func TestSyncIntegrationNewerWins(t *testing.T) {
 	email := newEmail()
 	phone.signIn(t, email, true)
 	mac.signIn(t, email, false)
-	id := phone.addTask(t, domain.Task{Title: "原标题"})
+	id := addTask(t, phone.repo, AddTaskArgs{Title: "原标题"})
 	phone.sync(t)
 	mac.sync(t)
 
 	// Both edit offline; the Mac's edit is later but the phone syncs first.
 	phone.advance(1)
-	phone.setTitle(t, id, "手机改的")
+	must(t, phone.repo.SetTitle(ctx, id, "手机改的"))
 	mac.advance(2)
-	mac.setTitle(t, id, "电脑改的")
+	must(t, mac.repo.SetTitle(ctx, id, "电脑改的"))
 
 	phone.sync(t)
 	mac.sync(t)   // later edit: accepted
@@ -284,9 +284,9 @@ func TestSyncIntegrationNewerWins(t *testing.T) {
 
 	// Now the reverse: the phone's stale edit is pushed after a newer one.
 	mac.advance(5)
-	mac.setPriority(t, id, domain.PriorityHigh)
+	must(t, mac.repo.SetPriority(ctx, id, domain.PriorityHigh))
 	mac.sync(t)
-	phone.setPriority(t, id, domain.PriorityLow) // phone clock is behind
+	must(t, phone.repo.SetPriority(ctx, id, domain.PriorityLow)) // phone clock is behind
 	phone.sync(t)
 	p, _ = phone.task(t, id)
 	expectEqual(t, p.Priority, domain.PriorityHigh)
@@ -298,20 +298,20 @@ func TestSyncIntegrationWelcomeDropped(t *testing.T) {
 	phone, mac := twoDevices(t)
 	email := newEmail()
 	mac.signIn(t, email, true)
-	mac.addTask(t, domain.Task{Title: "已有的任务"})
+	addTask(t, mac.repo, AddTaskArgs{Title: "已有的任务"})
 	mac.sync(t)
 
 	// A fresh install: welcome items, plus one the person ticked off and
 	// one they wrote themselves.
-	phone.seedIfEmpty(t)
+	must(t, phone.repo.SeedIfEmpty(ctx))
 	seeded := phone.tasks(t)
 	if len(seeded) == 0 {
 		t.Fatal("nothing seeded")
 	}
 	first := seeded[0]
 	phone.advance(1)
-	phone.setCompleted(t, first.ID, true)
-	phone.addTask(t, domain.Task{Title: "离线时记的"})
+	setCompleted(t, phone.repo, first.ID, true)
+	addTask(t, phone.repo, AddTaskArgs{Title: "离线时记的"})
 
 	phone.signIn(t, email, false)
 	phone.sync(t)
@@ -329,13 +329,13 @@ func TestSyncIntegrationWelcomeDropped(t *testing.T) {
 func TestSyncIntegrationWelcomeShared(t *testing.T) {
 	phone, mac := twoDevices(t)
 	email := newEmail()
-	phone.seedIfEmpty(t)
-	mac.seedIfEmpty(t)
+	must(t, phone.repo.SeedIfEmpty(ctx))
+	must(t, mac.repo.SeedIfEmpty(ctx))
 	// Both tick off the same welcome task, so neither drops it on sign-in.
 	phone.advance(1)
 	mac.advance(2)
-	phone.setCompleted(t, "seed-today", true)
-	mac.setCompleted(t, "seed-today", true)
+	setCompleted(t, phone.repo, "seed-today", true)
+	setCompleted(t, mac.repo, "seed-today", true)
 
 	phone.signIn(t, email, true)
 	phone.sync(t)
@@ -354,7 +354,7 @@ func TestSyncIntegrationRepeating(t *testing.T) {
 	email := newEmail()
 	phone.signIn(t, email, true)
 	mac.signIn(t, email, false)
-	id := phone.addTask(t, domain.Task{
+	id := addTask(t, phone.repo, AddTaskArgs{
 		Title:      "吃药",
 		DueDate:    domain.Some(domain.NewDay(2026, 11, 15)),
 		DueTime:    domain.Some(8 * 60),
@@ -371,7 +371,7 @@ func TestSyncIntegrationRepeating(t *testing.T) {
 
 	mac.advance(1)
 	// Every 2 days from completion, done on the 15th: next on the 17th.
-	copyID := mac.finishOccurrence(t, id, domain.NewDay(2026, 11, 17))
+	copyID := requireCompletion(t, mac.repo, id).CopyID
 	mac.sync(t)
 	phone.sync(t)
 	task, _ = phone.task(t, id)
@@ -389,15 +389,15 @@ func TestSyncIntegrationSameOccurrence(t *testing.T) {
 	email := newEmail()
 	phone.signIn(t, email, true)
 	mac.signIn(t, email, false)
-	id := phone.addTask(t, domain.Task{Title: "打卡", DueDate: domain.Some(domain.NewDay(2026, 11, 15)), RepeatRule: domain.Some("FREQ=DAILY")})
+	id := addTask(t, phone.repo, AddTaskArgs{Title: "打卡", DueDate: domain.Some(domain.NewDay(2026, 11, 15)), RepeatRule: domain.Some("FREQ=DAILY")})
 	phone.sync(t)
 	mac.sync(t)
 
 	phone.advance(1)
 	mac.advance(2)
 	// Daily, done on the 15th: next on the 16th.
-	phone.finishOccurrence(t, id, domain.NewDay(2026, 11, 16))
-	mac.finishOccurrence(t, id, domain.NewDay(2026, 11, 16))
+	setCompleted(t, phone.repo, id, true)
+	setCompleted(t, mac.repo, id, true)
 	phone.sync(t)
 	mac.sync(t)
 	phone.sync(t)
@@ -424,7 +424,7 @@ func TestSyncIntegrationFilters(t *testing.T) {
 	phone.signIn(t, email, true)
 	mac.signIn(t, email, false)
 
-	id := phone.addFilter(t, "本周重要", `{"match":"all","conditions":[{"field":"date","values":["thisWeek"]}]}`)
+	id := addFilter(t, phone.repo, "本周重要", `{"match":"all","conditions":[{"field":"date","values":["thisWeek"]}]}`)
 	expectEqual(t, dirtyCountOf(t, phone.db), 1)
 	phone.sync(t)
 	mac.sync(t)
@@ -437,7 +437,7 @@ func TestSyncIntegrationFilters(t *testing.T) {
 	expectEqual(t, dirtyCountOf(t, mac.db), 0)
 
 	mac.advance(1)
-	mac.updateFilter(t, id, "本周", `{"match":"any","conditions":[]}`)
+	must(t, mac.repo.UpdateFilter(ctx, id, FilterPatch{Name: domain.Some("本周"), Rule: domain.Some(`{"match":"any","conditions":[]}`)}))
 	mac.sync(t)
 	phone.sync(t)
 	onPhone := filtersOf(t, phone.db)[0]
@@ -445,7 +445,7 @@ func TestSyncIntegrationFilters(t *testing.T) {
 	expectEqual(t, onPhone.Rule, `{"match":"any","conditions":[]}`)
 
 	phone.advance(1)
-	phone.deleteFilter(t, id)
+	must(t, phone.repo.DeleteFilter(ctx, id))
 	phone.sync(t)
 	mac.sync(t)
 	expectTrue(t, len(filtersOf(t, mac.db)) == 0, "the filter is gone from the Mac")
@@ -460,11 +460,11 @@ func TestSyncIntegrationSections(t *testing.T) {
 	phone.signIn(t, email, true)
 	mac.signIn(t, email, false)
 
-	listID := phone.addList(t, "工作", domain.None[string]())
-	doing := phone.addSection(t, listID, "进行中")
-	taskID := phone.addTask(t, domain.Task{Title: "写周报", ListID: listID})
+	listID := addList(t, phone.repo, "工作", domain.None[string](), domain.None[int64]())
+	doing := addSection(t, phone.repo, listID, "进行中")
+	taskID := addTask(t, phone.repo, AddTaskArgs{Title: "写周报", ListID: listID})
 	phone.advance(1)
-	phone.placeTask(t, taskID, domain.Some(doing), map[string]float64{taskID: 512})
+	must(t, phone.repo.PlaceTask(ctx, taskID, domain.Some(doing), map[string]float64{taskID: 512}))
 	phone.sync(t)
 	mac.sync(t)
 	expectSlice(t, mapOf(sectionsOf(t, mac.db), func(s domain.ListSection) string { return s.Name }), []string{"进行中"})
@@ -474,7 +474,7 @@ func TestSyncIntegrationSections(t *testing.T) {
 	expectEqual(t, dirtyCountOf(t, mac.db), 0)
 
 	mac.advance(1)
-	mac.deleteSection(t, doing)
+	must(t, mac.repo.DeleteSection(ctx, doing))
 	mac.sync(t)
 	phone.sync(t)
 	expectTrue(t, len(sectionsOf(t, phone.db)) == 0, "the section is gone from the phone")
@@ -517,7 +517,7 @@ func TestSyncIntegrationPaging(t *testing.T) {
 	mac.signIn(t, email, false)
 	small := &SyncEngine{DB: phone.db, Client: phone.client, Tokens: phone.tokens, PageSize: 3}
 	for i := range 7 {
-		phone.addTask(t, domain.Task{ID: fmt.Sprintf("t%d", i), Title: fmt.Sprintf("任务%d", i)})
+		addTask(t, phone.repo, AddTaskArgs{ID: domain.Some(fmt.Sprintf("t%d", i)), Title: fmt.Sprintf("任务%d", i)})
 	}
 	report, err := small.Sync(ctx, nil)
 	must(t, err)
@@ -538,7 +538,7 @@ func TestSyncIntegrationPaging(t *testing.T) {
 func TestSyncIntegrationSignOut(t *testing.T) {
 	phone, _ := twoDevices(t)
 	phone.signIn(t, newEmail(), true)
-	phone.addTask(t, domain.Task{Title: "x"})
+	addTask(t, phone.repo, AddTaskArgs{Title: "x"})
 	phone.sync(t)
 	account := loadAccount(t, phone.db, phone.tokens)
 	if !account.OK {
