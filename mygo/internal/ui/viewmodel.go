@@ -330,45 +330,6 @@ func (a Schedule) Equal(b Schedule) bool {
 	return true
 }
 
-// ScheduleInfo is what the date popover shows of a Schedule, worked out
-// by the model (Model.Describe): the words, and the choices of its menus.
-type ScheduleInfo struct {
-	Today time.Time
-	// QuickDates are the shortcuts above the month: 今天, 明天, 下周一, 下个月.
-	QuickDates []QuickDate
-	// Reminders is 准时 / 提前30分钟、当天 09:00, "" for none.
-	Reminders       string
-	ReminderChoices []ReminderChoice
-	// Repeat is 每天 / 每周三, "" for none.
-	Repeat        string
-	RepeatChoices []RepeatChoice
-	// TimedReminders and AllDayReminders are what a task gets when its
-	// time is set or taken off.
-	TimedReminders, AllDayReminders []int
-}
-
-// QuickDate is a shortcut above the month.
-type QuickDate struct {
-	Title, Icon string
-	Date        time.Time
-}
-
-// ReminderChoice is an item of the 提醒 menu: what it says, whether the
-// schedule has it, and the reminders after choosing it.
-type ReminderChoice struct {
-	Title     string
-	Checked   bool
-	Reminders []int
-}
-
-// RepeatChoice is an item of the 重复 menu: what it says, whether it is
-// the schedule's, and the RRULE text it sets ("" for 不重复).
-type RepeatChoice struct {
-	Title   string
-	Checked bool
-	Rule    string
-}
-
 // Mark is a part of a text to set off: the recognised words of the
 // quick-add line (in runes), the words found by search (in bytes).
 type Mark struct{ Start, End int }

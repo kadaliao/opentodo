@@ -77,8 +77,11 @@ type Model struct {
 	// is typed (添加标签).
 	TagSuggestions func(taskID, typed string) []string
 
-	// Describe is what the date popover shows of a schedule.
-	Describe func(Schedule) ScheduleInfo
+	// EditSchedule starts the date dialog on a schedule (schedule_model.go).
+	EditSchedule func(start Schedule) ScheduleSession
+	// ScheduleOf is a task's schedule, for the date dialog opened from a
+	// menu on a task that isn't open.
+	ScheduleOf func(taskID string) Schedule
 	// SetSchedule gives a task the schedule; one without a Date clears
 	// its date, and with it its time, reminders and repeat.
 	SetSchedule func(taskID string, sc Schedule)

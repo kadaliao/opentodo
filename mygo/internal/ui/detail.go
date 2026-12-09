@@ -314,15 +314,19 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 				mui.Show(func() bool { return get().Date != "" && get().Repeats }, func() { Icon("repeat", 14, s.Color{}) })
 			})
 		})
-		if model.SetSchedule != nil && model.Describe != nil {
+		if edit := p.Dialogs.EditSchedule(); edit != nil && p.Phone {
+			// A phone's date dialog is a sheet over the window.
+			dateRow.Style(s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(0.7))).Disabled(trashed).DimDisabled(false).
+				OnClick(func() { edit(id) })
+		} else if model.SetSchedule != nil && model.EditSchedule != nil {
 			editing := mui.NewSignal(false)
 			dateRow.Style(s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(0.7))).Disabled(trashed).DimDisabled(false).
 				OnClick(func() { editing.Set(!editing.Peek()) })
 			mui.Popover(dateRow, editing, func(panel mui.Element) {
 				panel.Style(s.Padding(0))
 				ScheduleEditor(ScheduleEditorProps{
-					Start:    mui.Untrack(get).Schedule,
-					Describe: model.Describe,
+					Start: mui.Untrack(get).Schedule,
+					Edit:  model.EditSchedule,
 					OnCommit: func(sc Schedule) {
 						editing.Set(false)
 						model.SetSchedule(id, sc)

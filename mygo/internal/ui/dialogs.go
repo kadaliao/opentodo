@@ -57,7 +57,7 @@ func newDialogs(m *Model) *Dialogs {
 // dialog would.
 
 func (d *Dialogs) EditSchedule() func(taskID string) {
-	if d == nil || d.m.SetSchedule == nil || d.m.Describe == nil {
+	if d == nil || d.m.SetSchedule == nil || d.m.EditSchedule == nil {
 		return nil
 	}
 	return d.schedule.Set
@@ -129,23 +129,35 @@ func dialogWidth(w float32) func() float32 {
 func (d *Dialogs) make() {
 	m := d.m
 
-	// The date dialog, from a task's menu.
+	// The date dialog, from a task's menu (and a phone's detail): a panel
+	// in the window's middle, a sheet from the bottom on a phone.
+	size := mui.Current().Size()
 	mui.DialogFor(d.schedule, func(id string, panel mui.Element) {
-		panel.Style(dialogPanel, s.Width(320))
 		start := Schedule{Time: -1, Duration: -1}
 		if t := mui.Untrack(func() *TaskDetail { return detailOf(m, id) }); t != nil {
 			start = t.Schedule
+		} else if m.ScheduleOf != nil {
+			start = m.ScheduleOf(id)
 		}
-		mui.Text("日期").Style(dialogTitle, s.Padding(14, 16, 0, 16))
-		ScheduleEditor(ScheduleEditorProps{
-			Start:    start,
-			Describe: m.Describe,
+		props := ScheduleEditorProps{
+			Start: start,
+			Edit:  m.EditSchedule,
 			OnCommit: func(sc Schedule) {
 				d.schedule.Set("")
 				m.SetSchedule(id, sc)
 			},
 			OnCancel: func() { d.schedule.Set("") },
-		})
+		}
+		if mui.Untrack(size.Get).Width < PhoneWidth {
+			props.Phone, props.Metrics = true, Phone
+			panel.Style(dialogPanel, s.Width(s.Fill), s.MaxWidth(10000), s.Height(func() float32 { return size.Get().Height - 48 }),
+				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Radius(14, 14, 0, 0), s.Overflow(s.Clip))
+			ScheduleEditor(props)
+			return
+		}
+		panel.Style(dialogPanel, s.Width(320))
+		mui.Text("日期").Style(dialogTitle, s.Padding(14, 16, 0, 16))
+		ScheduleEditor(props)
 	})
 
 	// 添加标签: the tags in use the task hasn't, narrowed as it's typed;
