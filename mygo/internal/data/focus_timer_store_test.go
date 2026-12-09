@@ -1,0 +1,529 @@
+// FocusTimerStore's cases, ported from
+// apple/OpenTodoKit/Tests/OpenTodoUITests/EfficiencyIntegrationTests.swift,
+// the only Swift tests of the store: EfficiencySharedTimerTests (both cases)
+// and the parts of EfficiencyFocusIntegrationTests that are the store's
+// (startFocusFromATask, aDeletedTaskIsNoLongerTheTimers,
+// aPomodoroThatRanOutIsRecordedAndTheTimerSurvivesARelaunch,
+// settingsApplyFromTheNextStart). Swift drives those through the UI's
+// EfficiencyModel and AppModel (windows, notices, the module switch); here
+// the store is driven the way EfficiencyModel drives it, and the UI's own
+// checks are left to the UI's port. Swift's clock starts at 09:41 in
+// Shanghai; here at 10:00 on 2026-11-15 on this machine's clock (the store
+// doesn't care where). Plus cases not in Swift for what Go adds: the stored
+// JSON, callbacks free to call back, concurrent use, Close.
+
+package data
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/kadaliao/opentodo/mygo/internal/domain"
+)
+
+// handTicker is the store's ticker, ticked by the test.
+type handTicker struct {
+	ticks            chan time.Time
+	started, stopped atomic.Int32
+}
+
+func newHandTicker() *handTicker { return &handTicker{ticks: make(chan time.Time)} }
+
+func (h *handTicker) start(time.Duration) (<-chan time.Time, func()) {
+	h.started.Add(1)
+	return h.ticks, func() { h.stopped.Add(1) }
+}
+
+// tick wakes the store's ticker goroutine once.
+func (h *handTicker) tick(t *testing.T) {
+	t.Helper()
+	select {
+	case h.ticks <- time.Now():
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing is ticking")
+	}
+}
+
+// booking is one call of ScheduleEnd (Swift's `Booked.ends`).
+type booking struct {
+	end     domain.Opt[time.Time]
+	message string
+}
+
+type bookings struct {
+	mu   sync.Mutex
+	list []booking
+}
+
+func (b *bookings) book(end domain.Opt[time.Time], message string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.list = append(b.list, booking{end, message})
+}
+
+func (b *bookings) last() booking {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.list) == 0 {
+		return booking{}
+	}
+	return b.list[len(b.list)-1]
+}
+
+// timerFixture is Swift's harness for the store: an in-memory database with
+// the tasks the demo data has that the tests use, a clock, both
+// repositories, a ticker ticked by hand and the bookings.
+type timerFixture struct {
+	db     *DB
+	clock  *testClock
+	tasks  *TaskRepo
+	eff    *EfficiencyRepo
+	ticker *handTicker
+	booked *bookings
+	start  int64
+}
+
+func newTimerFixture(t *testing.T) timerFixture {
+	t.Helper()
+	db := newDB(t)
+	clock := newTestClock()
+	f := timerFixture{
+		db: db, clock: clock,
+		tasks:  NewTaskRepo(db, TaskRepoOptions{Now: clock.Now}),
+		eff:    NewEfficiencyRepo(db, EfficiencyRepoOptions{Now: clock.Now}),
+		ticker: newHandTicker(), booked: &bookings{}, start: clock.ms(),
+	}
+	for _, id := range []string{"report", "okr", "slides"} {
+		addTask(t, f.tasks, AddTaskArgs{ID: some(id), Title: id})
+	}
+	return f
+}
+
+// ms is the time `minutes` after the start, in epoch milliseconds.
+func (f timerFixture) ms(minutes int) int64 { return f.start + int64(minutes)*60_000 }
+
+// store makes a store over the fixture's database (opts' empty fields
+// filled in with the fixture's), closed when the test ends.
+func (f timerFixture) store(t *testing.T, opts FocusTimerStoreOptions) *FocusTimerStore {
+	t.Helper()
+	if opts.Now == nil {
+		opts.Now = f.clock.Now
+	}
+	if opts.NewTicker == nil {
+		opts.NewTicker = f.ticker.start
+	}
+	if opts.ScheduleEnd == nil {
+		opts.ScheduleEnd = f.booked.book
+	}
+	if opts.OnError == nil {
+		opts.OnError = func(err error) { t.Errorf("store: %v", err) }
+	}
+	s := NewFocusTimerStore(f.eff, nil, opts)
+	t.Cleanup(s.Close)
+	return s
+}
+
+// saved is the timer as saved in the database (Swift's
+// `LocalSettings(db).focusTimer`, read afresh).
+func (f timerFixture) saved(t *testing.T) domain.Opt[domain.FocusTimer] {
+	t.Helper()
+	got, err := NewKeyValueFocusTimerSettings(f.db).FocusTimer(ctx)
+	must(t, err)
+	return got
+}
+
+// startOn is what EfficiencyModel.startFocus does on an idle timer (at the
+// clock's time when the change is made).
+func startOn(s *FocusTimerStore, taskID string) {
+	s.Change(func(t *domain.FocusTimer) { t.Start(s.NowMillis(), some(taskID), domain.None[string]()) })
+}
+
+// eventually is Swift's waitUntil: it waits (up to 10 s) for cond, which
+// the store's goroutines make true.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out: %s", what)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// settle waits until the task watch has looked at every write so far.
+func settle(t *testing.T, s *FocusTimerStore) {
+	t.Helper()
+	eventually(t, "the task watch looked", func() bool { return s.pending.Load() == 0 })
+}
+
+// MARK: - EfficiencySharedTimerTests
+
+// EfficiencySharedTimerTests: "the shared timer records by itself with no window looking"
+func TestEfficiencySharedTimerRecordsByItself(t *testing.T) {
+	f := newTimerFixture(t)
+	var ended atomic.Int32
+	store := f.store(t, FocusTimerStoreOptions{OnStretchEnded: func() { ended.Add(1) }})
+	tm := store.Timer()
+	tm.Start(f.ms(0), domain.None[string](), domain.None[string]())
+	store.Update(tm)
+	expectEqual(t, f.ticker.started.Load(), 1)
+	f.clock.advance(26 * time.Minute)
+	f.ticker.tick(t)
+	eventually(t, "ticked", func() bool { return ended.Load() == 1 })
+	expectEqual(t, store.Timer().Phase().Kind, domain.FocusIdle)
+	rows := focusSessionsOf(t, f.db)
+	expectTrue(t, len(rows) == 1 && rows[0].Duration == 1500, "one 25-minute pomodoro recorded")
+	expectEqual(t, ended.Load(), 1)
+	// Idle, the timer isn't looked at any more.
+	eventually(t, "the ticker stopped", func() bool { return f.ticker.stopped.Load() == 1 })
+	// A relaunch reads the saved timer back.
+	again := f.store(t, FocusTimerStoreOptions{})
+	expectEqual(t, again.Timer(), store.Timer())
+}
+
+// EfficiencySharedTimerTests: "windows share one timer and record a pomodoro once"
+func TestEfficiencySharedTimerWindowsRecordOnce(t *testing.T) {
+	f := newTimerFixture(t)
+	store := f.store(t, FocusTimerStoreOptions{})
+	// Both windows show the one store's timer.
+	startOn(store, "report")
+	expectEqual(t, store.Timer().StartedAt(), some(f.ms(0)))
+	expectEqual(t, store.Timer().Phase().Kind, domain.FocusFocusing)
+	expectEqual(t, f.saved(t), some(store.Timer()))
+
+	// Paused in one window, paused in the other.
+	store.Change(func(t *domain.FocusTimer) { t.Pause(f.ms(5)) })
+	expectEqual(t, store.Timer().Phase().Kind, domain.FocusPaused)
+	store.Change(func(t *domain.FocusTimer) { t.Resume(f.ms(5)) })
+
+	// The pomodoro runs out: both windows look at once, it's recorded once.
+	f.clock.advance(30 * time.Minute)
+	var wg sync.WaitGroup
+	recorded := make([][]domain.FocusSession, 2)
+	for i := range recorded {
+		wg.Go(func() { recorded[i] = store.CatchUp() })
+	}
+	wg.Wait()
+	expectEqual(t, len(recorded[0])+len(recorded[1]), 1)
+	rows := focusSessionsOf(t, f.db)
+	expectTrue(t, len(rows) == 1 && rows[0].Duration == 1500 && rows[0].TaskID == some("report"),
+		"one 25-minute pomodoro on the task")
+	expectEqual(t, store.Timer().Phase().Kind, domain.FocusIdle)
+	expectEqual(t, f.saved(t), some(store.Timer()))
+}
+
+// MARK: - EfficiencyFocusIntegrationTests
+
+// EfficiencyFocusIntegrationTests: "start focus from a task" (the store's part)
+func TestEfficiencyFocusStartFromATask(t *testing.T) {
+	f := newTimerFixture(t)
+	store := f.store(t, FocusTimerStoreOptions{})
+	startOn(store, "report")
+	tm := store.Timer()
+	expectTrue(t, tm.Phase().Kind == domain.FocusFocusing && tm.TaskID == some("report") && tm.StartedAt() == some(f.ms(0)),
+		"focusing on the task since now")
+	// Saved, so a relaunch carries on.
+	expectEqual(t, f.saved(t), some(tm))
+	// The end is booked 25 minutes on.
+	last := f.booked.last()
+	expectTrue(t, last.end.OK && last.end.V.Equal(time.UnixMilli(f.ms(25))), "the end booked 25 minutes on")
+	expectEqual(t, last.message, "番茄完成了，休息一下吧")
+
+	// Another task while running: the running focus moves to it.
+	f.clock.advance(3 * time.Minute)
+	store.Change(func(t *domain.FocusTimer) {
+		t.TaskID = some("slides")
+		t.HabitID = domain.None[string]()
+	})
+	expectTrue(t, store.Timer().TaskID == some("slides") && store.Timer().StartedAt() == some(f.ms(0)), "the same focus, on the other task")
+	expectEqual(t, f.saved(t), some(store.Timer()))
+}
+
+// EfficiencyFocusIntegrationTests: "a deleted task is no longer the timer's"
+func TestEfficiencyFocusDeletedTask(t *testing.T) {
+	f := newTimerFixture(t)
+	store := f.store(t, FocusTimerStoreOptions{})
+	// Running: the focus goes on, with no task.
+	startOn(store, "report")
+	expectEqual(t, store.Timer().TaskID, some("report"))
+	must(t, f.tasks.TrashTask(ctx, "report"))
+	eventually(t, "let go of the trashed task", func() bool { return !store.Timer().TaskID.OK })
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusFocusing && store.Timer().StartedAt() == some(f.ms(0)), "still focusing")
+	eventually(t, "saved with no task", func() bool { s := f.saved(t); return s.OK && !s.V.TaskID.OK })
+	// Back from the trash, it isn't picked again by itself.
+	must(t, f.tasks.RestoreTask(ctx, "report"))
+	settle(t, store)
+	expectEqual(t, store.Timer().TaskID, domain.None[string]())
+
+	// Idle, on a task picked for the next focus; deleted for good.
+	tm := store.Timer()
+	tm.Abandon(f.ms(1))
+	tm.TaskID = some("okr")
+	store.Update(tm)
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusIdle && store.Timer().TaskID == some("okr"), "idle, on okr")
+	must(t, f.tasks.PurgeTask(ctx, "okr"))
+	eventually(t, "let go of the deleted task", func() bool { return !store.Timer().TaskID.OK })
+
+	// A finished task stays: the focus was for it.
+	tm = store.Timer()
+	tm.TaskID = some("slides")
+	store.Update(tm)
+	setCompleted(t, f.tasks, "slides", true)
+	settle(t, store)
+	expectEqual(t, store.Timer().TaskID, some("slides"))
+
+	// A task that isn't there at all (the data was cleared): let go of at
+	// once.
+	tm.TaskID = some("nothing")
+	store.Update(tm)
+	expectEqual(t, store.Timer().TaskID, domain.None[string]())
+}
+
+// EfficiencyFocusIntegrationTests: "a pomodoro that ran out is recorded and the timer survives a relaunch"
+func TestEfficiencyFocusRanOutAndRelaunch(t *testing.T) {
+	f := newTimerFixture(t)
+	store := f.store(t, FocusTimerStoreOptions{})
+	startOn(store, "okr")
+	f.clock.advance(30 * time.Minute)
+	expectEqual(t, len(store.CatchUp()), 1)
+	sessions := focusSessionsOf(t, f.db)
+	expectEqual(t, len(sessions), 1)
+	if len(sessions) != 1 {
+		t.FailNow()
+	}
+	s := sessions[0]
+	expectTrue(t, s.StartedAt == f.ms(0) && s.EndedAt == f.ms(25) && s.Duration == 1500 && s.TaskID == some("okr") && s.IsPomodoro(),
+		"the pomodoro as it ran")
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusIdle && store.Timer().UpNext() == domain.FocusStepShortBreak,
+		"idle, a short break up next")
+	// A new window over the same database picks the timer up.
+	again := f.store(t, FocusTimerStoreOptions{})
+	expectEqual(t, again.Timer(), store.Timer())
+	today := domain.DayIn(f.clock.Now(), time.Local)
+	expectEqual(t, domain.FocusSummaryOn(sessions, today, time.Local).Pomodoros, 1)
+}
+
+// EfficiencyFocusIntegrationTests: "settings apply from the next start"
+func TestEfficiencyFocusSettingsNextStart(t *testing.T) {
+	f := newTimerFixture(t)
+	store := f.store(t, FocusTimerStoreOptions{})
+	fs := domain.StandardFocusSettings()
+	fs.PomodoroMinutes = 50
+	store.SetSettings(fs)
+	stored, err := NewKeyValueFocusTimerSettings(f.db).FocusSettings(ctx)
+	must(t, err)
+	expectEqual(t, stored.PomodoroMinutes, 50)
+	expectEqual(t, store.Timer().Settings.PomodoroMinutes, 50)
+	startOn(store, "report")
+	expectEqual(t, store.Timer().Remaining(f.ms(0)), some(3000))
+
+	// Not in Swift's test: while it runs, new lengths wait for the next
+	// start.
+	fs.PomodoroMinutes = 10
+	store.SetSettings(fs)
+	expectEqual(t, store.Timer().Settings.PomodoroMinutes, 50)
+}
+
+// MARK: - Not in Swift's tests
+
+// The store made over a timer that ran out while the app was closed records
+// it at once, quietly (no end sound; Swift's isn't set yet then), and books
+// what follows; an idle timer takes the settings as they are now.
+func TestFocusTimerStoreCatchesUpWhenMade(t *testing.T) {
+	f := newTimerFixture(t)
+	settings := NewKeyValueFocusTimerSettings(f.db)
+	fs := domain.StandardFocusSettings()
+	fs.AutoStartNext = true
+	must(t, settings.SetFocusSettings(ctx, fs))
+	tm := domain.NewFocusTimer(fs, domain.FocusPomodoro)
+	tm.Start(f.ms(0), some("report"), domain.None[string]())
+	must(t, settings.SetFocusTimer(ctx, some(tm)))
+
+	// Opened again 27 minutes later: the pomodoro ran out at 25, the break
+	// started then on its own.
+	f.clock.advance(27 * time.Minute)
+	var ended atomic.Int32
+	store := f.store(t, FocusTimerStoreOptions{OnStretchEnded: func() { ended.Add(1) }})
+	expectEqual(t, len(focusSessionsOf(t, f.db)), 1)
+	expectEqual(t, store.Timer().Phase(), domain.RestingPhase(domain.FocusStepShortBreak))
+	expectEqual(t, f.saved(t), some(store.Timer()))
+	expectEqual(t, ended.Load(), 0)
+	last := f.booked.last()
+	expectTrue(t, last.end.OK && last.end.V.Equal(time.UnixMilli(f.ms(30))) && last.message == "休息结束，开始下一个番茄吧",
+		"the break's end booked")
+	expectEqual(t, f.ticker.started.Load(), 1)
+
+	// An idle timer saved with other lengths takes the current ones.
+	idle := domain.NewFocusTimer(domain.StandardFocusSettings(), domain.FocusStopwatch)
+	must(t, settings.SetFocusTimer(ctx, some(idle)))
+	again := f.store(t, FocusTimerStoreOptions{})
+	expectTrue(t, again.Timer().Settings == fs && again.Timer().Mode == domain.FocusStopwatch, "the current settings, the mode kept")
+	expectEqual(t, FocusEndMessage(again.Timer()), "专注结束")
+}
+
+// The timer is stored as the Swift client stores it (JSONEncoder with
+// sorted keys), and what can't be read is no timer.
+func TestFocusTimerStoreStoredJSON(t *testing.T) {
+	db := newDB(t)
+	settings := NewKeyValueFocusTimerSettings(db)
+	none, err := settings.FocusTimer(ctx)
+	must(t, err)
+	expectEqual(t, none.OK, false)
+	fs, err := settings.FocusSettings(ctx)
+	must(t, err)
+	expectEqual(t, fs, domain.StandardFocusSettings())
+
+	tm := domain.NewFocusTimer(domain.StandardFocusSettings(), domain.FocusPomodoro)
+	tm.Start(1_000_000, some("t"), domain.None[string]())
+	must(t, settings.SetFocusTimer(ctx, some(tm)))
+	text, err := db.GetValue(ctx, KeyFocusTimer)
+	must(t, err)
+	expectEqual(t, text, some(`{"banked":0,"cycleCount":0,"mode":0,"phase":{"focusing":{}},"runningSince":1000000,`+
+		`"settings":{"autoStartNext":false,"endSound":true,"longBreakEvery":4,"longBreakMinutes":15,"pomodoroMinutes":25,"shortBreakMinutes":5},`+
+		`"startedAt":1000000,"taskId":"t","upNext":1}`))
+	back, err := settings.FocusTimer(ctx)
+	must(t, err)
+	expectEqual(t, back, some(tm))
+
+	must(t, db.SetValue(ctx, KeyFocusTimer, some(`{"mode":0}`)))
+	back, err = settings.FocusTimer(ctx)
+	must(t, err)
+	expectEqual(t, back.OK, false)
+	must(t, settings.SetFocusTimer(ctx, domain.None[domain.FocusTimer]()))
+	text, err = db.GetValue(ctx, KeyFocusTimer)
+	must(t, err)
+	expectEqual(t, text.OK, false)
+}
+
+// Subscribers, the booking and the database's subscribers are called with
+// no lock held: each may read the timer or change it.
+func TestFocusTimerStoreCallbacksMayCallBack(t *testing.T) {
+	f := newTimerFixture(t)
+	var store *FocusTimerStore
+	var booked atomic.Int32
+	store = f.store(t, FocusTimerStoreOptions{ScheduleEnd: func(domain.Opt[time.Time], string) {
+		booked.Add(1)
+		_ = store.Timer()
+	}})
+	var told atomic.Int32
+	cancel := store.Subscribe(func() {
+		told.Add(1)
+		_ = store.Timer()
+		// A change from inside: picked up by the goroutine passing changes
+		// on, not passed on recursively.
+		store.Change(func(t *domain.FocusTimer) { t.HabitID = some("h") })
+	})
+	defer cancel()
+	cancelDB := f.db.Subscribe(func() { _ = store.Timer() })
+	defer cancelDB()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		startOn(store, "report")
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("deadlock")
+	}
+	expectEqual(t, store.Timer().HabitID, some("h"))
+	expectEqual(t, told.Load(), 2) // the start, then the change made inside
+	expectEqual(t, booked.Load(), 2)
+	expectEqual(t, f.saved(t), some(store.Timer()))
+}
+
+// Many goroutines at once (windows, the ticker): each session is recorded
+// once, and the saved timer ends up as the store's.
+func TestFocusTimerStoreConcurrentUse(t *testing.T) {
+	f := newTimerFixture(t)
+	var mu sync.Mutex
+	recorded := map[string]int{}
+	store := f.store(t, FocusTimerStoreOptions{})
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for i := range 50 {
+				switch i % 5 {
+				case 0:
+					startOn(store, "report")
+				case 1:
+					f.clock.advance(7 * time.Minute)
+				case 2:
+					store.Change(func(t *domain.FocusTimer) { t.Pause(store.NowMillis()) })
+				case 3:
+					store.Change(func(t *domain.FocusTimer) { t.Resume(store.NowMillis()) })
+				}
+				for _, s := range store.CatchUp() {
+					mu.Lock()
+					recorded[s.ID]++
+					mu.Unlock()
+				}
+				_ = store.Timer()
+			}
+		})
+	}
+	wg.Wait()
+	expectTrue(t, len(recorded) > 0, "something ran out")
+	for id, n := range recorded {
+		if n != 1 {
+			t.Errorf("session %s recorded %d times", id, n)
+		}
+	}
+	expectEqual(t, len(focusSessionsOf(t, f.db)), len(recorded))
+	expectEqual(t, f.saved(t), some(store.Timer()))
+}
+
+// Close stops the ticker and the task watch and leaves no goroutine behind;
+// the store goes on keeping the timer.
+func TestFocusTimerStoreClose(t *testing.T) {
+	f := newTimerFixture(t)
+	before := runtime.NumGoroutine()
+	store := NewFocusTimerStore(f.eff, nil, FocusTimerStoreOptions{Now: f.clock.Now, NewTicker: f.ticker.start})
+	startOn(store, "report")
+	expectEqual(t, f.ticker.started.Load(), 1)
+	store.Close()
+	expectEqual(t, f.ticker.stopped.Load(), 1)
+	eventually(t, "the goroutines ended", func() bool { return runtime.NumGoroutine() <= before })
+	store.Close() // twice is fine
+
+	// Kept and saved, but no longer ticking nor following its task.
+	store.Change(func(t *domain.FocusTimer) { t.Pause(f.ms(1)) })
+	store.Change(func(t *domain.FocusTimer) { t.Resume(f.ms(2)) })
+	expectEqual(t, f.ticker.started.Load(), 1)
+	must(t, f.tasks.TrashTask(ctx, "report"))
+	expectEqual(t, store.Timer().TaskID, some("report"))
+	expectEqual(t, f.saved(t), some(store.Timer()))
+}
+
+// failingSettings fails every write, for OnError.
+type failingSettings struct{ FocusTimerSettings }
+
+var errNoSaving = errors.New("no saving")
+
+func (failingSettings) SetFocusTimer(context.Context, domain.Opt[domain.FocusTimer]) error {
+	return errNoSaving
+}
+
+// A timer that can't be saved still changes, and OnError hears why.
+func TestFocusTimerStoreReportsErrors(t *testing.T) {
+	f := newTimerFixture(t)
+	var errs []error
+	var mu sync.Mutex
+	store := NewFocusTimerStore(f.eff, failingSettings{NewKeyValueFocusTimerSettings(f.db)}, FocusTimerStoreOptions{
+		Now: f.clock.Now, NewTicker: f.ticker.start,
+		OnError: func(err error) { mu.Lock(); errs = append(errs, err); mu.Unlock() },
+	})
+	defer store.Close()
+	startOn(store, "report")
+	expectEqual(t, store.Timer().TaskID, some("report"))
+	mu.Lock()
+	defer mu.Unlock()
+	expectTrue(t, len(errs) == 1 && errors.Is(errs[0], errNoSaving), "the failed save reported")
+}
