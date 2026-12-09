@@ -5,9 +5,9 @@
 // `-auth-per-minute 1000`). Skipped when Go isn't installed or the server
 // can't be built.
 //
-// Each device makes its changes with its own TaskRepo, as in Swift, on the
-// device's clock; finishing a repeating task works out the next date with
-// the real recurrence rules.
+// Each device makes its changes with its own TaskRepo and EfficiencyRepo, as
+// in Swift, on the device's clock; finishing a repeating task works out the
+// next date with the real recurrence rules.
 
 package data
 
@@ -139,13 +139,14 @@ func stopGoServer() {
 // MARK: - Devices
 
 // device is one simulated install: its own database, token store, HTTP
-// client, clock (starting at 10:00 on 2026-11-15) and task repository.
+// client, clock (starting at 10:00 on 2026-11-15) and repositories.
 type device struct {
 	db     *DB
 	tokens *KeyValueTokenStore
 	client *http.Client
 	now    time.Time
 	repo   *TaskRepo
+	eff    *EfficiencyRepo
 	engine *SyncEngine
 }
 
@@ -160,6 +161,7 @@ func newDevice(t *testing.T) *device {
 		engine: &SyncEngine{DB: db, Client: client, Tokens: tokens, PageSize: DefaultPageSize},
 	}
 	d.repo = NewTaskRepo(db, TaskRepoOptions{Now: func() time.Time { return d.now }, Tokens: tokens})
+	d.eff = NewEfficiencyRepo(db, EfficiencyRepoOptions{Now: func() time.Time { return d.now }})
 	return d
 }
 
