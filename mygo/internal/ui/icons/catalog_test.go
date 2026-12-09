@@ -33,7 +33,7 @@ var usedDirectly = strings.Fields(`
 	circle-check circle-user circle cloud-alert cloud-check cloud-off cloud copy ellipsis flag folder grip-vertical hash hourglass house
 	inbox info kanban layout-grid leaf list-checks list-filter list-todo list
 	log-in log-out menu mic minus moon panel-left pencil person-running pin-off
-	pin plus refresh-cw repeat search send settings shopping-cart sparkles
+	pin plus refresh-cw repeat search send settings shopping-cart sliders-horizontal sparkles
 	square-check-big star sun sunrise tag timer trash-2 triangle-alert undo-2
 	user wand-sparkles x zap circle-minus history party-popper pause play
 	sliders-horizontal

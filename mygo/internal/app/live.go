@@ -55,7 +55,8 @@ type Options struct {
 	Focus *data.FocusTimerStore
 	// PostFocusEnd posts the system notification that a focus or a break
 	// is over (data.NewTimerFocusEndNotifier's post); nil posts none. Only
-	// used for the timer Live makes itself.
+	// used for the timer Live makes itself. main.go passes
+	// Reminders.PostFocusEnd, which stops with the reminders.
 	PostFocusEnd func(data.Notification) error
 	// Reminders are the app's reminders (reminders.go): a notification
 	// clicked opens its task, 设置 › 通知 shows the system's permission.
@@ -81,7 +82,13 @@ type Live struct {
 	// now is the wall clock, a minute at a time.
 	now *mui.Signal[domain.LocalDateTime]
 
-	current  *mui.Signal[string]
+	current *mui.Signal[string]
+	// picks are the tasks picked together (batch.go).
+	picks *mui.Signal[picking]
+	// undo is what Ctrl+Z undoes (undo.go).
+	undo func()
+	// recent are the recent searches (recent.go).
+	recent   *mui.Signal[domain.RecentSearches]
 	selected *mui.Signal[string]
 	search   *mui.Signal[string]
 	// st are the settings (settings.go); acct the account, nil without a
@@ -319,6 +326,7 @@ func (l *Live) Model() *ui.Model {
 		Search:     l.search,
 		Results:    results.Get,
 		OpenResult: l.openResult,
+		Recent:     l.recentModel(),
 
 		Toggle:        l.toggle,
 		QuickAdd:      l.quickAdd,
@@ -335,21 +343,23 @@ func (l *Live) Model() *ui.Model {
 		AddTag:        l.addTag,
 		RemoveTag:     l.removeTag,
 
-		Describe:    l.describe,
-		SetSchedule: l.setSchedule,
-		QuickDate:   l.quickDate,
-		Skip:        l.skip,
-		Duplicate:   l.duplicate,
-		Trash:       l.trash,
-		Restore:     l.restore,
-		Purge:       l.purge,
-		EmptyTrash:  l.emptyTrash,
+		EditSchedule: l.editSchedule,
+		ScheduleOf:   l.scheduleOfTask,
+		SetSchedule:  l.setSchedule,
+		QuickDate:    l.quickDate,
+		Skip:         l.skip,
+		Duplicate:    l.duplicate,
+		Trash:        l.trash,
+		Restore:      l.restore,
+		Purge:        l.purge,
+		EmptyTrash:   l.emptyTrash,
 
 		AddList:        l.addList,
 		UpdateList:     l.updateList,
 		DeleteList:     l.deleteList,
 		CustomListIcon: customListIcon,
 		DeleteFilter:   l.deleteFilter,
+		EditFilter:     l.editFilter,
 		Account:        account,
 		Settings:       settings,
 		TagSuggestions: l.tagSuggestions,
@@ -360,8 +370,13 @@ func (l *Live) Model() *ui.Model {
 		SetShowsDone: l.setShowsDone,
 		AddSection:   l.addSection,
 
+		RenameSection: l.renameSection,
+		MoveSection:   l.moveSection,
+		DeleteSection: l.deleteSection,
+
 		Calendar:   l.cal.model(),
 		Efficiency: l.eff.model(),
+		Batch:      l.batchModel(),
 		Actions:    l.actions,
 	}
 }

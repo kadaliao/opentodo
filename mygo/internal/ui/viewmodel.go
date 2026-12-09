@@ -152,10 +152,19 @@ type Section struct {
 	// Collapsed folds it until the header is clicked (已完成 in a list).
 	Collapsed bool
 	Tasks     []TaskRow
+	// Menu is a list's own section's ⋯; nil for other headers.
+	Menu *SectionMenu
 	// Drop: tasks dragged into it take on what it stands for (drag_list.go);
 	// Ordered: where they land counts (自定义 order), a line shows where;
 	// Sortable: its rows show the ≡ that puts them in order by hand.
 	Drop, Ordered, Sortable bool
+}
+
+// SectionMenu is what a list section's ⋯ offers: 重命名, 上移 and 下移 where
+// it can go, 删除分组.
+type SectionMenu struct {
+	ID, Name               string
+	CanMoveUp, CanMoveDown bool
 }
 
 // Plan is the 今日计划 card at the top of 今天.
@@ -340,45 +349,6 @@ func (a Schedule) Equal(b Schedule) bool {
 	return true
 }
 
-// ScheduleInfo is what the date popover shows of a Schedule, worked out
-// by the model (Model.Describe): the words, and the choices of its menus.
-type ScheduleInfo struct {
-	Today time.Time
-	// QuickDates are the shortcuts above the month: 今天, 明天, 下周一, 下个月.
-	QuickDates []QuickDate
-	// Reminders is 准时 / 提前30分钟、当天 09:00, "" for none.
-	Reminders       string
-	ReminderChoices []ReminderChoice
-	// Repeat is 每天 / 每周三, "" for none.
-	Repeat        string
-	RepeatChoices []RepeatChoice
-	// TimedReminders and AllDayReminders are what a task gets when its
-	// time is set or taken off.
-	TimedReminders, AllDayReminders []int
-}
-
-// QuickDate is a shortcut above the month.
-type QuickDate struct {
-	Title, Icon string
-	Date        time.Time
-}
-
-// ReminderChoice is an item of the 提醒 menu: what it says, whether the
-// schedule has it, and the reminders after choosing it.
-type ReminderChoice struct {
-	Title     string
-	Checked   bool
-	Reminders []int
-}
-
-// RepeatChoice is an item of the 重复 menu: what it says, whether it is
-// the schedule's, and the RRULE text it sets ("" for 不重复).
-type RepeatChoice struct {
-	Title   string
-	Checked bool
-	Rule    string
-}
-
 // Mark is a part of a text to set off: the recognised words of the
 // quick-add line (in runes), the words found by search (in bytes).
 type Mark struct{ Start, End int }
@@ -401,6 +371,14 @@ type SearchResults struct {
 	Empty EmptyState
 	// More is 还有 N 个任务，多输几个字缩小范围, "" for none.
 	More string
+}
+
+// RecentSearches are what was searched for lately (newest first), and
+// their 清除 and 从最近搜索中移除.
+type RecentSearches struct {
+	Queries func() []string
+	Clear   func()
+	Remove  func(query string)
 }
 
 // SearchSection is a group of results under its title (清单, 任务).

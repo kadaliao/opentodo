@@ -26,6 +26,9 @@ type TaskRowProps struct {
 	Phone bool
 	// Menu, when set, fills the row's context menu (TaskMenu).
 	Menu func(*mui.Menu)
+	// Picked marks a phone's row picked in 多选 (a faint fill and a tick at
+	// the end); on a desktop Chosen shows it.
+	Picked func() bool
 }
 
 var (
@@ -82,6 +85,8 @@ func TaskRowView(t TaskRow, p TaskRowProps) mui.Element {
 		fill := mui.Box().Style(rowFill, s.Left(-m.ChosenBleed), s.Right(-m.ChosenBleed+1))
 		if !p.Phone {
 			fill.Style(s.When(chosen, rowChosen))
+		} else if p.Picked != nil {
+			fill.Style(s.When(p.Picked, s.Background(AccentSoft), s.GroupHover(s.Background(AccentSoft))))
 		}
 		// The line under the row.
 		line := mui.Box().Style(rowLine, s.Left(0))
@@ -107,6 +112,11 @@ func TaskRowView(t TaskRow, p TaskRowProps) mui.Element {
 			mui.Box().Style(s.Margin((lineH-m.SmallIcon)/2, 0, 0, 0), s.Rotate(45)).Children(func() {
 				FilledIcon("pin", m.SmallIcon, s.Color{}).Style(s.TextColor(on(TintOrange, TextOnAccentDim)))
 			}).Label("已置顶")
+		}
+		if p.Phone && p.Picked != nil {
+			mui.Show(p.Picked, func() {
+				Icon("circle-check", 20, Accent).Style(s.Margin((lineH-20)/2, 0, 0, 0)).Label("已选择")
+			})
 		}
 	})
 	return row

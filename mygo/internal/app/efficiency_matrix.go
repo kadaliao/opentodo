@@ -34,6 +34,7 @@ func (e *efficiency) matrixModel() *ui.MatrixModel {
 		},
 		Defaults:     defaults,
 		SetQuadrants: e.setQuadrants,
+		EditRule:     e.editQuadrantRule,
 	}
 }
 
@@ -149,7 +150,7 @@ func (l *Live) addTaskFrom(text string, now domain.LocalDateTime, listID string,
 // whether its rule asks for more (自定义条件).
 func uiQuadrant(q domain.MatrixQuadrant) ui.MatrixQuadrant {
 	rule := q.FilterRule()
-	out := ui.MatrixQuadrant{Name: q.Name}
+	out := ui.MatrixQuadrant{Name: q.Name, Rule: q.Rule}
 	keys := rule.ValuesOf(domain.FilterFieldPriority)
 	for _, c := range domain.PriorityChoices {
 		if slices.Contains(keys, c.Key) {
@@ -166,8 +167,18 @@ func uiQuadrant(q domain.MatrixQuadrant) ui.MatrixQuadrant {
 	return out
 }
 
-// setQuadrants saves 编辑象限: each quadrant's name, and its rule with the
-// priority condition replaced (ruleWithPriorities), the rest kept.
+// editQuadrantRule is the filter editor on a quadrant (Swift's
+// filterRuleEditor): titled 编辑象限, its 保存 hands back the name and rule
+// and writes nothing; 编辑象限's 完成 saves them all.
+func (e *efficiency) editQuadrantRule(q ui.MatrixQuadrant, done func(ui.MatrixQuadrant)) ui.FilterSession {
+	return &filterSession{l: e.l, e: newRuleEditor(domain.ParseFilterRule(q.Rule), q.Name, "matrix"), title: "编辑象限",
+		save: func(name string, rule domain.FilterRule) { done(uiQuadrant(domain.NewMatrixQuadrant(name, rule))) }}
+}
+
+// setQuadrants saves 编辑象限: each quadrant's name and rule. The rule is
+// the one the filter editor gave (or the stored one); when the priority
+// chips changed its priorities, the priority condition is replaced
+// (ruleWithPriorities), the rest kept.
 func (e *efficiency) setQuadrants(qs []ui.MatrixQuadrant) {
 	prefs := e.matrix.Peek()
 	out := slices.Clone(prefs.Quadrants)
@@ -175,13 +186,20 @@ func (e *efficiency) setQuadrants(qs []ui.MatrixQuadrant) {
 		if i >= len(qs) {
 			break
 		}
-		var keys []string
-		for _, c := range domain.PriorityChoices {
-			if slices.Contains(qs[i].Priorities, ui.Priority(c.Priority)) {
-				keys = append(keys, c.Key)
-			}
+		rule := out[i].FilterRule()
+		if qs[i].Rule != "" {
+			rule = domain.ParseFilterRule(qs[i].Rule)
 		}
-		out[i] = domain.NewMatrixQuadrant(qs[i].Name, out[i].FilterRule().WithValues(domain.FilterFieldPriority, keys))
+		if !slices.Equal(uiQuadrant(domain.NewMatrixQuadrant("", rule)).Priorities, qs[i].Priorities) {
+			var keys []string
+			for _, c := range domain.PriorityChoices {
+				if slices.Contains(qs[i].Priorities, ui.Priority(c.Priority)) {
+					keys = append(keys, c.Key)
+				}
+			}
+			rule = rule.WithValues(domain.FilterFieldPriority, keys)
+		}
+		out[i] = domain.NewMatrixQuadrant(qs[i].Name, rule)
 	}
 	next := domain.NewMatrixPrefs(out, prefs.ManualOrder)
 	e.matrix.Set(next)

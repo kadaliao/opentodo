@@ -503,7 +503,7 @@ func TestCountdownFormatsAndDetail(t *testing.T) {
 	f := newFixture(t, 1280, 800, false, seedAll)
 	f.openModule("倒数日")
 	// 在一起: a thousand days, pinned first.
-	cards := mui.Untrack(f.live.Model().Efficiency.Countdowns.Cards)
+	cards := mui.Untrack(f.live.eff.countdownCards)
 	if len(cards) != 7 || cards[0].ID != "c-together" || cards[0].Caption != "已经" {
 		t.Fatalf("cards: %+v", cards)
 	}
@@ -619,7 +619,7 @@ func TestMatrixMoveQuickAddAndQuadrants(t *testing.T) {
 
 	// 编辑象限: a name, kept on this device.
 	f.clickControl("编辑象限")
-	f.has("象限1", "一个任务符合几个象限时，放在排在前面的那个。", "高优先级")
+	f.has("象限1", "一个任务符合几个象限时，放在排在前面的那个。", "条件", "高优先级")
 	names := f.tt.AccessAll()
 	var first mui.AccessInfo
 	for _, n := range names {
@@ -635,6 +635,61 @@ func TestMatrixMoveQuickAddAndQuadrants(t *testing.T) {
 	f.has("马上做")
 	if got := data.NewLocalSettings(context.Background(), f.db).MatrixPrefs().Quadrants[0].Name; got != "马上做" {
 		t.Errorf("kept %q", got)
+	}
+	f.clean()
+}
+
+// 编辑象限's 条件 opens the filter editor on the quadrant (Swift's app
+// passes its FilterEditor): any condition, kept by 完成, followed by the
+// blocks; the priority chips of the quadrant still go with the rule.
+func TestMatrixQuadrantRuleInTheFilterEditor(t *testing.T) {
+	f := newFixture(t, 1280, 800, false, seedScreens)
+	f.setModules(domain.FeatureModuleMatrix)
+	f.openModule("四象限")
+	f.has("写第四季度工作总结", "评审设计稿的第二版")
+	before := f.live.eff.matrix.Peek().Quadrants[0].Rule
+	f.clickControl("编辑象限")
+	var conds []mui.AccessInfo
+	for _, n := range f.tt.AccessAll() {
+		if n.Name == "条件" && n.Role == mui.RoleButton {
+			conds = append(conds, n)
+		}
+	}
+	if len(conds) != 4 {
+		t.Fatalf("%d 条件 rows", len(conds))
+	}
+	f.tt.ClickAt(conds[0].Bounds.Center())
+	f.settle()
+	f.has("普通", "高级", "内容包含", "保存")
+	if n := f.count("编辑象限"); n < 2 {
+		t.Errorf("编辑象限 shown %d times (the sheet and the editor)", n)
+	}
+	// 清单 工作 too: the summary reads 自定义条件.
+	f.pickValue("清单", "💼 工作")
+	f.has("现在有 2 个未完成任务符合条件")
+	f.click("保存")
+	f.hasNot("内容包含")
+	f.has("自定义条件")
+	// Nothing written till 完成.
+	if got := f.live.eff.matrix.Peek().Quadrants[0].Rule; got != before {
+		t.Fatalf("written before 完成: %s", got)
+	}
+	f.click("完成")
+	q := data.NewLocalSettings(context.Background(), f.db).MatrixPrefs().Quadrants[0]
+	rule := q.FilterRule()
+	if q.Name != "重要且紧急" || !slices.Equal(rule.ValuesOf(domain.FilterFieldList), []string{"work"}) ||
+		!slices.Equal(rule.ValuesOf(domain.FilterFieldPriority), []string{"high"}) {
+		t.Errorf("kept %q %s", q.Name, q.Rule)
+	}
+	// The block follows: the high tasks of 工作 only.
+	cell := f.live.eff.matrixCells()[0]
+	for _, x := range cell.Tasks {
+		if got := f.task(x.ID); got.ListID != "work" || got.Priority != domain.PriorityHigh {
+			t.Errorf("%s in 重要且紧急", x.Title)
+		}
+	}
+	if len(cell.Tasks) != 2 {
+		t.Errorf("%d tasks in 重要且紧急", len(cell.Tasks))
 	}
 	f.clean()
 }
@@ -663,6 +718,8 @@ func TestMatrixScreens(t *testing.T) {
 		{"matrix-390-light", 390, 844, false, ""},
 		{"matrix-quadrant-390-light", 390, 844, false, "quadrant"},
 		{"matrix-edit-1280-light", 1280, 800, false, "edit"},
+		{"matrix-rule-1280-light", 1280, 800, false, "rule"},
+		{"matrix-rule-390-light", 390, 844, false, "rule"},
 	} {
 		f := newFixture(t, c.w, c.h, c.dark, seedAll)
 		f.setModules(domain.FeatureModuleMatrix)
@@ -672,6 +729,15 @@ func TestMatrixScreens(t *testing.T) {
 			f.click("重要不紧急，3个任务")
 		case "edit":
 			f.clickControl("编辑象限")
+		case "rule":
+			f.clickControl("编辑象限")
+			for _, n := range f.tt.AccessAll() {
+				if n.Name == "条件" && n.Role == mui.RoleButton {
+					f.tt.ClickAt(n.Bounds.Center())
+					f.settle()
+					break
+				}
+			}
 		}
 		f.clean()
 		golden.Match(t, f.tt, "testdata/"+c.name+".png")
@@ -904,5 +970,88 @@ func TestFocusScreens(t *testing.T) {
 		}
 		f.clean()
 		golden.Match(t, f.tt, "testdata/"+c.name+".png")
+	}
+}
+
+// MARK: - Keys on the modules' screens
+
+// The task keys act on the open task or the tasks picked in a list; on a
+// module's screen neither shows, so the keys leave tasks alone there.
+func TestTaskKeysDoNothingOnModuleScreens(t *testing.T) {
+	keys := []struct {
+		mods mui.Modifiers
+		key  mui.Key
+	}{
+		{mui.Cmd, mui.KeyBackspace}, {mui.Cmd, mui.KeyEnter}, {mui.Cmd | mui.Alt, mui.Key3}, {mui.Cmd | mui.Alt, mui.KeyT},
+		{mui.Cmd | mui.Alt, mui.KeyM}, {mui.Cmd | mui.Shift, mui.KeyP}, {mui.Cmd | mui.Shift, mui.KeyH}, {mui.Cmd, mui.KeyD},
+	}
+	for _, module := range []domain.FeatureModule{domain.FeatureModuleMatrix, domain.FeatureModuleFocus, domain.FeatureModuleHabits,
+		domain.FeatureModuleCountdowns} {
+		t.Run(string(module), func(t *testing.T) {
+			f := newFixture(t, 1280, 800, false, seedScreens)
+			f.setModules(domain.FeatureModuleMatrix, domain.FeatureModuleFocus, domain.FeatureModuleHabits, domain.FeatureModuleCountdowns)
+			f.click("写第四季度工作总结")
+			before := f.task("t08")
+			if module == domain.FeatureModuleFocus {
+				f.rightClick("写第四季度工作总结")
+				f.choose("开始专注")
+			} else {
+				f.live.eff.show(module, "")
+				f.settle()
+			}
+			if cur := f.live.current.Peek(); cur != "module:"+string(module) {
+				t.Fatalf("showing %q", cur)
+			}
+			// Showing a module lets the open task go; were one left open
+			// (by any other way there), the keys must still leave it.
+			if sel := f.live.selected.Peek(); sel != "" {
+				t.Errorf("still open: %q", sel)
+			}
+			f.live.selected.Set("t08")
+			f.settle()
+			for _, k := range keys {
+				f.press(k.mods, k.key)
+			}
+			after := f.task("t08")
+			if after.TrashedAt.OK || after.Status != before.Status || after.Priority != before.Priority ||
+				after.PinnedAt != before.PinnedAt || after.DueDate != before.DueDate {
+				t.Errorf("t08 changed: %+v", after)
+			}
+			if cur := f.live.current.Peek(); cur != "module:"+string(module) {
+				t.Errorf("left for %q", cur)
+			}
+			f.hasNot("移到垃圾桶", "选择日期")
+			// The window's other keys still work: 今天.
+			f.press(mui.Cmd|mui.Shift, mui.Key1)
+			if cur := f.live.current.Peek(); cur != "smart:today" {
+				t.Errorf("Ctrl+Shift+1 showed %q", cur)
+			}
+		})
+	}
+}
+
+// Tasks picked in a list are let go when a module shows (any change of
+// view lets them go), so nothing is left for the keys there either.
+func TestPickedTasksAreLetGoOnModuleScreens(t *testing.T) {
+	f := newFixture(t, 1280, 800, false, seedScreens)
+	f.setModules(domain.FeatureModuleHabits)
+	before := map[string]domain.Task{}
+	for _, x := range f.tasks() {
+		before[x.ID] = x
+	}
+	f.press(mui.Cmd, mui.KeyA)
+	if !f.live.picks.Peek().picked.Active() {
+		t.Fatal("nothing picked")
+	}
+	f.openModule("习惯")
+	f.press(mui.Cmd, mui.KeyBackspace)
+	f.press(mui.Cmd, mui.KeyEnter)
+	for _, x := range f.tasks() {
+		if b := before[x.ID]; x.TrashedAt != b.TrashedAt || x.Status != b.Status {
+			t.Errorf("%s changed", x.Title)
+		}
+	}
+	if n := len(f.effData().Habits); n != 0 {
+		t.Errorf("%d habits", n)
 	}
 }

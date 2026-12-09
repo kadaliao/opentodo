@@ -69,11 +69,66 @@ func TaskList(p TaskListProps) mui.Element {
 		}
 		return ids
 	}, slices.Equal)
+	// The tasks as shown, top to bottom, leaving out folded groups: the
+	// order Shift-clicks and 全选 go by.
+	shownOrder := func() []string {
+		var out []string
+		for _, sec := range mui.Untrack(page.Get).Sections {
+			if sec.Title != "" && folded.Has(mui.Untrack(page.Get).ID+"/"+sec.ID) != sec.Collapsed {
+				continue
+			}
+			for _, t := range sec.Tasks {
+				out = append(out, t.ID)
+			}
+		}
+		return out
+	}
+	if ld != nil {
+		// Picked tasks drag together: the open ones shown.
+		ld.open = func() []string {
+			var out []string
+			for _, sec := range mui.Untrack(page.Get).Sections {
+				if sec.Title != "" && folded.Has(mui.Untrack(page.Get).ID+"/"+sec.ID) != sec.Collapsed {
+					continue
+				}
+				for _, t := range sec.Tasks {
+					if !t.Done {
+						out = append(out, t.ID)
+					}
+				}
+			}
+			return out
+		}
+	}
+	batch := batchOf(p.Model)
 	open := func(id string) {
+		// Ctrl / Shift pick (多选); a plain click opens, and stops picking.
+		if batch != nil && batch.Tap != nil {
+			mods := mui.Current().Modifiers()
+			if id = batch.Tap(id, shownOrder(), mods&mui.Cmd != 0, mods&mui.Shift != 0, p.Phone); id == "" {
+				return
+			}
+		}
 		p.Selected.Set(id)
 		if p.OnOpen != nil {
 			p.OnOpen(id)
 		}
+	}
+	// Picked rows show as chosen instead of the open one.
+	picked := func() BatchState { return BatchState{} }
+	if batch != nil && batch.State != nil {
+		picked = batch.State
+	}
+	chosen := func(id string) bool {
+		if st := picked(); st.Active {
+			return st.Has(id)
+		}
+		return isChosen.Is(id)
+	}
+	if batch != nil && batch.SelectAll != nil && !p.Phone {
+		// Ctrl+A picks every task shown (a text field with the cursor takes
+		// it first).
+		mui.Shortcut(mui.Cmd, mui.KeyA, func() { batch.SelectAll(shownOrder()) })
 	}
 
 	// The plan's ×: hidden until the column is made again.
@@ -91,6 +146,9 @@ func TaskList(p TaskListProps) mui.Element {
 		if focusAdd != nil {
 			focusAdd()
 		}
+	}
+	if !p.Phone {
+		mui.Shortcut(mui.Cmd, mui.KeyN, newTask)
 	}
 	if p.FocusAdd != nil {
 		*p.FocusAdd = newTask
@@ -157,12 +215,14 @@ func TaskList(p TaskListProps) mui.Element {
 							Folded: func() bool { return folded.Has(page.Get().ID+"/"+id) != sec.Get().Collapsed },
 							OnFold: func() { folded.Toggle(mui.Untrack(page.Get).ID + "/" + id) },
 							Phone:  p.Phone,
+							Menu:   sectionMenuOf(func() *SectionMenu { return sec.Get().Menu }, p.Model, p.Dialogs),
 						}, m)
 					})
 					mui.Show(func() bool { return folded.Has(page.Get().ID+"/"+id) == sec.Get().Collapsed }, func() {
 						mui.For(func() []TaskRow { return sec.Get().Tasks }, func(t TaskRow) string { return t.ID }, func(t TaskRow) {
 							props := TaskRowProps{
-								Chosen:  func() bool { return isChosen.Is(t.ID) },
+								Chosen:  func() bool { return chosen(t.ID) },
+								Picked:  func() bool { return picked().Has(t.ID) },
 								OnOpen:  func() { open(t.ID) },
 								Metrics: m,
 								Phone:   p.Phone,
@@ -186,8 +246,27 @@ func TaskList(p TaskListProps) mui.Element {
 				emptyState(func() EmptyState { return page.Get().Empty }, m)
 			})
 		})
+		// The batch bar, where the panel has no room (narrower than the
+		// three columns, a phone).
+		if batch != nil && batch.State != nil {
+			size := mui.Current().Size()
+			mui.Show(func() bool { return picked().Active && (p.Phone || size.Get().Width < WideWidth) }, func() {
+				bar := BatchBar(p.Model, shownOrder, m)
+				if p.Phone {
+					bar.Style(s.Margin(0, 0, TabBarSpace, 0))
+				}
+			})
+		}
 	})
 	return col
+}
+
+// batchOf is the model's multi-select, nil without one.
+func batchOf(m *Model) *BatchModel {
+	if m == nil {
+		return nil
+	}
+	return m.Batch
 }
 
 // listHeaderBar is the top of the column on a desktop: the title, the
@@ -214,6 +293,14 @@ func listHeaderBar(page *mui.Memo[TaskPage], onBack, newTask func(), model *Mode
 					mui.Text("清空").Style(s.FontSize(m.Body), s.NoWrap(true))
 				}).Style(s.Padding(0, 12))
 				b.Label("清空")
+			})
+		}
+		// 编辑过滤器, in a filter's view.
+		if edit := d.EditFilter(); edit != nil {
+			mui.Show(func() bool { return strings.HasPrefix(page.Get().ID, "filter:") }, func() {
+				RoundButton("编辑过滤器", func() { edit(strings.TrimPrefix(page.Peek().ID, "filter:")) }, func() {
+					Icon("sliders-horizontal", 17, s.Color{})
+				}).Style(s.Padding(0))
 			})
 		}
 		if model != nil && model.SetGrouping != nil {
@@ -254,7 +341,7 @@ func optionsMenu(menu *mui.Menu, pg TaskPage, model *Model, d *Dialogs) {
 		})
 	}
 	if o.DoneOffered && model.SetShowsDone != nil {
-		menu.Item("显示已完成").Checked(o.ShowsDone).OnClick(func() { model.SetShowsDone(viewID, !o.ShowsDone) })
+		keyShowsDone.hint(menu.Item("显示已完成"), true).Checked(o.ShowsDone).OnClick(func() { model.SetShowsDone(viewID, !o.ShowsDone) })
 	}
 	if ask := d.AskSection(); ask != nil && o.AddSection {
 		menu.Separator()
@@ -271,11 +358,25 @@ func phoneListHeader(page *mui.Memo[TaskPage], onBack, newTask func(), model *Mo
 				RoundButton("返回", onBack, func() { Icon("chevron-left", 22, s.Color{}) }).Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0))
 			}
 			mui.Spacer()
+			// 完成 ends 多选.
+			if b := batchOf(model); b != nil && b.State != nil && b.Clear != nil {
+				mui.Show(func() bool { st := b.State(); return st.Active || st.Picking }, func() {
+					PlainButton("完成", b.Clear, func() {
+						mui.Text("完成").Style(s.FontSize(m.Body), s.FontWeight(s.Semibold), s.TextColor(Accent))
+					}).Style(s.Height(44), s.Padding(0, 8))
+				})
+			}
 			options := func() bool { return model != nil && model.SetGrouping != nil && page.Get().Options != nil }
 			adds := func() bool { return page.Get().QuickAdd != "" }
 			empties := func() bool { return d.AskEmptyTrash() != nil && page.Get().Trash && len(page.Get().Sections) > 0 }
-			mui.Show(func() bool { return options() || adds() || empties() }, func() {
+			editsFilter := func() bool { return d.EditFilter() != nil && strings.HasPrefix(page.Get().ID, "filter:") }
+			mui.Show(func() bool { return options() || adds() || empties() || editsFilter() }, func() {
 				mui.Row().Style(roundButton, s.Height(44), s.Radius(22), s.Padding(0, 6), s.Gap(0)).Children(func() {
+					mui.Show(editsFilter, func() {
+						PlainButton("编辑过滤器", func() { d.EditFilter()(strings.TrimPrefix(page.Peek().ID, "filter:")) }, func() {
+							Icon("sliders-horizontal", 20, TextPrimary)
+						}).Style(s.Width(44), s.Height(44))
+					})
 					mui.Show(empties, func() {
 						PlainButton("清空", d.AskEmptyTrash(), func() { Icon("trash-2", 20, TextPrimary) }).Style(s.Width(44), s.Height(44))
 					})
@@ -354,6 +455,31 @@ type GroupHeaderProps struct {
 	Folded func() bool
 	OnFold func()
 	Phone  bool
+	// Menu, when given, is a ⋯ before the chevron (a list's own section)
+	// and the header's context menu; has says whether this one has it.
+	Menu *GroupMenu
+}
+
+// GroupMenu is a header's ⋯.
+type GroupMenu struct {
+	Has  func() bool
+	Fill func(*mui.Menu)
+}
+
+// sectionMenuOf is a list section's ⋯ for GroupHeader; nil when the model
+// can't change sections.
+func sectionMenuOf(menu func() *SectionMenu, model *Model, d *Dialogs) *GroupMenu {
+	if !hasSectionMenu(model) {
+		return nil
+	}
+	return &GroupMenu{
+		Has: func() bool { return menu() != nil },
+		Fill: func(mm *mui.Menu) {
+			if sm := mui.Untrack(menu); sm != nil {
+				sectionMenuItems(mm, *sm, model, d)
+			}
+		},
+	}
 }
 
 // GroupHeader is the header of a group of tasks: its title (red for
@@ -363,38 +489,58 @@ func GroupHeader(p GroupHeaderProps, m *Metrics) mui.Element {
 	if p.Phone {
 		size, height = m.Body+1, 40
 	}
-	head := mui.Row().Style(groupHead, s.Height(height), s.Margin(20, 0, 0, 0), s.Padding(4, 0, 0, 0), s.FontSize(size), s.FontWeight(weight)).
-		Group().Role(mui.RoleButton).Label(p.Title).
-		OnClick(p.OnFold)
-	head.Children(func() {
-		mui.Text(p.Title).Style(s.NoWrap(true), s.TextColor(func() s.Color {
-			switch {
-			case p.Alert():
-				return Overdue
-			case p.Dimmed != nil && p.Dimmed():
-				return TextSecondary
+	build := func() mui.Element {
+		head := mui.Row().Style(groupHead, s.Height(height), s.Margin(20, 0, 0, 0), s.Padding(4, 0, 0, 0), s.FontSize(size), s.FontWeight(weight)).
+			Group().Role(mui.RoleButton).Label(p.Title).
+			OnClick(p.OnFold)
+		head.Children(func() {
+			mui.Text(p.Title).Style(s.NoWrap(true), s.TextColor(func() s.Color {
+				switch {
+				case p.Alert():
+					return Overdue
+				case p.Dimmed != nil && p.Dimmed():
+					return TextSecondary
+				}
+				return TextPrimary
+			}))
+			mui.Text(func() string {
+				if n := p.Count(); n > 0 {
+					return strconv.Itoa(n)
+				}
+				return ""
+			}).Style(s.TextColor(TextSecondary), s.NoWrap(true))
+			mui.Spacer()
+			if p.Menu != nil {
+				// Room for the ⋯, which sits over the header (outside its group,
+				// so that it is a button of its own).
+				mui.Show(p.Menu.Has, func() { mui.Box().Style(s.Width(24), s.NoShrink(true)) })
 			}
-			return TextPrimary
-		}))
-		mui.Text(func() string {
-			if n := p.Count(); n > 0 {
-				return strconv.Itoa(n)
-			}
-			return ""
-		}).Style(s.TextColor(TextSecondary), s.NoWrap(true))
-		mui.Spacer()
-		mui.Box().Style(s.Rotate(func() float32 {
-			if p.Folded() {
-				return -90
-			}
-			return 0
-		}), mui.Animate(&mui.Transition{Pose: true})).Children(func() {
-			Icon("chevron-down", size+3, TextSecondary)
+			mui.Box().Style(s.Rotate(func() float32 {
+				if p.Folded() {
+					return -90
+				}
+				return 0
+			}), mui.Animate(&mui.Transition{Pose: true})).Children(func() {
+				Icon("chevron-down", size+3, TextSecondary)
+			})
+			// The line under the header.
+			mui.Box().Style(rowLine, s.Left(0), s.Height(1))
 		})
-		// The line under the header.
-		mui.Box().Style(rowLine, s.Left(0), s.Height(1))
+		return head
+	}
+	if p.Menu == nil {
+		return build()
+	}
+	wrap := mui.Box().Style(s.NoShrink(true))
+	wrap.Children(func() {
+		build()
+		mui.Show(p.Menu.Has, func() {
+			PlainButton("分组操作", nil, func() { Icon("ellipsis", size+3, TextSecondary) }).
+				Style(s.Position(s.Absolute), s.Right(size+3+6), s.Top(20+4+(height-4-20)/2), s.Width(24), s.Height(20), s.Justify(s.Center)).
+				Tooltip("分组操作").Menu(p.Menu.Fill)
+		})
 	})
-	return head
+	return wrap
 }
 
 // PlanCard is the 今日计划 card on 今天 (TodayPlanCard.swift): what today

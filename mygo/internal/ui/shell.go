@@ -73,6 +73,9 @@ type shellState struct {
 	// lastView is the view of tasks shown last: where a module turned off
 	// while it shows goes back to (efficiency.go).
 	lastView string
+	// searchOpen: the search field was entered (its recent searches show
+	// until a view or result is chosen, or Esc).
+	searchOpen *mui.Signal[bool]
 	// focusAdd puts the cursor in the quick-add field of the list showing
 	// (TaskListProps.FocusAdd).
 	focusAdd func()
@@ -82,7 +85,7 @@ type shellState struct {
 func Shell(m *Model) mui.Element {
 	UseTheme()
 	st := &shellState{m: m, d: newDialogs(m), pushed: mui.NewSignal(false), depth: mui.NewSignal(1), tab: mui.NewSignal(tabTasks),
-		lastView: "smart:today"}
+		lastView: "smart:today", searchOpen: mui.NewSignal(false)}
 	// Another view with nothing chosen in it (the sidebar clears the
 	// choice; a search result chooses a task there): back to its list.
 	mui.Watch(m.Current.Get, func(_, prev string) {
@@ -96,6 +99,12 @@ func Shell(m *Model) mui.Element {
 	st.set = newSettingsHost(m, func() bool { return mode.Peek() == layoutPhone })
 	mui.Shortcut(0, mui.KeyEscape, func() { st.back(mode.Peek()) })
 	st.followRoute()
+	st.keyboard(func(id string) {
+		st.searchOpen.Set(false)
+		m.Selected.Set("")
+		st.pushed.Set(false)
+		m.Current.Set(id)
+	})
 	if a := m.Actions; a != nil {
 		a.Open, a.AddTask = st.reveal, st.addTask
 		mui.OnCleanup(func() { a.Open, a.AddTask = nil, nil })
@@ -119,9 +128,19 @@ func Shell(m *Model) mui.Element {
 	return root
 }
 
-// searching reports whether search results take the list's place.
+// batchActive reports whether tasks are picked (the batch panel shows).
+func (st *shellState) batchActive() bool {
+	return st.m.Batch != nil && st.m.Batch.State != nil && st.m.Batch.State().Active
+}
+
+// searching reports whether search results take the list's place: while
+// something is typed, or while the field was just entered with recent
+// searches to show.
 func (st *shellState) searching() bool {
-	return st.m.Results != nil && strings.TrimSpace(st.m.Search.Get()) != ""
+	if st.m.Results == nil {
+		return false
+	}
+	return strings.TrimSpace(st.m.Search.Get()) != "" || st.searchOpen.Get() && hasRecent(st.m.Recent, st.m.Search.Get)
 }
 
 // openResult shows a search result: where it lives, opened; the field is
@@ -131,6 +150,7 @@ func (st *shellState) openResult(id string) {
 		return
 	}
 	st.m.OpenResult(id)
+	st.searchOpen.Set(false)
 	task := strings.HasPrefix(id, "task:")
 	switch st.mode.Peek() {
 	case layoutPhone:
@@ -149,7 +169,8 @@ func (st *shellState) openResult(id string) {
 }
 
 func (st *shellState) search(m *Metrics, phone bool) mui.Element {
-	p := SearchPageProps{Results: st.m.Results, OnOpen: st.openResult, OnToggle: st.m.Toggle, Metrics: m, Phone: phone}
+	p := SearchPageProps{Results: st.m.Results, OnOpen: st.openResult, OnToggle: st.m.Toggle, Metrics: m, Phone: phone,
+		Recent: st.m.Recent, Typed: st.m.Search.Get, OnRecent: st.m.Search.Set}
 	if phone {
 		p.Query = st.m.Search
 	}
@@ -160,6 +181,17 @@ func (st *shellState) search(m *Metrics, phone bool) mui.Element {
 func (st *shellState) back(l layout) {
 	if st.set.back() {
 		return
+	}
+	if st.searchOpen.Peek() {
+		st.searchOpen.Set(false)
+		return
+	}
+	// Esc stops picking first.
+	if b := st.m.Batch; b != nil && b.State != nil && b.Clear != nil {
+		if p := mui.Untrack(b.State); p.Active || p.Picking {
+			b.Clear()
+			return
+		}
 	}
 	switch l {
 	case layoutTwo:
@@ -188,6 +220,7 @@ func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
 		Search:  st.m.Search,
 		// Another view: nothing chosen in it.
 		OnChoose: func(string) {
+			st.searchOpen.Set(false)
 			st.m.Selected.Set("")
 			st.pushed.Set(false)
 			call0(onChoose)
@@ -196,10 +229,17 @@ func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
 		OnEditList:     st.d.EditList(),
 		OnDeleteList:   st.d.AskDeleteList(),
 		OnDeleteFilter: st.d.AskDeleteFilter(),
-		OnAccount:      st.set.onAccount(m == Phone, st.m.OpenAccount),
-		AccountMenu:    st.set.accountMenu(),
-		Metrics:        m,
-		Drops:          st.sidebarDrops(m),
+		OnAddFilter:    st.d.AddFilter(),
+		OnEditFilter:   st.d.EditFilter(),
+		OnSearchFocus: func(on bool) {
+			if on {
+				st.searchOpen.Set(true)
+			}
+		},
+		OnAccount:   st.set.onAccount(m == Phone, st.m.OpenAccount),
+		AccountMenu: st.set.accountMenu(),
+		Metrics:     m,
+		Drops:       st.sidebarDrops(m),
 	}
 }
 
@@ -260,7 +300,12 @@ func (st *shellState) wide() {
 			mui.Box().Style(s.Width(HandleWidth), s.NoShrink(true), s.Align(s.Center)).Children(func() {
 				mui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(ColumnDivider))
 			})
-			st.detail(Desktop, false, nil).Style(s.Width(DetailWidth), s.Grow(0), s.NoShrink(true))
+			// While tasks are picked, the batch panel takes the detail's place.
+			mui.Show(st.batchActive, func() {
+				BatchPanel(BatchPanelProps{Model: st.m, Metrics: Desktop}).Style(s.Width(DetailWidth), s.Grow(0), s.NoShrink(true))
+			}, func() {
+				st.detail(Desktop, false, nil).Style(s.Width(DetailWidth), s.Grow(0), s.NoShrink(true))
+			})
 		})
 	})
 }

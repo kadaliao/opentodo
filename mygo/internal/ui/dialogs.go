@@ -31,7 +31,15 @@ type Dialogs struct {
 	deleteList   *mui.Signal[string]
 	deleteFilter *mui.Signal[string]
 	emptyTrash   *mui.Signal[bool]
+	// filter is the filter editor: the filter it edits, newFilter to add
+	// one, "" shut.
+	filter *mui.Signal[string]
+	// sections are a list section's 重命名分组 and 删除分组 (section_menu.go).
+	sections *sectionDialogs
 }
+
+// newFilter is what Dialogs.filter holds while adding a filter.
+const newFilter = "\x00new"
 
 type listEdit struct {
 	open bool
@@ -49,6 +57,8 @@ func newDialogs(m *Model) *Dialogs {
 		deleteList:   mui.NewSignal(""),
 		deleteFilter: mui.NewSignal(""),
 		emptyTrash:   mui.NewSignal(false),
+		filter:       mui.NewSignal(""),
+		sections:     newSectionDialogs(),
 	}
 	return d
 }
@@ -57,10 +67,25 @@ func newDialogs(m *Model) *Dialogs {
 // dialog would.
 
 func (d *Dialogs) EditSchedule() func(taskID string) {
-	if d == nil || d.m.SetSchedule == nil || d.m.Describe == nil {
+	if d == nil || d.m.SetSchedule == nil || d.m.EditSchedule == nil {
 		return nil
 	}
 	return d.schedule.Set
+}
+
+// AddFilter opens the filter editor on a new filter; EditFilter on one.
+func (d *Dialogs) AddFilter() func() {
+	if d == nil || d.m.EditFilter == nil {
+		return nil
+	}
+	return func() { d.filter.Set(newFilter) }
+}
+
+func (d *Dialogs) EditFilter() func(filterID string) {
+	if d == nil || d.m.EditFilter == nil {
+		return nil
+	}
+	return d.filter.Set
 }
 
 func (d *Dialogs) AskTag() func(taskID string) {
@@ -129,23 +154,46 @@ func dialogWidth(w float32) func() float32 {
 func (d *Dialogs) make() {
 	m := d.m
 
-	// The date dialog, from a task's menu.
+	// The date dialog, from a task's menu (and a phone's detail): a panel
+	// in the window's middle, a sheet from the bottom on a phone.
+	size := mui.Current().Size()
 	mui.DialogFor(d.schedule, func(id string, panel mui.Element) {
-		panel.Style(dialogPanel, s.Width(320))
 		start := Schedule{Time: -1, Duration: -1}
 		if t := mui.Untrack(func() *TaskDetail { return detailOf(m, id) }); t != nil {
 			start = t.Schedule
+		} else if m.ScheduleOf != nil {
+			start = m.ScheduleOf(id)
 		}
-		mui.Text("日期").Style(dialogTitle, s.Padding(14, 16, 0, 16))
-		ScheduleEditor(ScheduleEditorProps{
-			Start:    start,
-			Describe: m.Describe,
+		props := ScheduleEditorProps{
+			Start: start,
+			Edit:  m.EditSchedule,
 			OnCommit: func(sc Schedule) {
 				d.schedule.Set("")
 				m.SetSchedule(id, sc)
 			},
 			OnCancel: func() { d.schedule.Set("") },
-		})
+		}
+		if mui.Untrack(size.Get).Width < PhoneWidth {
+			props.Phone, props.Metrics = true, Phone
+			panel.Style(dialogPanel, s.Width(s.Fill), s.MaxWidth(10000), s.Height(func() float32 { return size.Get().Height - 48 }),
+				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Radius(14, 14, 0, 0), s.Overflow(s.Clip))
+			ScheduleEditor(props)
+			return
+		}
+		panel.Style(dialogPanel, s.Width(320))
+		mui.Text("日期").Style(dialogTitle, s.Padding(14, 16, 0, 16))
+		ScheduleEditor(props)
+	})
+
+	d.makeSectionDialogs()
+
+	// The filter editor.
+	mui.DialogFor(d.filter, func(id string, panel mui.Element) {
+		if id == newFilter {
+			id = ""
+		}
+		sess := mui.Untrack(func() FilterSession { return m.EditFilter(id) })
+		filterEditor(panel, sess, func() { d.filter.Set("") }, mui.Untrack(size.Get).Width < PhoneWidth)
 	})
 
 	// 添加标签: the tags in use the task hasn't, narrowed as it's typed;

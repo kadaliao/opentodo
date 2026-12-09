@@ -112,6 +112,7 @@ func (l *Live) openResult(id string) {
 	if !ok {
 		return
 	}
+	l.rememberSearch()
 	if kind != "task" {
 		l.current.Set(id)
 		l.selected.Set("")

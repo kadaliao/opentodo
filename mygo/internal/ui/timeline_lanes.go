@@ -140,7 +140,13 @@ func (tv *tlView) laneBody(id string, lane *mui.Memo[TimelineLaneData]) {
 			if v.Dated && v.Start == t.Start && v.Group == id {
 				return
 			}
-			tv.lay.Place(mui.Untrack(tv.data.Get).ViewID, v.IDs, t.Lane, t.Days, t.Start)
+			// Dated tasks move as far as the lead does; undated ones go on
+			// the day it lands on.
+			shift := 0
+			if v.Dated {
+				shift = t.Start - v.Start
+			}
+			tv.lay.Place(mui.Untrack(tv.data.Get).ViewID, v.IDs, t.Lane, shift, t.Start)
 		})
 	}
 	// The bars near the screen.
@@ -196,7 +202,7 @@ func (tv *tlView) targetAt(id string, body mui.Element, v TaskDrag, at mui.Point
 	var start int
 	if v.Dated {
 		grab := v.GrabX
-		if tv.press.ID == v.IDs[0] {
+		if tv.press.ID == v.LeadID() {
 			grab = tv.press.X
 		}
 		start = tv.dayAt(lx - grab + dw/2)
@@ -222,7 +228,9 @@ func (tv *tlView) bar(laneID string, b TimelineBar) {
 		return b.Last
 	}
 	width := func() float32 { return float32(last()-start()+1)*tv.dw() - 2*tlBarInset }
-	selected := func() bool { return !tv.phone && tv.chosen.Is(b.ID) }
+	selected := func() bool {
+		return pickedLook(tv.p.Model, b.ID, func() bool { return !tv.phone && tv.chosen.Is(b.ID) })
+	}
 	title := b.Title
 	if title == "" {
 		title = "无标题"
@@ -245,9 +253,13 @@ func (tv *tlView) bar(laneID string, b TimelineBar) {
 		}), s.BorderColor(Accent)).
 		Role(mui.RoleListItem).Label(title).Checked(selected)
 	el.OnClick(func() {
-		tv.p.Selected.Set(b.ID)
+		id := tv.tap(b.ID)
+		if id == "" {
+			return
+		}
+		tv.p.Selected.Set(id)
 		if tv.p.OnOpen != nil {
-			tv.p.OnOpen(b.ID)
+			tv.p.OnOpen(id)
 		}
 	})
 	if hasTaskMenu(tv.p.Model) {
@@ -259,8 +271,10 @@ func (tv *tlView) bar(laneID string, b TimelineBar) {
 				tv.press = tlPress{ID: b.ID, X: ev.X}
 			}
 		})
-		el.Drag(TaskDrag{IDs: []string{b.ID}, Origin: "timeline", Group: laneID, Title: b.Title, Start: b.Start,
-			Days: b.Last - b.Start + 1, Dated: true, GrabX: tv.peekDW() / 2}).OnDragging(func(on bool) {
+		el.DragFrom(func() any {
+			return TaskDrag{IDs: tv.dragged(b.ID), Lead: b.ID, Origin: "timeline", Group: laneID, Title: b.Title, Start: b.Start,
+				Days: b.Last - b.Start + 1, Dated: true, GrabX: tv.peekDW() / 2}
+		}).OnDragging(func(on bool) {
 			if !on {
 				tv.target.Set(tlTarget{})
 			}
@@ -404,7 +418,9 @@ func (tv *tlView) tray() mui.Element {
 	col := mui.Column().Style(s.Background(tlLaneHeadFill), s.When(lit, s.Background(Accent.Alpha(0.12)))).Label("无日期")
 	if tv.drags() && tv.lay.Unschedule != nil {
 		col.OnDragOver(func(v TaskDrag, in bool) {
-			if in && v.Dated && len(v.IDs) > 0 {
+			// A dated task, or picked ones with it (the app keeps the
+			// dated ones).
+			if in && (v.Dated || len(v.IDs) > 1) {
 				tv.target.Set(tlTarget{Tray: true, On: true})
 			} else if tv.target.Peek().Tray {
 				tv.target.Set(tlTarget{})
@@ -412,7 +428,7 @@ func (tv *tlView) tray() mui.Element {
 		})
 		col.OnDrop(func(v TaskDrag, _ mui.Point) {
 			tv.target.Set(tlTarget{})
-			if v.Dated && len(v.IDs) > 0 {
+			if v.Dated || len(v.IDs) > 1 {
 				tv.lay.Unschedule(v.IDs)
 			}
 		})
@@ -461,7 +477,9 @@ func (tv *tlView) trayRow(t TaskRow) {
 	if title == "" {
 		title = "无标题"
 	}
-	selected := func() bool { return !tv.phone && tv.chosen.Is(t.ID) }
+	selected := func() bool {
+		return pickedLook(tv.p.Model, t.ID, func() bool { return !tv.phone && tv.chosen.Is(t.ID) })
+	}
 	row := mui.Row().Style(s.Height(30), s.Padding(0, 8), s.Gap(8), s.Radius(7), s.Align(s.Center), s.NoShrink(true),
 		s.Background(boardCardFill), s.BorderWidth(func() float32 {
 			if selected() {
@@ -475,9 +493,13 @@ func (tv *tlView) trayRow(t TaskRow) {
 			return boardCardLine
 		})).Role(mui.RoleListItem).Label(title)
 	row.OnClick(func() {
-		tv.p.Selected.Set(t.ID)
+		id := tv.tap(t.ID)
+		if id == "" {
+			return
+		}
+		tv.p.Selected.Set(id)
 		if tv.p.OnOpen != nil {
-			tv.p.OnOpen(t.ID)
+			tv.p.OnOpen(id)
 		}
 	})
 	if hasTaskMenu(tv.p.Model) {
@@ -490,7 +512,9 @@ func (tv *tlView) trayRow(t TaskRow) {
 				tv.press = tlPress{ID: t.ID, X: ev.X}
 			}
 		})
-		row.Drag(TaskDrag{IDs: []string{t.ID}, Origin: "tray", Title: t.Title, Days: 1}).OnDragging(func(on bool) {
+		row.DragFrom(func() any {
+			return TaskDrag{IDs: tv.dragged(t.ID), Lead: t.ID, Origin: "tray", Title: t.Title, Days: 1}
+		}).OnDragging(func(on bool) {
 			if !on {
 				tv.target.Set(tlTarget{})
 			}

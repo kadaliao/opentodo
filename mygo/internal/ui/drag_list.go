@@ -42,6 +42,10 @@ type listDrag struct {
 	dragged *mui.Signal[string]
 	// rows are the rows on screen, by section and task.
 	rows map[string]map[string]mui.Element
+	// model and open: picked tasks drag together, the open ones shown in
+	// order (batch_drag.go).
+	model *Model
+	open  func() []string
 }
 
 // newListDrag is the list's dragging, or nil on a phone or without drops.
@@ -51,7 +55,7 @@ func newListDrag(p TaskListProps, page func() TaskPage) *listDrag {
 		return nil
 	}
 	return &listDrag{
-		page: page, drop: lay.DropInList,
+		page: page, drop: lay.DropInList, model: p.Model,
 		hover:   mui.NewSignal(listHover{}),
 		dragged: mui.NewSignal(""),
 		rows:    map[string]map[string]mui.Element{},
@@ -194,7 +198,11 @@ func (ld *listDrag) row(t TaskRow, sec func() Section, chosen func() bool, fn fu
 		wrap.Style(s.When(func() bool { return ld.dragged.Get() == t.ID }, s.Of(s.Background(boardCardFill), s.Radius(8),
 			s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.16)}))))
 		wrap.DragFrom(func() any {
-			return TaskDrag{IDs: []string{t.ID}, Origin: "list", Group: id, Handle: byHandle, Title: t.Title}
+			ids := []string{t.ID}
+			if ld.open != nil {
+				ids = draggedIDs(ld.model, t.ID, ld.open())
+			}
+			return TaskDrag{IDs: ids, Lead: t.ID, Origin: "list", Group: id, Handle: byHandle, Title: t.Title}
 		}).OnDragging(ld.dragging(t.ID))
 	}
 }

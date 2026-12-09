@@ -1,8 +1,8 @@
 package app
 
-// The date popover's words and menus (ScheduleEditor.swift: QuickDate,
-// RepeatPreset, ReminderChoices), and the quick-add line's preview
-// (QuickAddField.swift).
+// The repeat menu's presets (ScheduleEditor.swift: RepeatPreset), a task's
+// schedule as the date dialog takes it, and the quick-add line's preview
+// (QuickAddField.swift). The dialog's state is schedule_editor.go.
 
 import (
 	"slices"
@@ -11,7 +11,6 @@ import (
 
 	"github.com/kadaliao/opentodo/mygo/internal/domain"
 	"github.com/kadaliao/opentodo/mygo/internal/ui"
-	"github.com/kadaliao/opentodo/mygo/internal/ui/icons"
 )
 
 // scheduleOf is a task's schedule as the popover takes it. A repeat this
@@ -72,95 +71,6 @@ func repeatPresets(date domain.Day) []repeatPreset {
 			repeatPreset{"农历每月（" + domain.LunarDayName(lunar.Day) + "）", domain.LunarMonthlyRuleOn(date)})
 	}
 	return append(out, repeatPreset{"艾宾浩斯记忆法", domain.Some(domain.EbbinghausRule(0))})
-}
-
-// describe is what the popover shows of sc.
-func (l *Live) describe(sc ui.Schedule) ui.ScheduleInfo {
-	today := l.now.Peek().Day()
-	defaults := l.opts.Defaults()
-	info := ui.ScheduleInfo{
-		Today:           l.dayTime(today),
-		TimedReminders:  domain.SortedReminders(defaults.RemindersFor(false)),
-		AllDayReminders: domain.SortedReminders(defaults.RemindersFor(true)),
-	}
-	y, m, d := today.Parts()
-	for _, q := range []struct {
-		title, icon string
-		day         domain.Day
-	}{
-		{"今天", "sun", today},
-		{"明天", "sunrise", today.AddDays(1)},
-		{"下周一", icons.NameFor("calendar.badge.plus"), today.StartOfWeek().AddDays(7)},
-		// Same day next month, rolling over (1月31日 → 3月3日).
-		{"下个月", "calendar", domain.NewDay(y, m+1, d)},
-	} {
-		info.QuickDates = append(info.QuickDates, ui.QuickDate{Title: q.title, Icon: q.icon, Date: l.dayTime(q.day)})
-	}
-
-	date := today
-	if !sc.Date.IsZero() {
-		date = l.dayOf(sc.Date)
-	}
-	allDay := sc.Time < 0
-
-	// 提醒: 无, then the presets and the task's own, latest first; each
-	// turns on or off by itself.
-	if len(sc.Reminders) > 0 {
-		info.Reminders = domain.RemindersSummary(sc.Reminders, allDay)
-	}
-	presets := domain.TimedReminderPresets[:]
-	if allDay {
-		presets = domain.AllDayReminderPresets[:]
-	}
-	options := domain.SortedReminders(append(slices.Clone(presets), sc.Reminders...))
-	slices.Reverse(options)
-	info.ReminderChoices = append(info.ReminderChoices, ui.ReminderChoice{Title: "无", Checked: len(sc.Reminders) == 0, Reminders: []int{}})
-	for _, o := range options {
-		on := slices.Contains(sc.Reminders, o)
-		var next []int
-		if on {
-			next = slices.DeleteFunc(slices.Clone(sc.Reminders), func(x int) bool { return x == o })
-		} else {
-			next = append(slices.Clone(sc.Reminders), o)
-		}
-		info.ReminderChoices = append(info.ReminderChoices, ui.ReminderChoice{
-			Title: domain.ReminderLabel(o, allDay), Checked: on, Reminders: domain.SortedReminders(next)})
-	}
-
-	// 重复: the presets for the date; a rule they don't list (or counting
-	// from completion) is a line of its own, ticked, which keeps it.
-	current, hasRule := domain.ParseRepeatRule(sc.Repeat).Get()
-	if sc.Repeat == "" {
-		hasRule = false
-	}
-	if hasRule {
-		info.Repeat = domain.DescribeRepeat(current, date, domain.RepeatFromOf(sc.RepeatFrom))
-	}
-	ps := repeatPresets(date)
-	custom := hasRule && (domain.RepeatFromOf(sc.RepeatFrom) != domain.RepeatFromDueDate ||
-		!slices.ContainsFunc(ps, func(p repeatPreset) bool { return p.matches(current) }))
-	for _, p := range ps {
-		c := ui.RepeatChoice{Title: p.title}
-		if p.rule.OK {
-			c.Rule = p.rule.V.String()
-		}
-		switch {
-		case custom:
-		case !hasRule:
-			c.Checked = !p.rule.OK
-		default:
-			c.Checked = p.matches(current)
-		}
-		// 艾宾浩斯 picked again keeps the round the series is on.
-		if p.ebbinghaus() && hasRule && current.EbbinghausRound.OK && sc.RepeatFrom == int(domain.RepeatFromDueDate) {
-			c.Rule = sc.Repeat
-		}
-		info.RepeatChoices = append(info.RepeatChoices, c)
-	}
-	if custom {
-		info.RepeatChoices = append(info.RepeatChoices, ui.RepeatChoice{Title: info.Repeat, Checked: true, Rule: sc.Repeat})
-	}
-	return info
 }
 
 // preview is what the quick-add line recognises in text: the parts to

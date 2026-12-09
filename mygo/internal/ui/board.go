@@ -121,6 +121,7 @@ func BoardView(p TaskListProps) mui.Element {
 				b.Style(s.Height(28), s.Padding(0, 8), s.Margin(6, 8, 0, 0), s.NoShrink(true), s.Align(s.Center), s.AlignSelf(s.Start))
 			}
 		})
+		layoutBatch(p, func() []string { return boardOrder(mui.Untrack(bv.board.Get)) }, m)
 	})
 	bv.dialogs()
 	return col
@@ -180,7 +181,10 @@ func (bv *boardView) column(key string) {
 				wrap.Children(func() {
 					card := bv.card(t, key)
 					if bv.drags() && !t.Done {
-						card.Drag(TaskDrag{IDs: []string{t.ID}, Origin: "board", Group: key, Title: t.Title}).OnDragging(func(on bool) {
+						card.DragFrom(func() any {
+							ids := draggedIDs(bv.p.Model, t.ID, boardOpen(mui.Untrack(bv.board.Get)))
+							return TaskDrag{IDs: ids, Lead: t.ID, Origin: "board", Group: key, Title: t.Title}
+						}).OnDragging(func(on bool) {
 							if !on {
 								bv.hover.Set(boardHover{})
 							}
@@ -426,7 +430,9 @@ func (bv *boardView) doneCards(col *mui.Memo[BoardColumn]) {
 // date, marks, tags and checklist progress.
 func (bv *boardView) card(t TaskRow, column string) mui.Element {
 	m := bv.met
-	selected := func() bool { return !bv.phone && bv.chosen.Is(t.ID) }
+	selected := func() bool {
+		return pickedLook(bv.p.Model, t.ID, func() bool { return !bv.phone && bv.chosen.Is(t.ID) })
+	}
 	title := t.Title
 	if title == "" {
 		title = "无标题"
@@ -454,9 +460,14 @@ func (bv *boardView) card(t TaskRow, column string) mui.Element {
 		s.When(t.Done, s.Opacity(0.75)), s.Cursor(s.CursorDefault)).
 		Role(mui.RoleListItem).Label(title).Checked(selected)
 	el.OnClick(func() {
-		bv.p.Selected.Set(t.ID)
+		// Ctrl / Shift pick (多选), in the board's order.
+		id := tapTask(bv.p.Model, t.ID, func() []string { return boardOrder(mui.Untrack(bv.board.Get)) }, bv.phone)
+		if id == "" {
+			return
+		}
+		bv.p.Selected.Set(id)
 		if bv.p.OnOpen != nil {
-			bv.p.OnOpen(t.ID)
+			bv.p.OnOpen(id)
 		}
 	})
 	if hasTaskMenu(bv.p.Model) {

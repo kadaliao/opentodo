@@ -105,8 +105,10 @@ func main() {
 			StateKey:  "main",
 			Hidden:    desk != nil && desk.StartsHidden(mygo.App.WasOpenedAtLogin()),
 			Content: mui.View(func() {
+				// The end of a focus or a break is a notification too,
+				// posted as the reminders are (and no more once they stop).
 				app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, Version: cfg.Version,
-					Reminders: reminders, Desktop: desk})
+					Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd})
 			}),
 		})
 		if desk != nil {
@@ -129,8 +131,9 @@ func main() {
 	})
 	err = mygo.App.Run()
 	// Before the database closes: the reminders' controller, then its
-	// backend (Stop does both, in that order); Stop cancels a sync in
-	// progress and waits for the controller's goroutines.
+	// backend (Stop does both, in that order), and the end of a focus
+	// posts no more; Stop cancels a sync in progress and waits for the
+	// controller's goroutines.
 	reminders.Stop()
 	sync.Stop()
 	if err != nil {

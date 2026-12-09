@@ -77,8 +77,11 @@ type Model struct {
 	// is typed (添加标签).
 	TagSuggestions func(taskID, typed string) []string
 
-	// Describe is what the date popover shows of a schedule.
-	Describe func(Schedule) ScheduleInfo
+	// EditSchedule starts the date dialog on a schedule (schedule_model.go).
+	EditSchedule func(start Schedule) ScheduleSession
+	// ScheduleOf is a task's schedule, for the date dialog opened from a
+	// menu on a task that isn't open.
+	ScheduleOf func(taskID string) Schedule
 	// SetSchedule gives a task the schedule; one without a Date clears
 	// its date, and with it its time, reminders and repeat.
 	SetSchedule func(taskID string, sc Schedule)
@@ -106,6 +109,18 @@ type Model struct {
 	CustomListIcon func(typed string) string
 	// DeleteFilter is the sidebar's 删除过滤器.
 	DeleteFilter func(filterID string)
+	// Recent are the recent searches, shown before anything is typed.
+	Recent *RecentSearches
+	// Batch is multi-select and the batch actions (batch_model.go).
+	Batch *BatchModel
+	// A list section's ⋯ (sections.go): 重命名, 上移 / 下移 (delta -1, 1),
+	// 删除分组.
+	RenameSection func(sectionID, name string)
+	MoveSection   func(sectionID string, delta int)
+	DeleteSection func(sectionID string)
+	// EditFilter opens the filter editor on a filter, "" to add one
+	// (filter_model.go).
+	EditFilter func(filterID string) FilterSession
 
 	// SetGrouping, SetSort and SetShowsDone are 显示选项's, for the view
 	// with the ID.

@@ -81,6 +81,10 @@ type Reminders struct {
 	// goroutines of its own, which Stop waits for.
 	configure func(ctx context.Context) error
 	pending   sync.WaitGroup
+
+	// post shows a notification now (the system's, SystemReminders), for
+	// PostFocusEnd; nil: none.
+	post func(data.Notification) error
 }
 
 // clicker is a backend whose notifications' clicks come back as their ID
@@ -92,7 +96,7 @@ type clicker interface {
 // NewReminders makes the reminders over db, writing through repo, with the
 // settings (稍后提醒, the modules) from settings.
 func NewReminders(db *data.DB, repo *data.TaskRepo, settings *data.LocalSettings, o ReminderOptions) *Reminders {
-	r := &Reminders{settings: settings, backend: o.Backend, canOpen: o.OpenSettings != nil}
+	r := &Reminders{settings: settings, backend: o.Backend, canOpen: o.OpenSettings != nil, post: o.Post}
 	if r.backend == nil {
 		r.timer = data.NewTimerReminderBackend(db, data.TimerReminderBackendOptions{
 			Post: o.Post, Clock: o.Clock, Allowed: o.Allowed, OpenSettings: o.OpenSettings,
@@ -114,6 +118,8 @@ func SystemReminders(db *data.DB, repo *data.TaskRepo, settings *data.LocalSetti
 	if runtime.GOOS == "android" {
 		b := alarms.New(db, alarms.Options{Settings: settings.SnapshotProvider()})
 		r := NewReminders(db, repo, settings, ReminderOptions{Backend: b, OpenSettings: b.OpenSettings})
+		// The end of a focus is posted while the app runs, as elsewhere.
+		r.post = postNotification
 		// A 稍后提醒 pressed is a snooze the controller must hand over
 		// (it doesn't watch the snoozes).
 		b.SetChanged(r.ctrl.SettingsChanged)
@@ -121,9 +127,7 @@ func SystemReminders(db *data.DB, repo *data.TaskRepo, settings *data.LocalSetti
 		return r
 	}
 	o := ReminderOptions{
-		Post: func(n data.Notification) error {
-			return mygo.NewNotification(mygo.NotificationOptions{ID: n.ID, Group: n.Group, Title: n.Title, Body: n.Body}).Show()
-		},
+		Post:    postNotification,
 		Allowed: mygo.NotificationsSupported,
 	}
 	if runtime.GOOS == "windows" {
@@ -131,6 +135,24 @@ func SystemReminders(db *data.DB, repo *data.TaskRepo, settings *data.LocalSetti
 		o.OpenSettings = func(context.Context) { _ = mygo.Shell.OpenExternal("ms-settings:notifications") }
 	}
 	return NewReminders(db, repo, settings, o)
+}
+
+// postNotification shows n now with MyGo's notifications.
+func postNotification(n data.Notification) error {
+	return mygo.NewNotification(mygo.NotificationOptions{ID: n.ID, Group: n.Group, Title: n.Title, Body: n.Body}).Show()
+}
+
+// PostFocusEnd posts the notification that a focus or a break is over
+// (Options.PostFocusEnd), the way the reminders post theirs; once Stop ran
+// it posts nothing, so a timer still running as the app quits shows none.
+func (r *Reminders) PostFocusEnd(n data.Notification) error {
+	r.life.Lock()
+	post, stopped := r.post, r.stopped
+	r.life.Unlock()
+	if stopped || post == nil {
+		return nil
+	}
+	return post(n)
 }
 
 // Controller is the reminders' controller.

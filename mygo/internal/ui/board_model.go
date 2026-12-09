@@ -84,8 +84,12 @@ type LayoutsModel struct {
 // list, the board, the timeline, 无日期. The places it is dropped work out
 // what to do from the IDs.
 type TaskDrag struct {
-	// IDs are the tasks dragged, the one under the pointer first.
+	// IDs are the tasks dragged: the one under the pointer, or the picked
+	// ones (多选) in the order shown when it is one of them (batch_drag.go).
 	IDs []string
+	// Lead is the one under the pointer ("": IDs[0]); Start, Days and
+	// Dated below are its.
+	Lead string
 	// Origin is "list", "board", "timeline" or "tray"; Group the section
 	// or column it came from.
 	Origin, Group string
@@ -99,6 +103,14 @@ type TaskDrag struct {
 	Start, Days int
 	Dated       bool
 	GrabX       float32
+}
+
+// LeadID is the task under the pointer.
+func (d TaskDrag) LeadID() string {
+	if d.Lead != "" || len(d.IDs) == 0 {
+		return d.Lead
+	}
+	return d.IDs[0]
 }
 
 // BoardData is a list (or 收集箱) as a board: a column per section.

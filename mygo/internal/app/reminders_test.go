@@ -411,3 +411,40 @@ func TestNotificationSettingsGoldens(t *testing.T) {
 		})
 	}
 }
+
+// The end of a focus goes out with the reminders' Post (main.go passes
+// Reminders.PostFocusEnd as Options.PostFocusEnd), and no more once the
+// reminders stop as the app quits.
+func TestFocusEndPostsWithTheRemindersUntilStop(t *testing.T) {
+	db, err := data.InMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	p := &posts{}
+	r := NewReminders(db, data.NewTaskRepo(db, data.TaskRepoOptions{}), data.NewLocalSettings(ctx, db), ReminderOptions{Post: p.post})
+	n := data.Notification{ID: data.FocusEndNotificationID, Group: data.FocusEndThread, Title: data.FocusEndTitle, Body: "专注结束"}
+	if err := r.PostFocusEnd(n); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.all(); len(got) != 1 || got[0].ID != data.FocusEndNotificationID || got[0].Title != "专注" {
+		t.Fatalf("posted %+v", got)
+	}
+	// The notifier Live makes over it posts at the end it is booked for.
+	clock := newStepClock(time.Date(2026, 12, 7, 9, 0, 0, 0, time.Local))
+	notifier := data.NewTimerFocusEndNotifier(r.PostFocusEnd, clock)
+	notifier.Schedule(domain.Some(clock.Now().Add(25*time.Minute)), "专注结束")
+	clock.Advance(25 * time.Minute)
+	if len(p.all()) != 2 {
+		t.Fatalf("%d posted at the end", len(p.all()))
+	}
+	r.Stop()
+	if err := r.PostFocusEnd(n); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.all()) != 2 {
+		t.Error("posted after Stop")
+	}
+	notifier.Stop()
+}

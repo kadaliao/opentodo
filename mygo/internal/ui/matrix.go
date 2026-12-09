@@ -11,11 +11,14 @@ package ui
 // it where it lives, as the Swift version's revealTask. On a phone the
 // blocks are small, a tap opening the quadrant's page, and nothing drags.
 //
+// 编辑象限 names each quadrant and opens its 条件 in the filter editor
+// (filter_editor.go), titled 编辑象限, as the Swift app passes its
+// FilterEditor as MatrixRuleEditor; a model without EditRule gets Swift's
+// fallback, the priority chips (a rule with other conditions shows as
+// 自定义条件 and keeps them).
+//
 // Not here: the ≡ handles that put a quadrant in 自定义 order (the order
-// is followed when it was set elsewhere, MatrixPrefs.manualOrder), and the
-// full filter editor for a quadrant's rule: 编辑象限 is the Swift
-// version's priority-only editor; a rule with other conditions shows as
-// 自定义条件 and keeps them.
+// is followed when it was set elsewhere, MatrixPrefs.manualOrder).
 
 import (
 	"strconv"
@@ -38,6 +41,10 @@ type MatrixModel struct {
 	Quadrants    func() []MatrixQuadrant
 	Defaults     []MatrixQuadrant
 	SetQuadrants func(qs []MatrixQuadrant)
+	// EditRule opens the filter editor on quadrant q's name and rule; its
+	// 保存 hands done the quadrant as edited (MatrixRuleEditor). Nil: the
+	// priority chips instead.
+	EditRule func(q MatrixQuadrant, done func(MatrixQuadrant)) FilterSession
 }
 
 // MatrixCell is a quadrant and its tasks.
@@ -66,6 +73,9 @@ type MatrixQuadrant struct {
 	// conditions too (kept as they are).
 	Priorities []Priority
 	Custom     bool
+	// Rule is the rule's text, kept as it is unless the chips change the
+	// priorities ("" for none yet).
+	Rule string
 }
 
 // matrixTints are the quadrants' colours, by position (MatrixStyle.tint).
@@ -446,6 +456,26 @@ func (mv *matrixView) editDialog() {
 			}
 			names[i] = mui.NewSignal(name)
 		}
+		// ruleOf is the quadrant whose 条件 is open in the filter editor
+		// ("" none), over this sheet.
+		ruleOf := mui.NewSignal("")
+		if edit := mv.mx.EditRule; edit != nil {
+			mui.DialogFor(ruleOf, func(key string, panel mui.Element) {
+				i, _ := strconv.Atoi(key)
+				q := cloneQuadrants(draft.Peek())[i]
+				q.Name = names[i].Peek()
+				sess := edit(q, func(got MatrixQuadrant) {
+					d := cloneQuadrants(draft.Peek())
+					if name := strings.TrimSpace(got.Name); name != "" {
+						names[i].Set(name)
+					}
+					got.Name = d[i].Name
+					d[i] = got
+					draft.Set(d)
+				})
+				filterEditor(panel, sess, func() { ruleOf.Set("") }, mv.phone)
+			})
+		}
 		save := func() {
 			qs := cloneQuadrants(draft.Peek())
 			for i := range qs {
@@ -472,6 +502,15 @@ func (mv *matrixView) editDialog() {
 							Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(TextPrimary), s.PlaceholderColor(TextTertiary))
 					})
 					Hairline()
+					if mv.mx.EditRule != nil {
+						formButtonRow(Desktop, "条件", func() { ruleOf.Set(strconv.Itoa(i)) }, func() {
+							mui.Text("条件").Style(s.FontSize(13), s.TextColor(TextPrimary), s.NoWrap(true))
+							mui.Spacer()
+							mui.Text(func() string { return ruleSummary(q()) }).Style(s.FontSize(13), s.TextColor(TextSecondary), s.NoWrap(true))
+							Icon("chevron-right", 13, TextTertiary).Style(s.Margin(0, 0, 0, 4))
+						}).Style(s.MinHeight(40), s.Gap(10))
+						return
+					}
 					sheetRow("优先级", func() {
 						for _, c := range priorityLabels {
 							on := func() bool {
@@ -545,7 +584,7 @@ func quadrantsEqual(a, b []MatrixQuadrant) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].Name != b[i].Name || a[i].Custom != b[i].Custom || len(a[i].Priorities) != len(b[i].Priorities) {
+		if a[i].Name != b[i].Name || a[i].Custom != b[i].Custom || a[i].Rule != b[i].Rule || len(a[i].Priorities) != len(b[i].Priorities) {
 			return false
 		}
 		for j := range a[i].Priorities {

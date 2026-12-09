@@ -93,6 +93,10 @@ type efficiency struct {
 
 func newEfficiency(l *Live) *efficiency {
 	s := l.opts.Settings
+	fs, err := s.FocusSettings(context.Background())
+	if err != nil {
+		fs = domain.StandardFocusSettings()
+	}
 	e := &efficiency{
 		l:             l,
 		repo:          data.NewEfficiencyRepo(l.db, data.EfficiencyRepoOptions{Now: l.opts.Now, Location: func() *time.Location { return l.loc }}),
@@ -101,10 +105,7 @@ func newEfficiency(l *Live) *efficiency {
 		last:          mui.NewSignal("matrix"),
 		route:         mui.NewSignal(ui.EfficiencyRoute{}),
 		formats:       mui.NewSignalFunc(map[string]domain.CountdownFormat{}, func(a, b map[string]domain.CountdownFormat) bool { return mapsEqual(a, b) }),
-		focusSettings: mui.NewSignal(domain.StandardFocusSettings()),
-	}
-	if fs, err := s.FocusSettings(context.Background()); err == nil {
-		e.focusSettings.Set(fs)
+		focusSettings: mui.NewSignal(fs),
 	}
 	mui.OnCleanup(s.Subscribe(e.settingsChanged))
 	e.modules = mui.NewMemoFunc(func() []string {
