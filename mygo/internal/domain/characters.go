@@ -400,3 +400,21 @@ func rangeTable(bounds ...rune) *unicode.RangeTable {
 	}
 	return t
 }
+
+// The helpers the AI assistant (internal/assistant) shares with the domain:
+// it trims, lowercases, cuts and prints text as Swift does too.
+
+// FoundationTrimmed is Swift's `s.trimmingCharacters(in:
+// .whitespacesAndNewlines)` (foundationTrimmed).
+func FoundationTrimmed(s string) string { return foundationTrimmed(s) }
+
+// CharacterPrefix is Swift's `String(s.prefix(n))`: the first n characters
+// (characterPrefix).
+func CharacterPrefix(s string, n int) string { return characterPrefix(s, n) }
+
+// SwiftLowercased is Swift's `s.lowercased()` (swiftLowercased).
+func SwiftLowercased(s string) string { return swiftLowercased(s) }
+
+// AmountText writes an amount without a trailing `.0`: 8, 2.5 (amountText;
+// the assistant's `ChangeDescriber.number`).
+func AmountText(x float64) string { return amountText(x) }
