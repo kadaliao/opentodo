@@ -49,6 +49,14 @@ go tool mygo build -platform android/arm64    # 要 Android SDK 和 NDK
 - **依赖**：`domain` 只用标准库。`data` 用 `database/sql` 加 `modernc.org/sqlite`（纯 Go，桌面和 Android 都验证过；用它而不是 MyGo 的 SQLite 插件，是因为插件只有批量事务，同步引擎要在一个事务里先读后写）。
 - **格式**：`gofmt`，`go vet ./...` 没有警告。
 
+### 地基怎么用（`internal/domain`，移植别的文件前先读这几个文件的开头）
+
+- `opt.go`：`Opt[T]`。Swift 的可空值不管是字段、参数还是返回值都写成它，不用指针，也不用 `(T, bool)`。Swift 里默认是 `nil` 的参数要明写：`DueLabel(day, Some(540), today, None[int]())`。
+- `day.go`：`Day`（儒略日，`type Day int`）和 `LocalDateTime`（分钟，`type LocalDateTime int64`）都是整数类型，能直接 `==`、`<`、加常数、当 map 的键。文件头有 Swift 写法到 Go 写法的对照表。
+- `models.go`：记录和枚举。`TodoTask` 叫 `Task`；字段用 Go 的缩写习惯（`ID`、`ListID`）。Swift 默认值不是零值的（`dirty = true`、收集箱、`rule = "{}"`）用 `NewTask(id)` 这类构造函数。`Task` 里有切片，比较用 `Equal`，别的记录直接 `==`。枚举读库、读同步数据时用 `TaskStatusOf`、`ClampPriority`、`RepeatFromOf`（不认识的数按 Swift 的规则落到默认值）。
+- `json_value.go`、`json_extras.go`：保持键顺序的 JSON 值（`ParseJSON`、`JSONFields`、`v.Get("a")`、`v.StringValue()`…）。不要让它过 `encoding/json`（会转义 `<>&`，字节就变了），用它自己的 `Encoded()`。
+- `characters.go`：按“用户看到的字符”（字素）数数和截取，和 Swift 的 `String` 一致；要照 Swift 的 `count`、`prefix` 时用它。
+
 ## 4. 数据
 
 - 表结构和 Swift 版的 `Schema.swift` 一字不差（schema 8），`PRAGMA user_version` 一样。以后加表加列：两边一起加，版本加一、写迁移。
@@ -74,12 +82,13 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 阶段 | 状态 | 内容 |
 |---|---|---|
 | 骨架 | 完成 | 目录、能开窗口、四个平台能编 |
-| 领域：日期和模型 | 进行中 | `Day`、`Dates`、`Models`、`JSONValue` 等 |
+| 领域：日期和模型 | 完成 | `Day`、`Dates`、`Models`、`JSONValue`、`ListIcon`、`Modules`、`TaskDefaults`，加上 `Opt`、按字素数字符的 `characters.go` |
 | 领域：重复、提醒、快速添加 | 未开始 | |
 | 领域：拼音、搜索、过滤器、排序 | 未开始 | |
 | 领域：视图、日历、时间线 | 未开始 | |
 | 领域：效率模块、统计 | 未开始 | |
-| 数据：库、codec、同步 | 未开始 | |
+| 数据：库 | 完成 | 建表、迁移、读写事务、`key_values` |
+| 数据：codec、同步 | 未开始 | |
 | 数据：仓库（任务、效率） | 未开始 | |
 | 界面：任务（侧栏、列表、详情、快速添加） | 未开始 | |
 | 界面：日历、看板、时间线 | 未开始 | |
@@ -89,6 +98,8 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 打包发布 | 未开始 | |
 
 ## 7. 踩过的坑
+
+- 写 Go 源码时，字符串里的 `\uXXXX` 转义可能被写文件的工具直接换成那个字符（有一次还换错了）。要保留转义就用脚本写那几行，写完 `grep` 核对。
 
 - Android 上输入法还在组合的词不在输入框的值里：输入 “buy milk” 后直接点按钮，只拿到 “buy”（2026-12-09 在模拟器上用 adb 输入看到的）。提交前要先结束组合。
 - Linux 的包要求 GTK 4.14 以上（Ubuntu 22.04、Debian 12 自带的不够）。
