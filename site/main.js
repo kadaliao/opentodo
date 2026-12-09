@@ -24,6 +24,65 @@
     })
     .catch(() => {});
 
+  // ---------- Windows、Linux、Android ----------
+  // 这几个平台不一定每次都发，DMG 也不一定每次都有：每个平台各找带着它的文件的最新一版
+  // （和应用里检查更新的规则一样）。一个都没有时整块不显示。
+  const otherAssets = {
+    "windows-setup": { platform: "windows", re: /^opentodo-setup-.+-amd64\.exe$/i },
+    "windows-portable": { platform: "windows", re: /^opentodo-.+-windows-amd64-portable\.zip$/i },
+    "linux-deb": { platform: "linux", re: /_amd64\.deb$/i },
+    "linux-rpm": { platform: "linux", re: /\.x86_64\.rpm$/i },
+    "linux-tar": { platform: "linux", re: /^opentodo-.+-linux-amd64\.tar\.gz$/i },
+    "android-arm64": { platform: "android", re: /^opentodo-.+-arm64-v8a\.apk$/i },
+    "android-arm": { platform: "android", re: /^opentodo-.+-armeabi-v7a\.apk$/i },
+  };
+  const versionKey = (tag) => String(tag || "").replace(/^v/, "").split(/[.+-]/).slice(0, 3).map((n) => parseInt(n, 10) || 0);
+  const newer = (a, b) => {
+    const x = versionKey(a), y = versionKey(b);
+    for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+    return false;
+  };
+  const fmtSize = (bytes) => `${Math.round(bytes / 1e6)} MB`;
+  fetch("https://api.github.com/repos/kadaliao/opentodo/releases?per_page=30", {
+    headers: { Accept: "application/vnd.github+json" },
+  })
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((releases) => {
+      // 每个平台：最新一版里它的文件。
+      const best = {};
+      for (const release of releases) {
+        if (release.draft || release.prerelease) continue;
+        for (const [key, spec] of Object.entries(otherAssets)) {
+          const asset = (release.assets || []).find((a) => spec.re.test(a.name));
+          if (!asset) continue;
+          const have = best[spec.platform];
+          if (!have || newer(release.tag_name, have.tag)) best[spec.platform] = { tag: release.tag_name, assets: {} };
+          if (best[spec.platform].tag === release.tag_name) best[spec.platform].assets[key] = asset;
+        }
+      }
+      let any = false;
+      document.querySelectorAll(".other[data-platform]").forEach((box) => {
+        const found = best[box.dataset.platform];
+        if (!found) return;
+        box.querySelectorAll("[data-v]").forEach((el) => (el.textContent = found.tag.replace(/^v/, "")));
+        let shown = 0;
+        box.querySelectorAll("[data-asset]").forEach((a) => {
+          const asset = found.assets[a.dataset.asset];
+          a.hidden = !asset;
+          if (!asset) return;
+          a.href = asset.browser_download_url;
+          a.title = `${asset.name}，${fmtSize(asset.size)}`;
+          shown++;
+        });
+        if (shown) {
+          box.hidden = false;
+          any = true;
+        }
+      });
+      if (any) document.querySelector(".other-dl").hidden = false;
+    })
+    .catch(() => {});
+
   // ---------- 主截图的浅色 / 深色 ----------
   // 没点过按钮时跟着系统外观（CSS 按 prefers-color-scheme 显示），这里只让按钮的按下状态对上；
   // 点过以后用 data-appearance 定住，系统再切换也不变。

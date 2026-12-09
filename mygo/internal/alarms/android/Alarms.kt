@@ -22,6 +22,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import org.json.JSONArray
@@ -79,6 +80,27 @@ class AlarmsPlugin : MyGoPlugin {
             }
             "takeActions" -> reply.success(JSONObject().put("actions", Alarms.takeActions(ctx)))
             "exact" -> reply.success(JSONObject().put("exact", Alarms.canExact(ctx)))
+            "openExactSettings" -> {
+                // Android 12+: the app's page of "Alarms & reminders".
+                if (Build.VERSION.SDK_INT < 31) {
+                    reply.success(null)
+                    return
+                }
+                val i = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    ctx.startActivity(i)
+                    reply.success(null)
+                } catch (e: Exception) {
+                    reply.failure(PluginFailure("NoSettings", e.toString()))
+                }
+            }
+            "quiet" -> {
+                // Do not disturb: anything but "all interruptions" (or not known).
+                val f = Alarms.notificationFilter(ctx)
+                reply.success(JSONObject().put("quiet", f != NotificationManager.INTERRUPTION_FILTER_ALL &&
+                    f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN))
+            }
             else -> reply.failure(PluginFailure("NoMethod", method))
         }
     }
@@ -195,6 +217,9 @@ internal object Alarms {
     }
 
     fun canExact(ctx: Context): Boolean = Build.VERSION.SDK_INT < 31 || alarmManager(ctx).canScheduleExactAlarms()
+
+    /** The do-not-disturb setting (NotificationManager.INTERRUPTION_FILTER_*). */
+    fun notificationFilter(ctx: Context): Int = notificationManager(ctx).currentInterruptionFilter
 
     private fun alarmManager(ctx: Context) = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 

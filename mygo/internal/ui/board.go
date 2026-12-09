@@ -61,6 +61,10 @@ type boardView struct {
 	// cards are the cards on screen, by column and task: where a drop
 	// lands is worked out from them.
 	cards map[string]map[string]mui.Element
+	// pager turns a phone's board a column at a time (board_pager.go).
+	pager *boardPager
+	// cols drags columns by their tops (board_columns.go).
+	cols *boardColumns
 }
 
 // BoardView is the view's list as a board, under the list's header.
@@ -118,6 +122,10 @@ func BoardView(p TaskListProps) mui.Element {
 			s.Padding(4, pad, 12, pad)).Label("分组")
 		if p.Phone {
 			strip.ScrollSnap(s.SnapMandatory).Style(s.Padding(4, pad, TabBarSpace+8, pad))
+			size := mui.Current().Size()
+			bv.pager = &boardPager{scroll: mui.NewScrollState(), gap: 12,
+				width: func() float32 { return phoneColumnWidth(mui.Untrack(size.Get).Width) }}
+			strip.TrackScroll(bv.pager.scroll)
 		}
 		strip.Children(func() {
 			mui.For(keys.Get, func(k string) string { return k }, func(k string) { bv.column(k) })
@@ -175,11 +183,13 @@ func (bv *boardView) column(key string) {
 		Role(mui.RoleGroup).Label(func() string { return col.Get().Title })
 	if bv.phone {
 		size := mui.Current().Size()
-		el.Style(s.Width(func() float32 { return float32(math.Floor(float64(size.Get().Width) * 0.82)) }), s.SnapAlign(s.Start))
+		el.Style(s.Width(func() float32 { return phoneColumnWidth(size.Get().Width) }), s.SnapAlign(s.Start))
+		bv.pager.follow(el)
 	} else {
 		el.Style(s.Width(boardColumnWidth))
 	}
 	el.Children(func() {
+		bv.columnLines(key)
 		bv.columnHeader(col)
 		mui.Show(func() bool { return bv.adding.Get() == key && bv.lay.AddCard != nil }, func() {
 			bv.addField(col)
@@ -209,7 +219,8 @@ func (bv *boardView) column(key string) {
 			})
 			// The rest of the column takes a drop at the end.
 			mui.Box().Style(s.NoShrink(true)).Children(func() {
-				mui.Show(func() bool { return len(col.Get().Cards) == 0 }, func() {
+				// The hint only where a card can be dragged here.
+				mui.Show(func() bool { return len(col.Get().Cards) == 0 && bv.drags() }, func() {
 					mui.Box().Style(s.Height(80), s.Radius(boardCardRadius), s.Align(s.Center), s.Justify(s.Center)).
 						Draw(func(p *mui.Painter, r mui.Rect) { p.StrokeDashed(r, TextTertiary, boardCardRadius, 1) }).
 						Children(func() {
@@ -229,6 +240,7 @@ func (bv *boardView) column(key string) {
 	if bv.drags() {
 		bv.drops(el, key, refs)
 	}
+	bv.columnDrops(el, key)
 }
 
 // line is the insertion line over the top of its parent, while on.
@@ -289,7 +301,9 @@ func indexAt(rows []TaskRow, refs map[string]mui.Element, at mui.Point) int {
 // and a section's ⋯.
 func (bv *boardView) columnHeader(col *mui.Memo[BoardColumn]) {
 	m := bv.met
-	mui.Row().Style(s.Padding(10, 8, 10, 14), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+	head := mui.Row().Style(s.Padding(10, 8, 10, 14), s.Gap(6), s.Align(s.Center), s.NoShrink(true))
+	bv.columnSource(head, col)
+	head.Children(func() {
 		mui.Text(func() string { return col.Get().Title }).
 			Style(s.FontSize(m.Body+1), s.FontWeight(s.Semibold), s.TextColor(TextPrimary), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)).
 			Role(mui.RoleHeading)
@@ -559,3 +573,6 @@ func cardMeta(t TaskRow, m *Metrics) {
 		}
 	})
 }
+
+// phoneColumnWidth is a column's width on a phone a window w wide.
+func phoneColumnWidth(w float32) float32 { return float32(math.Floor(float64(w) * 0.82)) }

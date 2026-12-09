@@ -96,6 +96,35 @@ func systemNotificationsRow(sm *SettingsModel, m *Metrics) {
 	})
 }
 
+// ExactAlarmStatus is 闹钟和提醒's row (Android 12+): Show while
+// reminders are armed and exact alarms aren't allowed, with its title, its
+// line (said in red) and the button to the system's page.
+type ExactAlarmStatus struct {
+	Show                bool
+	Title, Text, Button string
+}
+
+// exactAlarmsRow is 闹钟和提醒 under 系统通知, while the model shows it.
+func exactAlarmsRow(sm *SettingsModel, m *Metrics) {
+	status := sm.ExactAlarms
+	if status == nil {
+		return
+	}
+	mui.Show(func() bool { return status().Show }, func() {
+		formSep(m)
+		formRow(m, func() {
+			formIcon("alarm-clock", Overdue, m)
+			mui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1), s.Padding(6, 0)).Children(func() {
+				mui.Text(func() string { return status().Title }).Style(s.FontSize(m.Body), s.TextColor(TextPrimary))
+				mui.Text(func() string { return status().Text }).Style(s.FontSize(footerSize(m)), s.TextColor(Overdue))
+			})
+			if open := sm.OpenExactAlarmSettings; open != nil {
+				mui.Button(func() string { return status().Button }).OnClick(open).Style(s.NoShrink(true))
+			}
+		})
+	})
+}
+
 // desktopSections are 通用's 后台运行 and 快速添加, when the model has them.
 func desktopSections(sm *SettingsModel, m *Metrics) {
 	d := sm.Desktop

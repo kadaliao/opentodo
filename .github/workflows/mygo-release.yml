@@ -1,0 +1,126 @@
+# MyGo 版（mygo/）的测试和打包：推版本标签 v* 时跑，也可以手动运行。
+# 只编、只测，不发布：产物挂在这次运行上（mygo-release），发布仍由
+# mygo/scripts/release.sh --publish 在本机做（docs/mygo.md「打包和发布」）。
+#
+# 还没在 GitHub 上跑过：第一次跑时盯着看。
+#
+# 要的 secrets（没有时打包退回 --dry-run，用临时密钥，产物不能发）：
+#   MYGO_UPDATER_PRIVATE_KEY        go tool mygo keygen 的私钥（文件内容）
+#   OPENTODO_ANDROID_KEYSTORE_B64   上传密钥库，base64
+#   OPENTODO_ANDROID_KEY_ALIAS      密钥别名（默认 upload）
+#   MYGO_ANDROID_KEYSTORE_PASSWORD、MYGO_ANDROID_KEY_PASSWORD
+name: MyGo 版打包
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mygo-release-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: mygo
+
+jobs:
+  # 真的 Windows 上跑测试，再做一次安装包（Windows 上 mygo build 自己下载 NSIS）。
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: mygo/go.mod
+          cache-dependency-path: mygo/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+      - name: 在 Windows 上编安装包
+        run: go tool mygo build -platform windows/amd64 -o build/ci
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-native
+          path: mygo/build/ci/windows-amd64/*.exe
+
+  # Linux 上的测试，在 Xvfb 里（界面的测试本来不要屏幕，托盘、通知这些会去连会话总线）。
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: mygo/go.mod
+          cache-dependency-path: mygo/go.sum
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-4-1 dbus-x11
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: xvfb-run -a dbus-run-session -- go test ./...
+      - run: go test -race ./internal/app/
+      - run: go tool mygo vet .
+
+  # Windows、Linux、Android 一起打包：mygo/scripts/release.sh。
+  package:
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # 构建号是提交数
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: mygo/go.mod
+          cache-dependency-path: mygo/go.sum
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Android SDK、NDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+      - run: sudo apt-get update && sudo apt-get install -y nsis jq zip
+      - name: 检查标签和版本
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: .
+        run: |
+          version=$(sed -nE 's/^ *MARKETING_VERSION: "?([^"]+)"?$/\1/p' apple/project.yml)
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: 密钥库
+        env:
+          KEYSTORE_B64: ${{ secrets.OPENTODO_ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+            echo "OPENTODO_ANDROID_KEYSTORE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          fi
+      - name: 打包
+        working-directory: .
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          OPENTODO_ANDROID_KEY_ALIAS: ${{ secrets.OPENTODO_ANDROID_KEY_ALIAS }}
+          MYGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MYGO_ANDROID_KEYSTORE_PASSWORD }}
+          MYGO_ANDROID_KEY_PASSWORD: ${{ secrets.MYGO_ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$MYGO_UPDATER_PRIVATE_KEY" ] && [ -n "${OPENTODO_ANDROID_KEYSTORE:-}" ]; then
+            mygo/scripts/release.sh
+          else
+            echo "::warning::没有发布用的密钥：用临时密钥试打包（--dry-run），产物不能发"
+            unset OPENTODO_ANDROID_KEYSTORE
+            mygo/scripts/release.sh --dry-run
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mygo-release
+          path: |
+            mygo/build/release/
+            !mygo/build/release/build.log
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log
+          path: mygo/build/release/build.log

@@ -34,6 +34,14 @@ type BatchModel struct {
 	Trash       func()
 	// Tags opens N 个任务的标签.
 	Tags func() BatchTagsSession
+
+	// The menu of a picked task (PickedTasksMenu): ToggleTag puts a tag
+	// on all of them, or takes it off all when all have it; AddTag is
+	// 新标签… (on each one that hasn't got it); TagSuggestions the tags in
+	// use not all of them have, narrowed by what is typed.
+	ToggleTag      func(tag string)
+	AddTag         func(typed string)
+	TagSuggestions func(typed string) []string
 }
 
 // BatchState is what is picked and what the batch views say about it.
@@ -59,6 +67,12 @@ type BatchState struct {
 	// Tags are every tag any has; AllPinned: every open one is pinned.
 	Tags      []string
 	AllPinned bool
+	// Found is how many of the picked tasks are there (not deleted since);
+	// HasDue: any has a date (清除日期 has something to clear); TagsAll
+	// the tags every one has.
+	Found   int
+	HasDue  bool
+	TagsAll []string
 }
 
 // Has reports whether the task is picked.

@@ -145,7 +145,7 @@ func scheduleMain(st *scheduleState, m *Metrics, commit, clear, cancel, openRemi
 			spanRows(st, m, false)
 		} else {
 			quickDatesRow(st, m)
-			monthCalendar(st).Style(s.Margin(4, 10, 6, 10))
+			monthCalendar(st, false).Style(s.Margin(4, 10, 6, 10))
 			Hairline().Style(s.Margin(0, 14))
 			timeRow(st, m)
 		}
@@ -224,12 +224,13 @@ func quickDatesRow(st *scheduleState, m *Metrics) {
 	})
 }
 
-// monthCalendar is the month, choosing the date.
-func monthCalendar(st *scheduleState) mui.Element {
+// monthCalendar is the month, choosing the date (weeks from Monday, the
+// lunar days: month_calendar.go).
+func monthCalendar(st *scheduleState, phone bool) mui.Element {
 	day := bind(st.b, func() time.Time { return st.v().Date }, func(d time.Time) {
 		st.do(func() { st.sess.SetDate(d) })
 	})
-	return mui.Calendar(day).Label("日期")
+	return MonthCalendar(day, mui.Untrack(st.v).Today, phone)
 }
 
 // timeRow is 时间: the switch, and the time while it is on.
@@ -288,7 +289,7 @@ func spanRows(st *scheduleState, m *Metrics, phone bool) {
 	line := func(label string, day, at *mui.Signal[time.Time]) {
 		mui.Row().Style(formRowStyle, s.Padding(0, pad), s.Gap(10)).Children(func() {
 			mui.Text(label).Style(s.Width(40), s.FontSize(m.Body), s.TextColor(TextSecondary), s.NoWrap(true))
-			mui.DateInput(day).Label(label).Style(s.FontSize(m.Body))
+			mondayDayInput(day, label, func() time.Time { return st.v().Today }, phone)
 			mui.Show(func() bool { return !allDay.Get() }, func() {
 				mui.TimeInput(at).Label(label + "时间").Style(s.FontSize(m.Body))
 			})
@@ -573,7 +574,7 @@ func customRepeatPage(st *scheduleState, m *Metrics, phone bool) {
 		groupCard(phone, func() {
 			labelRow("结束", m, func() { mui.Select(end, ends).Label("结束") })
 			mui.Show(func() bool { return v().End == 1 }, func() {
-				labelRow("截止日期", m, func() { mui.DateInput(until).Label("截止日期") })
+				labelRow("截止日期", m, func() { mondayDayInput(until, "截止日期", func() time.Time { return st.v().Today }, phone) })
 			})
 			mui.Show(func() bool { return v().End == 2 }, func() {
 				labelRow("次数", m, func() {
@@ -682,10 +683,7 @@ func phoneScheduleMain(st *scheduleState, m *Metrics, commit, clear, cancel, ope
 			}
 			groupCard(true, func() {
 				quickDatesRow(st, m)
-				// MyGo's calendar has days of a fixed width, narrower
-				// than a phone: in the middle of the card, not on its
-				// left.
-				monthCalendar(st).Style(s.Margin(6, 0, 10, 0), s.AlignSelf(s.Center))
+				monthCalendar(st, true).Style(s.Margin(6, 0, 10, 0))
 			})
 			groupCard(true, func() {
 				hasTime := bind(st.b, func() bool { return st.v().Time >= 0 }, func(on bool) {

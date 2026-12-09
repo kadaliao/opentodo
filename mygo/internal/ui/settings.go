@@ -6,10 +6,9 @@ package ui
 // the iPhone's (the account on top, pushing 账号). Ctrl+, (⌘, on a Mac)
 // opens it, as do the sidebar's foot (on 账号) and the phone's gear.
 //
-// What this client has no part for yet stays out: 时间段默认时长 (no spans
-// yet), 日历 and 专注 (their screens are being made), AI 助手, and the
-// Apple-only items (Siri, widgets, the Mac's 界面大小). 功能模块 lists only
-// the modules that have a screen. 外观 is this client's own: the Swift
+// What this client has no part for stays out: the Apple-only items (Siri,
+// widgets, the Mac's 界面大小). 功能模块 lists only the modules that have a
+// screen. 外观 is this client's own: the Swift
 // version always follows the system. 系统通知, and on Windows and Linux
 // 后台运行 and 快速添加's global shortcut, are in settings_system.go.
 
@@ -29,6 +28,8 @@ type SettingsModel struct {
 	// SetTimedReminders and SetAllDayReminders are 新任务的默认提醒's.
 	SetTimedReminders  func(id string)
 	SetAllDayReminders func(id string)
+	// SetSpanMinutes is 时间段默认时长 (settings_spans.go); nil leaves it out.
+	SetSpanMinutes func(id string)
 	// SetSnooze is 稍后提醒.
 	SetSnooze func(id string)
 	// SetModule turns a module of 功能模块 on or off.
@@ -47,8 +48,15 @@ type SettingsModel struct {
 	OpenNotificationSettings func()
 	// NotificationsNote is said under 提醒与通知, "" for nothing.
 	NotificationsNote string
+	// ExactAlarms is 闹钟和提醒 (Android 12+: exact alarms not allowed while
+	// reminders are armed), shown under 系统通知 while Show; nil for none.
+	// OpenExactAlarmSettings opens the system's page for it.
+	ExactAlarms            func() ExactAlarmStatus
+	OpenExactAlarmSettings func()
 	// Desktop is 通用's 后台运行 and 快速添加 (Windows, Linux); nil for none.
 	Desktop *DesktopSettings
+	// Updates is 关于's 软件更新 (settings_updates.go); nil for none.
+	Updates *UpdatesModel
 }
 
 // SettingsValues are what 设置 shows; each list's Checked choice is the one
@@ -56,6 +64,7 @@ type SettingsModel struct {
 type SettingsValues struct {
 	TimedReminders, AllDayReminders []Choice
 	Snooze                          []Choice
+	SpanMinutes                     []Choice
 	// Modules are the switches of 功能模块: only modules with a screen.
 	Modules    []ModuleSwitch
 	Appearance []Choice
@@ -134,11 +143,13 @@ type settingsHost struct {
 }
 
 func newSettingsHost(m *Model, isPhone func() bool) *settingsHost {
-	return &settingsHost{
+	h := &settingsHost{
 		m: m, isPhone: isPhone,
 		sheet: mui.NewSignal(false), tab: mui.NewSignal(settingsGeneral), phone: mui.NewSignal(0),
 		askSignOut: mui.NewSignal(false), signInAgain: mui.NewSignal(false),
 	}
+	h.announceUpdates()
+	return h
 }
 
 // enabled: the model has 设置 to show.
@@ -303,6 +314,7 @@ func (h *settingsHost) pane(t int) {
 		modulesSection(sm, m)
 	case settingsTasks:
 		defaultsSection(sm, m)
+		spansSection(sm, m)
 	case settingsNotifications:
 		notificationsSection(sm, m, false)
 	case settingsAccount:
@@ -312,6 +324,7 @@ func (h *settingsHost) pane(t int) {
 	case settingsAbout:
 		appBadge(sm.Version, m)
 		aboutSection(sm, m, false)
+		updatesSection(sm.Updates, m)
 	}
 }
 
@@ -369,6 +382,7 @@ func (h *settingsHost) phoneSettingsList() {
 	modulesSection(sm, m)
 	notificationsSection(sm, m, true)
 	defaultsSection(sm, m)
+	spansSection(sm, m)
 	formSpace(m)
 	appearanceSection(sm, m)
 	aboutSection(sm, m, true)
@@ -462,6 +476,7 @@ func notificationsSection(sm *SettingsModel, m *Metrics, phone bool) {
 	formCard(m, func() {
 		if sm.Notifications != nil {
 			systemNotificationsRow(sm, m)
+			exactAlarmsRow(sm, m) // settings_system.go
 			if snooze {
 				formSep(m)
 			}

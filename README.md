@@ -1,9 +1,10 @@
 # OpenTodo
 
-开源的多端待办清单，Go 写的同步服务可以自己部署。有两个客户端，连同一个账号、用同一种数据：
+开源的多端待办清单，Go 写的同步服务可以自己部署。客户端连同一个账号、用同一种数据：
 
 - **苹果平台（macOS、iOS / iPadOS）用 Swift 原生客户端**（`apple/`），界面用系统自带的组件，像系统的提醒事项和日历。
-- **Flutter 客户端**（`app/`）是先做的那一版，功能是 Swift 版的规格，留给 Android、Windows、Linux。
+- **Windows、Linux、Android 用 MyGo 客户端**（`mygo/`），Go 写的，行为照 Swift 版。
+- **Flutter 客户端**（`app/`）是最早的一版，现在只留着当参考。
 
 > 早期开发中。本地任务管理、多端同步、提醒、重复任务、日历、搜索、过滤器、看板和时间线两个客户端都有；AI 助手、番茄专注、习惯打卡、倒数日、四象限、小组件、菜单栏、Siri 和分享扩展目前只在 Swift 版里。见[路线图](docs/roadmap.md)。
 
@@ -18,6 +19,16 @@ brew install --cask kadaliao/tap/opentodo
 ```
 
 也可以在[发布页](https://github.com/kadaliao/opentodo/releases)下载 DMG，把 OpenTodo 拖进“应用程序”。安装包用 Developer ID 签名并经过苹果公证，每一版的改动见[更新记录](CHANGELOG.md)。iOS / iPadOS 版目前要自己编（见下面“开发”）。
+
+| 平台 | 要求 | 安装包 | 更新 |
+|---|---|---|---|
+| macOS | macOS 26 起 | DMG（签名、公证）、Homebrew | Homebrew，或下载新的 DMG |
+| iOS / iPadOS | — | 目前要自己编 | — |
+| Windows | Windows 10、11，64 位 | 安装程序（装给当前用户，不要管理员）、免安装版 zip | 应用里自动更新 |
+| Linux | x86-64，GTK 4.14 起 | `.deb`、`.rpm`、`.tar.gz`（带 `install.sh`）、AUR 的 PKGBUILD | `.deb` / `.rpm` 由软件包管理器更新，`.tar.gz` 装的在应用里更新 |
+| Android | Android 8 起 | APK（arm64-v8a 和 armeabi-v7a 各一个） | 下载新的 APK 覆盖安装 |
+
+Windows、Linux、Android 版还在发第一版的路上，发布页里有了这些文件，网站的下载区才会列出来。Windows 的安装包暂时没有代码签名，第一次打开时 SmartScreen 会提示，点“更多信息”再点“仍要运行”。
 
 ## 功能
 
@@ -46,7 +57,8 @@ brew install --cask kadaliao/tap/opentodo
 | 目录 | 内容 |
 |---|---|
 | `apple/` | Swift 原生客户端（macOS、iOS / iPadOS），SwiftUI + GRDB（SQLite），XcodeGen 生成工程 |
-| `app/` | Flutter 客户端（Android、Windows、Linux，也能编苹果平台），drift（SQLite）+ Riverpod |
+| `mygo/` | MyGo 客户端（Windows、Linux、Android），Go + MyGo，SQLite；打包和发布见 [docs/mygo.md](docs/mygo.md) |
+| `app/` | Flutter 客户端（最早的一版，只留着当参考），drift（SQLite）+ Riverpod |
 | `server/` | Go 同步服务和 AI 转发，SQLite，单个可执行文件 |
 | `site/` | 产品网站，纯静态页面；截图用 `site/scripts/images.sh` 从演示数据生成 |
 | `docs/` | [开发文档](docs/development.md)、[Swift 版](docs/apple.md)、[架构](docs/architecture.md)、[路线图](docs/roadmap.md) |

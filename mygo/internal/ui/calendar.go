@@ -101,9 +101,11 @@ type calPress struct {
 // header is the calendar's header, read in bindings.
 func (cv *calView) header() CalendarHeader { return cv.cal.Header() }
 
-// selected reports whether the task shows as chosen: open in the detail.
+// selected reports whether the task shows as chosen: open in the detail
+// beside the calendar. Not on a phone: the open task is pushed over the
+// calendar, and the one left chosen on the 任务 tab isn't open here.
 func (cv *calView) selected(it CalendarItem) bool {
-	return !it.Projected && cv.chosen.Is(it.TaskID)
+	return !cv.phone && !it.Projected && cv.chosen.Is(it.TaskID)
 }
 
 // drags reports whether tasks drag here: with a mouse, not on a phone.

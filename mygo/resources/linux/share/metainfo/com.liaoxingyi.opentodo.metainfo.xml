@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata of the Linux app, for software centres. It ships in
+     every Linux archive (resources/linux/share/); the AUR package installs it
+     in /usr/share/metainfo. mygo/scripts/release.sh adds the release.
+     Check: appstreamcli validate (docs/mygo.md, 打包和发布). -->
+<component type="desktop-application">
+  <id>com.liaoxingyi.opentodo</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <name>OpenTodo</name>
+  <summary>清单、日历和提醒，在手机和电脑之间同步的待办</summary>
+  <summary xml:lang="en">To-dos with lists, a calendar and reminders, in sync</summary>
+  <developer id="io.github.kadaliao">
+    <name>Kada Liao</name>
+  </developer>
+  <description>
+    <p>OpenTodo 是一个开源的待办清单。一句话记下任务，日期、时间、标签和优先级自动识别；按清单、日历、看板和时间线查看；到点提醒。同一个账号在 Windows、Linux、Android、Mac 和 iPhone 之间同步。</p>
+    <p xml:lang="en">OpenTodo is an open-source to-do list. Type a task in one line and its date, time, tags and priority are recognised; see it by list, calendar, board or timeline; get reminded on time. One account syncs across Windows, Linux, Android, Mac and iPhone.</p>
+    <ul>
+      <li>快速添加：识别“明天下午3点”“每周一三五”这样的说法</li>
+      <li xml:lang="en">Quick add that understands dates and repeats as you write them</li>
+      <li>日历、看板、时间线、四象限、习惯、专注和倒数日</li>
+      <li xml:lang="en">Calendar, board, timeline, Eisenhower matrix, habits, focus and countdowns</li>
+      <li>关掉窗口后留在托盘，提醒照样弹出</li>
+      <li xml:lang="en">Stays in the tray when the window closes, so reminders still go off</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">opentodo.desktop</launchable>
+  <url type="homepage">https://github.com/kadaliao/opentodo</url>
+  <url type="bugtracker">https://github.com/kadaliao/opentodo/issues</url>
+  <url type="vcs-browser">https://github.com/kadaliao/opentodo</url>
+  <provides>
+    <binary>opentodo</binary>
+  </provides>
+  <categories>
+    <category>Office</category>
+    <category>ProjectManagement</category>
+  </categories>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+</component>

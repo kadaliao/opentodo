@@ -183,6 +183,8 @@ type Countdown struct {
 	Title   string
 	Caption string // 7岁生日
 	Tint    s.Color
+	// Icon is the kind's icon when there is no emoji.
+	Icon string
 }
 
 // TaskPage is a view's tasks, as the list column shows them.

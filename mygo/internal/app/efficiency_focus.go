@@ -66,7 +66,8 @@ func (e *efficiency) startFocus() {
 		attach(st, false, nil)
 	} else {
 		l.w.do(func(context.Context) {
-			opts := data.FocusTimerStoreOptions{Now: l.opts.Now}
+			// 结束提示音 (focus_sound.go).
+			opts := data.FocusTimerStoreOptions{Now: l.opts.Now, OnStretchEnded: l.focusChime()}
 			var n *data.TimerFocusEndNotifier
 			if post := l.opts.PostFocusEnd; post != nil {
 				n = data.NewTimerFocusEndNotifier(post, nil)

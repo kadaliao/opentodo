@@ -85,6 +85,7 @@ type shellState struct {
 func Shell(m *Model) mui.Element {
 	UseTheme()
 	followTextScale()
+	drawPhoneMenus()
 	start := m.Places.startPlace() // restore.go
 	st := &shellState{m: m, d: newDialogs(m), pushed: mui.NewSignal(start.Pushed), depth: mui.NewSignal(start.Depth), tab: mui.NewSignal(start.Tab),
 		lastView: "smart:today", searchOpen: mui.NewSignal(false)}
@@ -344,7 +345,8 @@ func (st *shellState) two() {
 // phone is the single column and its tabs.
 func (st *shellState) phone() {
 	mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(PhoneBackground)).Children(func() {
-		mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		// Clear of the assistant's bar (assistant_bar.go).
+		mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.PaddingBottom(st.assistantInset)).Children(func() {
 			mui.DynamicOn(st.tab.Get, func(tab int) {
 				switch tab {
 				case tabTasks:
@@ -363,6 +365,7 @@ func (st *shellState) phone() {
 			})
 		})
 		st.phoneTabBar()
+		st.assistantBar()
 		st.set.phoneScreens()
 	})
 }

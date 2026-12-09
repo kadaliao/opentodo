@@ -164,6 +164,7 @@ func (l *Live) page() ui.TaskPage {
 	}
 	out.Options = viewOptions(v, p)
 	out.Plan = l.ai.planCard(v)
+	out.Countdowns = l.eff.todayCountdowns(v) // today_countdowns.go
 	if l.lay.decorate(&out, v, p) {
 		// A board or a timeline: no sections to work out (board.go).
 		return out

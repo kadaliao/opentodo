@@ -329,6 +329,37 @@ func (b *Backend) OpenSettings(ctx context.Context) {
 	_ = b.call(ctx, "openSettings", nil, nil)
 }
 
+// Exact reports whether the app may arm exact alarms (Android 12+ asks the
+// user for 闹钟和提醒; before 12 it always may); false with an error when
+// Kotlin couldn't tell.
+func (b *Backend) Exact(ctx context.Context) (bool, error) {
+	var r struct {
+		Exact bool `json:"exact"`
+	}
+	if err := b.call(ctx, "exact", nil, &r); err != nil {
+		return false, err
+	}
+	return r.Exact, nil
+}
+
+// OpenExactSettings opens the system's page where the user allows the
+// app's exact alarms (ACTION_REQUEST_SCHEDULE_EXACT_ALARM).
+func (b *Backend) OpenExactSettings(ctx context.Context) {
+	_ = b.call(ctx, "openExactSettings", nil, nil)
+}
+
+// Quiet reports whether the phone is set to do not disturb (勿扰); false
+// when Kotlin couldn't tell.
+func (b *Backend) Quiet(ctx context.Context) bool {
+	var r struct {
+		Quiet bool `json:"quiet"`
+	}
+	if err := b.call(ctx, "quiet", nil, &r); err != nil {
+		return false
+	}
+	return r.Quiet
+}
+
 // Available reports whether the plugin has native code here: on Android.
 func Available() bool { return mygo.Native(PluginID).Available() }
 

@@ -394,6 +394,39 @@
       <li>Apple 芯片和 Intel 芯片都能用</li>
       <li>用 Developer ID 签名，经过苹果公证</li>
     </ul>
+
+    <!-- Windows、Linux、Android：发布里有这些文件时 main.js 才显示 -->
+    <div class="other-dl" hidden>
+      <h3 class="other-title">其他平台</h3>
+      <div class="other-grid">
+        <div class="other" data-platform="windows" hidden>
+          <h4>Windows</h4>
+          <p class="other-fine">Windows 10、11，64 位<br>版本 <span data-v></span></p>
+          <p class="other-links">
+            <a data-asset="windows-setup">安装程序</a>
+            <a data-asset="windows-portable">免安装版</a>
+          </p>
+        </div>
+        <div class="other" data-platform="linux" hidden>
+          <h4>Linux</h4>
+          <p class="other-fine">x86-64，要 GTK 4.14 以上<br>版本 <span data-v></span></p>
+          <p class="other-links">
+            <a data-asset="linux-deb">.deb</a>
+            <a data-asset="linux-rpm">.rpm</a>
+            <a data-asset="linux-tar">.tar.gz</a>
+          </p>
+        </div>
+        <div class="other" data-platform="android" hidden>
+          <h4>Android</h4>
+          <p class="other-fine">Android 8 以上<br>版本 <span data-v></span></p>
+          <p class="other-links">
+            <a data-asset="android-arm64">APK（大多数手机）</a>
+            <a data-asset="android-arm">APK（32 位旧机）</a>
+          </p>
+        </div>
+      </div>
+      <p class="other-note">这几个平台的安装包还没有代码签名，Windows 第一次打开时可能提示“已保护你的电脑”，点“更多信息”再点“仍要运行”。</p>
+    </div>
     <p class="dl-links">
       <a href="https://github.com/kadaliao/opentodo/blob/main/CHANGELOG.md">更新记录</a>
       <a href="https://github.com/kadaliao/opentodo/releases">所有版本</a>

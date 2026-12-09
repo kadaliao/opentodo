@@ -17,8 +17,8 @@ package ui
 // fallback, the priority chips (a rule with other conditions shows as
 // 自定义条件 and keeps them).
 //
-// Not here: the ≡ handles that put a quadrant in 自定义 order (the order
-// is followed when it was set elsewhere, MatrixPrefs.manualOrder).
+// The ≡ that puts a quadrant in 自定义 order, and a page's 排序, are in
+// matrix_order.go.
 
 import (
 	"strconv"
@@ -36,6 +36,10 @@ type MatrixModel struct {
 	QuickAdd func(quadrant int, text string)
 	// Move puts a task in quadrant i (移到, or dropped there).
 	Move func(taskID string, quadrant int)
+	// Reorder moves a task by its ≡ to position (its place once moved) in
+	// its quadrant, switching every quadrant to 自定义 order the first
+	// time; nil: no ≡.
+	Reorder func(taskID string, position, quadrant int)
 	// Quadrants are what 编辑象限 starts from; Defaults what 恢复默认 brings
 	// back. SetQuadrants saves the four as edited.
 	Quadrants    func() []MatrixQuadrant
@@ -119,10 +123,12 @@ type MatrixProps struct {
 	OnOpen func(id string)
 }
 
-// matrixDragged is a task dragged between the blocks.
+// matrixDragged is a task dragged between the blocks, or by its ≡
+// (handle) within its own.
 type matrixDragged struct {
-	id   string
-	from int
+	id     string
+	from   int
+	handle bool
 }
 
 type matrixView struct {
@@ -216,11 +222,40 @@ func (mv *matrixView) block(i int) {
 			}
 			return SidebarBorder
 		}))
+	ids := mui.NewMemoFunc(func() []string {
+		var out []string
+		for _, t := range cell.Get().Tasks {
+			out = append(out, t.ID)
+		}
+		return out
+	}, stringsEqual)
+	var ord *matrixOrder
+	if !mv.phone && mv.mx.Reorder != nil {
+		ord = newMatrixOrder(i, ids.Get, false)
+	}
 	if !mv.phone && mv.mx.Move != nil {
-		b.OnDragOver(func(d matrixDragged, in bool) { over.Set(in && d.from != i) })
-		b.OnDrop(func(d matrixDragged, _ mui.Point) {
+		b.OnDragOver(func(d matrixDragged, in bool) {
+			over.Set(in && d.from != i && !d.handle)
+			if !in && ord != nil {
+				ord.line.Set(orderLine{})
+			}
+		})
+		b.OnDragMove(func(d matrixDragged, at mui.Point) {
+			if ord != nil && d.handle && d.from == i {
+				_, l := ord.at(at)
+				ord.line.Set(l)
+			}
+		})
+		b.OnDrop(func(d matrixDragged, at mui.Point) {
 			over.Set(false)
-			if d.from != i {
+			switch {
+			case d.handle && ord != nil:
+				ord.line.Set(orderLine{})
+				if d.from == i {
+					n, _ := ord.at(at)
+					mv.mx.Reorder(d.id, ord.position(d.id, n), i)
+				}
+			case d.from != i:
 				mv.mx.Move(d.id, i)
 			}
 		})
@@ -247,13 +282,6 @@ func (mv *matrixView) block(i int) {
 			Icon("chevron-right", mv.met.Caption+2, TextTertiary)
 		})
 		mui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, pad, 0, pad)).Children(func() {
-			ids := mui.NewMemoFunc(func() []string {
-				var out []string
-				for _, t := range cell.Get().Tasks {
-					out = append(out, t.ID)
-				}
-				return out
-			}, stringsEqual)
 			mui.For(ids.Get, func(id string) string { return id }, func(id string) {
 				t := mui.NewMemoFunc(func() MatrixTask {
 					for _, x := range cell.Get().Tasks {
@@ -263,7 +291,7 @@ func (mv *matrixView) block(i int) {
 					}
 					return MatrixTask{ID: id}
 				}, matrixTaskEqual)
-				mv.row(t.Get, i, tint, mv.phone)
+				mv.row(t.Get, i, tint, mv.phone, ord)
 			})
 			mui.Show(func() bool { return len(cell.Get().Tasks) == 0 }, func() {
 				hint := "没有任务，可以把任务拖到这里"
@@ -316,11 +344,15 @@ func (mv *matrixView) addField(i int, tint s.Color, placeholder string, page boo
 }
 
 // row is a task in a block or on a quadrant's page.
-func (mv *matrixView) row(t func() MatrixTask, quadrant int, tint s.Color, compact bool) {
+func (mv *matrixView) row(t func() MatrixTask, quadrant int, tint s.Color, compact bool, ord *matrixOrder) {
 	id := mui.Untrack(t).ID
 	r := mui.Row().Style(s.Gap(8), s.Align(s.Start), s.Padding(6, 0), s.NoShrink(true), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(RowHover)), s.Radius(6)).
 		Role(mui.RoleListItem).Label(func() string { return taskTitle(t().Title) })
+	if ord != nil {
+		ord.keep(id, r)
+		r.Group()
+	}
 	if compact {
 		r.Style(s.Padding(3, 0))
 		r.OnClick(func() { mv.page.Set(quadrant) })
@@ -328,7 +360,16 @@ func (mv *matrixView) row(t func() MatrixTask, quadrant int, tint s.Color, compa
 		r.OnClick(func() { mv.open("task:" + id) })
 	}
 	if !mv.phone && mv.mx.Move != nil && !compact {
-		r.Drag(matrixDragged{id: id, from: quadrant})
+		// Pressed on its ≡, the row moves within its block only.
+		byHandle := false
+		if ord != nil {
+			r.OnPointer(func(ev mui.PointerEvent) {
+				if ev.Kind == mui.PointerPress {
+					byHandle = ev.X >= r.LayoutBounds().W-tlHandleZone
+				}
+			})
+		}
+		r.DragFrom(func() any { return matrixDragged{id: id, from: quadrant, handle: byHandle} })
 	}
 	r.ContextMenu(func(menu *mui.Menu) { mv.menu(menu, id, quadrant) })
 	r.Children(func() {
@@ -376,6 +417,42 @@ func (mv *matrixView) row(t func() MatrixTask, quadrant int, tint s.Color, compa
 		mui.Show(func() bool { return t().Pinned }, func() {
 			FilledIcon("pin", mv.met.Caption, TextSecondary).Style(s.Margin(3, 0, 0, 0))
 		})
+		if ord != nil {
+			ord.lineOver(id)
+			ord.handle(16)
+		}
+	})
+}
+
+// sortRow is a task on a quadrant's page in 排序: its priority, title and
+// date, and its ≡, which moves it (a mouse or a finger); nothing else
+// takes a press.
+func (mv *matrixView) sortRow(t func() MatrixTask, tint s.Color, ord *matrixOrder) {
+	id := mui.Untrack(t).ID
+	r := mui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(6, 0), s.NoShrink(true), s.Radius(6),
+		s.When(func() bool { return ord.moving.Get() == id }, s.Of(s.Background(boardCardFill),
+			s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.16)})))).
+		Role(mui.RoleListItem).Label(func() string { return taskTitle(t().Title) })
+	ord.keep(id, r)
+	r.Children(func() {
+		mui.Box().Style(s.Width(10), s.Height(10), s.Radius(5), s.BorderWidth(1.2), s.NoShrink(true),
+			s.BorderColor(func() s.Color { return PriorityColor(t().Priority) }))
+		mui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			mui.Text(func() string { return taskTitle(t().Title) }).Style(s.FontSize(mv.met.Body), s.TextColor(TextPrimary), s.MaxLines(2))
+			mui.Show(func() bool { return t().Detail != "" }, func() {
+				mui.Text(func() string { return t().Detail }).Style(s.FontSize(mv.met.Caption+1), s.SingleLine(true),
+					s.TextColor(func() s.Color {
+						if t().Overdue {
+							return Overdue
+						}
+						return TextSecondary
+					}))
+			})
+		})
+		ord.lineOver(id)
+		h := ord.handle(18)
+		h.Style(s.Height(mv.met.Check + 14))
+		ord.follow(h, id, mv.mx.Reorder)
 	})
 }
 
@@ -407,21 +484,37 @@ func (mv *matrixView) menu(menu *mui.Menu, id string, quadrant int) {
 func (mv *matrixView) quadrantPage(i int) {
 	tint := matrixTints[i%4]
 	cell := mui.NewMemoFunc(func() MatrixCell { return mv.cell(i) }, matrixCellEqual)
+	ids := mui.NewMemoFunc(func() []string {
+		var out []string
+		for _, t := range cell.Get().Tasks {
+			out = append(out, t.ID)
+		}
+		return out
+	}, stringsEqual)
+	// 排序: every row's ≡, and nothing else to press (matrix_order.go).
+	sorting := mui.NewSignal(false)
+	ord := newMatrixOrder(i, ids.Get, true)
 	effBar(mv.phone, func() { mv.page.Set(-1) }, func() {
 		pageTitle(func() string { return cell.Get().Name }, mv.met)
-	}, nil)
+	}, func() {
+		if mv.mx.Reorder == nil {
+			return
+		}
+		mui.Show(func() bool { return len(ids.Get()) > 1 || sorting.Get() }, func() {
+			mui.DynamicOn(sorting.Get, func(on bool) {
+				label := "排序"
+				if on {
+					label = "完成"
+				}
+				barTextButton(label, mv.phone, func() { sorting.Set(!on) })
+			})
+		})
+	})
 	effPage(mv.phone, 640, func() {
 		if mv.mx.QuickAdd != nil {
 			mv.addField(i, tint, mui.Untrack(func() string { return "添加任务到“" + cell.Get().Name + "”" }), true)
 		}
 		mui.Column().Style(phoneGroup, s.Padding(4, 14)).Children(func() {
-			ids := mui.NewMemoFunc(func() []string {
-				var out []string
-				for _, t := range cell.Get().Tasks {
-					out = append(out, t.ID)
-				}
-				return out
-			}, stringsEqual)
 			mui.For(ids.Get, func(id string) string { return id }, func(id string) {
 				t := mui.NewMemoFunc(func() MatrixTask {
 					for _, x := range cell.Get().Tasks {
@@ -431,7 +524,13 @@ func (mv *matrixView) quadrantPage(i int) {
 					}
 					return MatrixTask{ID: id}
 				}, matrixTaskEqual)
-				mv.row(t.Get, i, tint, false)
+				mui.DynamicOn(sorting.Get, func(on bool) {
+					if on {
+						mv.sortRow(t.Get, tint, ord)
+					} else {
+						mv.row(t.Get, i, tint, false, nil)
+					}
+				})
 			})
 			mui.Show(func() bool { return len(cell.Get().Tasks) == 0 }, func() {
 				mui.Text("没有任务").Style(s.FontSize(mv.met.Body), s.TextColor(TextSecondary), s.Padding(10, 0))

@@ -10,8 +10,8 @@ package ui
 // pointer is over a row of a group that can be put in order) moves the
 // task within its own group only; in a view not in 自定义 order yet, the
 // first such drop puts it in 自定义 order, keeping the order shown.
-// Escape cancels a drag. Phones leave dragging out: a finger moving in the
-// list scrolls it (the task's menu has 移到清单 and the dates).
+// Escape cancels a drag. On a phone a finger held on a row lifts it and
+// drags it (drag_phone.go).
 
 import (
 	s "github.com/egoist/mygo/style"
@@ -46,20 +46,26 @@ type listDrag struct {
 	// order (batch_drag.go).
 	model *Model
 	open  func() []string
+	// phone is the dragging by finger, on a phone.
+	phone *phoneDrag
 }
 
-// newListDrag is the list's dragging, or nil on a phone or without drops.
+// newListDrag is the list's dragging, or nil without drops.
 func newListDrag(p TaskListProps, page func() TaskPage) *listDrag {
 	lay := layoutsOf(p.Model)
-	if p.Phone || lay == nil || lay.DropInList == nil {
+	if lay == nil || lay.DropInList == nil {
 		return nil
 	}
-	return &listDrag{
+	ld := &listDrag{
 		page: page, drop: lay.DropInList, model: p.Model,
 		hover:   mui.NewSignal(listHover{}),
 		dragged: mui.NewSignal(""),
 		rows:    map[string]map[string]mui.Element{},
 	}
+	if p.Phone {
+		ld.phone = newPhoneDrag()
+	}
+	return ld
 }
 
 // sectionOf is the page's section with the ID, as it is now.
@@ -84,6 +90,16 @@ func (ld *listDrag) sectionColumn(id string, fn func()) mui.Element {
 	mui.OnCleanup(func() { delete(ld.rows, id) })
 	lit := func() bool { h := ld.hover.Get(); return h.Lit && h.Section == id }
 	col.Style(s.Radius(8), s.When(lit, s.Background(Accent.Alpha(0.1))))
+	if pd := ld.phone; pd != nil {
+		// A finger finds the group itself (drag_phone.go).
+		pd.cols[id] = col
+		mui.OnCleanup(func() {
+			if pd.cols[id] == col {
+				delete(pd.cols, id)
+			}
+		})
+		return col.Children(fn)
+	}
 	col.OnDragMove(func(v TaskDrag, at mui.Point) { ld.hover.Set(ld.hoverAt(id, v, at)) })
 	col.OnDragOver(func(v TaskDrag, in bool) {
 		if !in && ld.hover.Peek().Section == id {
@@ -142,6 +158,10 @@ func (ld *listDrag) hoverAt(id string, v TaskDrag, at mui.Point) listHover {
 func (ld *listDrag) row(t TaskRow, sec func() Section, chosen func() bool, fn func() mui.Element) {
 	if ld == nil {
 		fn()
+		return
+	}
+	if ld.phone != nil {
+		ld.phoneRow(t, sec, fn)
 		return
 	}
 	id := mui.Untrack(sec).ID

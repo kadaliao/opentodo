@@ -79,9 +79,10 @@ func pinTitle(st BatchState) string {
 // popovers are the date picker and the tags editor, over anchor.
 func (c *batchContext) popovers(anchor mui.Element, side mui.Side) {
 	mui.Popover(anchor, c.pickDay, func(panel mui.Element) {
-		panel.Style(s.Padding(10), s.Width(280))
-		day := mui.NewSignal(mui.Untrack(c.st).Today)
-		mui.Calendar(day).Label("选择日期")
+		panel.Style(s.Padding(10), s.Width(300))
+		today := mui.Untrack(c.st).Today
+		day := mui.NewSignal(today)
+		MonthCalendar(day, today, false).Label("选择日期")
 		mui.Watch(day.Get, func(d, prev time.Time) {
 			if !d.Equal(prev) {
 				c.pickDay.Set(false)

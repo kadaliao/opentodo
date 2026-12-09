@@ -174,6 +174,7 @@ func TestBatchTagsAndPin(t *testing.T) {
 
 func TestPhonePicking(t *testing.T) {
 	f := newFixture(t, 390, 844, false, seedScreens)
+	f.scrollPhoneList(200) // 部门周会 from under the assistant's bar
 	f.rightClick("部门周会")
 	f.choose("多选")
 	f.click("官网改版上线")

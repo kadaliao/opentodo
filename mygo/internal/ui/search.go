@@ -50,8 +50,10 @@ func SearchPage(p SearchPageProps) mui.Element {
 					// "tongue". The word being typed still isn't in the
 					// value until it's finished (ime.go), so the results
 					// follow whole words.
+					// The tab opens with the field taking the typing, the
+					// keyboard up (the iPhone's search tab, role .search).
 					mui.TextInputBase(p.Query).Placeholder("任务、清单、标签和过滤器").Autocorrect(false).Label("任务、清单、标签和过滤器").
-						Style(searchInput, s.FontSize(m.Body))
+						Style(searchInput, s.FontSize(m.Body)).AutoFocus()
 				})
 			})
 		} else {

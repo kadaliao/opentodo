@@ -52,6 +52,10 @@ func (l *Live) batchModel() *ui.BatchModel {
 		CopyTitles:  l.batchCopy,
 		Trash:       l.batchTrash,
 		Tags:        l.batchTags,
+		// The menu of a picked task (batch_menu.go).
+		ToggleTag:      l.batchToggleTag,
+		AddTag:         l.batchAddTag,
+		TagSuggestions: l.batchTagSuggestions,
 	}
 }
 
@@ -131,7 +135,7 @@ func (l *Live) batchState() ui.BatchState {
 	d := l.derived.Get()
 	today := l.now.Get().Day()
 	tasks, count := l.picked(d, p)
-	st := ui.BatchState{Active: true, Picking: p.on, Count: count, Today: l.dayTime(today)}
+	st := ui.BatchState{Active: true, Picking: p.on, Count: count, Found: len(tasks), Today: l.dayTime(today)}
 	for id := range p.picked.IDs {
 		st.IDs = append(st.IDs, id)
 	}
@@ -142,8 +146,13 @@ func (l *Live) batchState() ui.BatchState {
 	lists := map[string]bool{}
 	var listOrder []string
 	open, pinned := 0, 0
+	tagged := map[string]int{}
 	for _, t := range tasks {
 		dates[t.DueDate] = true
+		st.HasDue = st.HasDue || t.DueDate.OK
+		for _, tag := range t.Tags {
+			tagged[tag]++
+		}
 		priorities[t.Priority] = true
 		if !lists[t.ListID] {
 			lists[t.ListID] = true
@@ -162,6 +171,11 @@ func (l *Live) batchState() ui.BatchState {
 		}
 	}
 	st.Open = open
+	for _, tag := range st.Tags {
+		if tagged[tag] == len(tasks) {
+			st.TagsAll = append(st.TagsAll, tag)
+		}
+	}
 	st.AllPinned = open > 0 && pinned == open
 	// 今天 / 多个日期 / 无日期.
 	switch {
@@ -197,7 +211,8 @@ func batchStateEqual(a, b ui.BatchState) bool {
 	return a.Active == b.Active && a.Picking == b.Picking && slices.Equal(a.IDs, b.IDs) && a.Count == b.Count &&
 		a.Open == b.Open && a.Due == b.Due && a.Today.Equal(b.Today) && a.Priority == b.Priority &&
 		a.SamePriority == b.SamePriority && a.PriorityTitle == b.PriorityTitle && a.ListID == b.ListID &&
-		a.ListTitle == b.ListTitle && slices.Equal(a.Tags, b.Tags) && a.AllPinned == b.AllPinned
+		a.ListTitle == b.ListTitle && slices.Equal(a.Tags, b.Tags) && a.AllPinned == b.AllPinned &&
+		a.Found == b.Found && a.HasDue == b.HasDue && slices.Equal(a.TagsAll, b.TagsAll)
 }
 
 // pickedNow are the picked tasks as they stand.
