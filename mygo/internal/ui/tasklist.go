@@ -190,13 +190,7 @@ func TaskList(p TaskListProps) mui.Element {
 				}
 			})
 			reviewEntry(p.Model, page, m)
-			mui.Show(func() bool { return len(page.Get().Countdowns) > 0 }, func() {
-				mui.Row().Style(s.Gap(8), s.Margin(9, 0, 4, 0), s.NoShrink(true), s.Overflow(s.ClipX)).Children(func() {
-					mui.For(func() []Countdown { return page.Get().Countdowns }, func(c Countdown) string { return c.ID }, func(c Countdown) {
-						CountdownChip(c, m)
-					})
-				})
-			})
+			todayCountdownsRow(page, p.Model, m) // today_countdowns.go
 			mui.For(sectionIDs, func(id string) string { return id }, func(id string) {
 				sec := mui.NewMemoFunc(func() Section {
 					for _, sc := range page.Get().Sections {
@@ -557,25 +551,6 @@ func GroupHeader(p GroupHeaderProps, m *Metrics) mui.Element {
 		})
 	})
 	return wrap
-}
-
-// CountdownChip is a countdown due today, under the plan: its emoji in a
-// circle, its title and what the day is.
-func CountdownChip(c Countdown, m *Metrics) mui.Element {
-	badge := float32(22)
-	if m.Body > Desktop.Body {
-		badge = 26
-	}
-	return mui.Row().Style(s.Height(badge+11), s.Padding(0, 12, 0, 10), s.Gap(6), s.Radius((badge+11)/2), s.NoShrink(true),
-		s.Background(c.Tint.Alpha(0.12)), s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(0.7))).
-		Role(mui.RoleButton).Label(c.Title).Children(func() {
-		mui.Box().Style(s.Width(badge), s.Height(badge), s.Radius(badge/2), s.Align(s.Center), s.Justify(s.Center),
-			s.Background(c.Tint.Alpha(0.18))).Children(func() {
-			mui.Text(c.Emoji).Style(s.FontSize(badge*0.6), s.LineHeight(1))
-		})
-		mui.Text(c.Title).Style(s.FontSize(m.Sub+1), s.TextColor(TextPrimary), s.NoWrap(true))
-		mui.Text(c.Caption).Style(s.FontSize(m.Sub+1), s.TextColor(TextSecondary), s.NoWrap(true))
-	})
 }
 
 // emptyState is what a view without tasks shows: its icon, a line and a

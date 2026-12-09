@@ -47,6 +47,11 @@ type SettingsModel struct {
 	OpenNotificationSettings func()
 	// NotificationsNote is said under 提醒与通知, "" for nothing.
 	NotificationsNote string
+	// ExactAlarms is 闹钟和提醒 (Android 12+: exact alarms not allowed while
+	// reminders are armed), shown under 系统通知 while Show; nil for none.
+	// OpenExactAlarmSettings opens the system's page for it.
+	ExactAlarms            func() ExactAlarmStatus
+	OpenExactAlarmSettings func()
 	// Desktop is 通用's 后台运行 and 快速添加 (Windows, Linux); nil for none.
 	Desktop *DesktopSettings
 }
@@ -462,6 +467,7 @@ func notificationsSection(sm *SettingsModel, m *Metrics, phone bool) {
 	formCard(m, func() {
 		if sm.Notifications != nil {
 			systemNotificationsRow(sm, m)
+			exactAlarmsRow(sm, m) // settings_system.go
 			if snooze {
 				formSep(m)
 			}

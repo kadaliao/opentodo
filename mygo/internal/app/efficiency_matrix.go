@@ -25,6 +25,7 @@ func (e *efficiency) matrixModel() *ui.MatrixModel {
 		Cells:    e.matrixCells,
 		QuickAdd: e.matrixQuickAdd,
 		Move:     e.matrixMove,
+		Reorder:  e.matrixReorder, // matrix_order.go
 		Quadrants: func() []ui.MatrixQuadrant {
 			var out []ui.MatrixQuadrant
 			for _, q := range e.matrix.Get().Quadrants {

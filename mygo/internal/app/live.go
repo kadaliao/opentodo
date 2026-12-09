@@ -58,6 +58,10 @@ type Options struct {
 	// used for the timer Live makes itself. main.go passes
 	// Reminders.PostFocusEnd, which stops with the reminders.
 	PostFocusEnd func(data.Notification) error
+	// FocusSound plays 结束提示音 when a pomodoro ends, while the setting
+	// is on (focus_sound.go; main.go passes PlayFocusChime); nil plays
+	// nothing. Only for the timer Live makes itself.
+	FocusSound func()
 	// Reminders are the app's reminders (reminders.go): a notification
 	// clicked opens its task, 设置 › 通知 shows the system's permission.
 	// Nil: no reminders (tests and screenshots of other screens).

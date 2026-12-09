@@ -123,7 +123,8 @@ func main() {
 				// posted as the reminders are (and no more once they stop).
 				app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, Version: cfg.Version,
 					Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places,
-					AI: app.AIOptions{Keys: aiKeys}})
+					FocusSound: app.PlayFocusChime(reminders.Quiet),
+					AI:         app.AIOptions{Keys: aiKeys}})
 			}),
 		})
 		if desk != nil {

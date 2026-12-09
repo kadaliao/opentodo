@@ -257,9 +257,12 @@ type reminderView struct {
 	// about, which showed notifications turned off in the system's
 	// settings as never asked (seen on the emulator, 2026-12-09).
 	system *mui.Signal[domain.Opt[bool]]
-	open   *mui.Signal[openRequest]
-	seq    int
-	posted atomic.Bool
+	// inexact: reminders are armed and the system doesn't allow exact
+	// alarms (reminders_exact.go).
+	inexact *mui.Signal[bool]
+	open    *mui.Signal[openRequest]
+	seq     int
+	posted  atomic.Bool
 }
 
 // newReminderView follows the reminders from the view being made.
@@ -270,6 +273,7 @@ func newReminderView(l *Live, r *Reminders) *reminderView {
 	unsubscribe := ctrl.Subscribe(v.changed)
 	v.shown = mui.NewSignal(reminderShown{allowed: ctrl.State().Allowed})
 	v.system = mui.NewSignal(domain.None[bool]())
+	v.inexact = mui.NewSignal(false)
 	v.open = mui.NewSignal(openRequest{})
 	mui.OnCleanup(unsubscribe)
 	// A request made before the window (the click that launched the app).
@@ -339,6 +343,7 @@ func (v *reminderView) readPermission() {
 			allowed = domain.Some(false)
 		}
 		v.l.c.Post(func() { v.system.Set(allowed) })
+		v.readExact(ctx)
 	})
 }
 
@@ -424,6 +429,7 @@ func (v *reminderView) status() ui.NotificationStatus {
 // settings fills in 设置's parts about reminders.
 func (v *reminderView) settings(sm *ui.SettingsModel) {
 	sm.Notifications = v.status
+	v.exactSettings(sm)
 	if v.r.canOpen {
 		ctrl := v.r.ctrl
 		sm.OpenNotificationSettings = func() {
