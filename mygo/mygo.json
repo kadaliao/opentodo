@@ -1,0 +1,10 @@
+{
+  "name": "OpenTodo",
+  "slug": "opentodo",
+  "identifier": "com.liaoxingyi.opentodo.mygo",
+  "version": "0.1.0",
+  "copyright": "© 2026 Kada Liao",
+  "license": "AGPL-3.0-only",
+  "out": "build",
+  "android": { "identifier": "com.liaoxingyi.opentodo", "minSdk": 26 }
+}
