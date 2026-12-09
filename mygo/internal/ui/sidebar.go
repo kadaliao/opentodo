@@ -2,11 +2,14 @@ package ui
 
 // The sidebar (ViewsList.swift and MacShell.swift's sidebar): 搜索 on top;
 // 今天 / 明天 / 最近7天 / 收集箱 with their counts; the modules (日历, 四象限,
-// 专注, 习惯, 倒数日) with a word of news; 清单 with a +; 过滤器 with a +;
-// 标签; the account at the foot. It is a panel standing off the window's
-// edges, as macOS 26 draws its sidebars (flat here, without the glass).
+// 专注, 习惯, 倒数日) with a word of news; 清单 with a + (a list's right
+// click: 编辑清单, 删除清单); 过滤器; 标签; 已完成 and 垃圾桶; the account at
+// the foot. It is a panel standing off the window's edges, as macOS 26
+// draws its sidebars (flat here, without the glass).
 
 import (
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 )
@@ -24,8 +27,15 @@ type SidebarProps struct {
 	OnChoose    func(id string)
 	OnAddList   func()
 	OnAddFilter func()
-	OnAccount   func()
-	Metrics     *Metrics
+	// OnEditList and OnDeleteList are a list's menu (by its ID, without
+	// "list:"); OnDeleteFilter a filter's.
+	OnEditList     func(listID string)
+	OnDeleteList   func(listID string)
+	OnDeleteFilter func(filterID string)
+	// OnAccount runs on a click on the foot; without it the foot only
+	// shows.
+	OnAccount func()
+	Metrics   *Metrics
 }
 
 var (
@@ -97,7 +107,10 @@ func Sidebar(p SidebarProps) mui.Element {
 		list.Children(func() {
 			group := func(items func() []NavItem) {
 				mui.For(items, func(it NavItem) string { return it.ID }, func(it NavItem) {
-					navItemRow(it, m, func() bool { return isChosen.Is(it.ID) }, func() { choose(it.ID) })
+					row := navItemRow(it, m, func() bool { return isChosen.Is(it.ID) }, func() { choose(it.ID) })
+					if menu := itemMenu(it.ID, p); menu != nil {
+						row.ContextMenu(menu)
+					}
 				})
 			}
 			group(func() []NavItem { return p.Data().Smart })
@@ -107,8 +120,22 @@ func Sidebar(p SidebarProps) mui.Element {
 			})
 			navSection("清单", "添加清单", m, p.OnAddList)
 			group(func() []NavItem { return p.Data().Lists })
-			navSection("过滤器", "添加过滤器", m, p.OnAddFilter)
-			group(func() []NavItem { return p.Data().Filters })
+			if p.OnAddList != nil {
+				mui.Show(func() bool { return len(p.Data().Lists) == 0 }, func() {
+					navHint("用清单把任务分类，比如“工作”“购物”", m)
+				})
+			}
+			// Without a way to add one, 过滤器 shows only while there are
+			// some.
+			mui.Show(func() bool { return p.OnAddFilter != nil || len(p.Data().Filters) > 0 }, func() {
+				navSection("过滤器", "添加过滤器", m, p.OnAddFilter)
+				group(func() []NavItem { return p.Data().Filters })
+				if p.OnAddFilter != nil {
+					mui.Show(func() bool { return len(p.Data().Filters) == 0 }, func() {
+						navHint("按清单、日期、优先级、标签筛出任务，比如“本周的重要工作”", m)
+					})
+				}
+			})
 			mui.Show(func() bool { return len(p.Data().Tags) > 0 }, func() {
 				navSection("标签", "", m, nil)
 				group(func() []NavItem { return p.Data().Tags })
@@ -137,12 +164,38 @@ func navItemRow(it NavItem, m *Metrics, chosen func() bool, onClick func()) mui.
 		})
 }
 
+// itemMenu is a sidebar item's context menu: a list's 编辑清单 and 删除清单,
+// a filter's 删除过滤器; nil for none.
+func itemMenu(id string, p SidebarProps) func(*mui.Menu) {
+	if listID, ok := strings.CutPrefix(id, "list:"); ok && (p.OnEditList != nil || p.OnDeleteList != nil) {
+		return func(menu *mui.Menu) {
+			if p.OnEditList != nil {
+				menu.Item("编辑清单").OnClick(func() { p.OnEditList(listID) })
+			}
+			if p.OnDeleteList != nil {
+				menu.Item("删除清单").Danger().OnClick(func() { p.OnDeleteList(listID) })
+			}
+		}
+	}
+	if filterID, ok := strings.CutPrefix(id, "filter:"); ok && p.OnDeleteFilter != nil {
+		return func(menu *mui.Menu) {
+			menu.Item("删除过滤器").Danger().OnClick(func() { p.OnDeleteFilter(filterID) })
+		}
+	}
+	return nil
+}
+
+// navHint is the line under an empty group, saying what it is for.
+func navHint(text string, m *Metrics) {
+	mui.Text(text).Style(s.FontSize(m.Sub), s.TextColor(TextSecondary), s.Padding(4, 10, 6, 10), s.NoShrink(true))
+}
+
 // navSection is the title of a group of the sidebar (清单, 过滤器, 标签), with
 // a + at its end when add is given.
 func navSection(title, addLabel string, m *Metrics, add func()) {
 	mui.Row().Style(navHeader, s.Margin(5, 0, 0, 0)).Role(mui.RoleHeading).Children(func() {
 		mui.Text(title).Style(headerTitle, s.FontSize(m.Sub))
-		if addLabel != "" {
+		if addLabel != "" && add != nil {
 			PlainButton(addLabel, add, func() {
 				Icon("plus", 14, TextSecondary)
 			}).Tooltip(addLabel).Style(s.Width(20), s.Height(20), s.Margin(0, -6, -3, 0))
@@ -150,12 +203,13 @@ func navSection(title, addLabel string, m *Metrics, add func()) {
 	})
 }
 
-// accountFooter is the foot of the sidebar: the account, or 登录以同步.
+// accountFooter is the foot of the sidebar: the account, or 登录以同步. It
+// is a button only when onClick is given.
 func accountFooter(a func() Account, m *Metrics, onClick func()) {
-	row := mui.Row().Style(s.Gap(10), s.Padding(8, 12, 12, 14), s.NoShrink(true), s.Cursor(s.CursorDefault),
-		s.Hover(s.Background(SidebarHover))).Role(mui.RoleButton).Label(func() string { return a().Title })
+	row := mui.Row().Style(s.Gap(10), s.Padding(8, 12, 12, 14), s.NoShrink(true), s.Cursor(s.CursorDefault)).
+		Label(func() string { return a().Title })
 	if onClick != nil {
-		row.OnClick(onClick)
+		row.Role(mui.RoleButton).Style(s.Hover(s.Background(SidebarHover))).OnClick(onClick)
 	}
 	row.Children(func() {
 		mui.Icon(func() *mui.SVG {

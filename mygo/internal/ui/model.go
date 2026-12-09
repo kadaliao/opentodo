@@ -6,7 +6,11 @@ import mui "github.com/egoist/mygo/ui"
 // chosen view's tasks, the chosen task's details, and the actions the
 // screens take. Its getters are read in bindings, so they follow whatever
 // they read (signals, memos); its actions run in handlers. Whatever holds
-// the tasks fills it: the demo (demo.go) now, the repositories later.
+// the tasks fills it: the database (internal/app) in the app, the demo
+// (demo.go) in tests and screenshots.
+//
+// An action left nil takes its control away: the screens draw no button
+// that does nothing.
 type Model struct {
 	// Sidebar is what the sidebar lists.
 	Sidebar func() SidebarData
@@ -18,22 +22,39 @@ type Model struct {
 	Selected *mui.Signal[string]
 	// Detail is the chosen task's details, nil when none is chosen.
 	Detail func() *TaskDetail
-	// Lists are the lists the detail's 清单 menu offers.
+	// Lists are the lists the menus offer (清单, 移到清单).
 	Lists func() []ListChoice
-	// Search is what is typed in the sidebar's search field.
+	// Tags are the tags in use, sorted: the 标签 menu and 添加标签's
+	// suggestions.
+	Tags func() []string
+	// OpenAccount runs on a click on the sidebar's foot (signing in, the
+	// account); nil: the foot only shows.
+	OpenAccount func()
+	// Search is what is typed in the search field.
 	Search *mui.Signal[string]
+	// Results is what search found for Search's text, shown in place of
+	// the list while something is typed. Nil: the list filters itself
+	// (the demo).
+	Results func() SearchResults
+	// OpenResult shows a result (SearchItem.ID): a task where it lives, a
+	// view as it is.
+	OpenResult func(id string)
 
 	// Toggle finishes a task, or opens it again.
 	Toggle func(taskID string)
 	// QuickAdd adds a task from what was typed in the quick-add field, to
 	// the chosen view.
 	QuickAdd func(text string)
+	// Preview is what the quick-add line recognises in its text.
+	Preview func(text string) QuickAddPreview
 	// ToggleSubtask ticks a subtask, or unticks it.
 	ToggleSubtask func(taskID, subtaskID string)
 	// AddSubtask adds a subtask at the end of a task's checklist.
-	AddSubtask func(taskID, title string)
+	AddSubtask    func(taskID, title string)
+	RenameSubtask func(taskID, subtaskID, title string)
+	DeleteSubtask func(taskID, subtaskID string)
 	// Rename and SetNotes keep what was typed in the detail's title and
-	// notes, as the field loses the focus (or Return, for the title).
+	// notes.
 	Rename   func(taskID, title string)
 	SetNotes func(taskID, notes string)
 	// SetPinned, SetPriority and SetList are the detail's 置顶, 优先级 and
@@ -41,6 +62,48 @@ type Model struct {
 	SetPinned   func(taskID string, pinned bool)
 	SetPriority func(taskID string, p Priority)
 	SetList     func(taskID, listID string)
-	// RemoveTag takes a tag off (the chip's ×).
+	// AddTag and RemoveTag put a tag on and take it off.
+	AddTag    func(taskID, tag string)
 	RemoveTag func(taskID, tag string)
+	// TagSuggestions are the tags in use a task hasn't, narrowed by what
+	// is typed (添加标签).
+	TagSuggestions func(taskID, typed string) []string
+
+	// Describe is what the date popover shows of a schedule.
+	Describe func(Schedule) ScheduleInfo
+	// SetSchedule gives a task the schedule; one without a Date clears
+	// its date, and with it its time, reminders and repeat.
+	SetSchedule func(taskID string, sc Schedule)
+	// QuickDate is the menus' 今天, 明天, 下周一 ("today", "tomorrow",
+	// "nextweek"), keeping the task's time, and 清除日期 ("none").
+	QuickDate func(taskID, which string)
+	// Skip moves a repeating task on to its next date (跳过此次).
+	Skip func(taskID string)
+	// Duplicate is 创建副本.
+	Duplicate func(taskID string)
+	// Trash moves a task to the trash; Restore takes it out; Purge deletes
+	// it for good (永久删除); EmptyTrash is 清空.
+	Trash      func(taskID string)
+	Restore    func(taskID string)
+	Purge      func(taskID string)
+	EmptyTrash func()
+
+	// AddList, UpdateList and DeleteList are the sidebar's 添加清单, 编辑清单
+	// and 删除清单.
+	AddList    func(l ListChoice)
+	UpdateList func(l ListChoice)
+	DeleteList func(listID string)
+	// CustomListIcon is the icon typed in the list editor's 自定义, as
+	// stored: the first character or two; "" for none.
+	CustomListIcon func(typed string) string
+	// DeleteFilter is the sidebar's 删除过滤器.
+	DeleteFilter func(filterID string)
+
+	// SetGrouping, SetSort and SetShowsDone are 显示选项's, for the view
+	// with the ID.
+	SetGrouping  func(viewID, grouping string)
+	SetSort      func(viewID, sort string)
+	SetShowsDone func(viewID string, on bool)
+	// AddSection adds a section (分组) at the end of the view's list.
+	AddSection func(viewID, name string)
 }

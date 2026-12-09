@@ -61,6 +61,9 @@ func PriorityCheckbox(done func() bool, priority func() Priority, size, hit floa
 		})
 	if onToggle != nil {
 		box.OnClick(onToggle)
+	} else {
+		// Nothing to do (a task in the trash): it shows as off.
+		box.Disabled(true)
 	}
 	box.Children(func() {
 		mui.Box().Style(

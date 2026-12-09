@@ -1,9 +1,10 @@
 package ui
 
 // The task list column (TaskListArea.swift, TaskListView.swift): the view's
-// title and how many tasks it has, its buttons (显示选项, 新建任务), the
-// quick-add field, on 今天 the 今日计划 card and today's countdowns, then the
-// tasks in their groups, each under a header that folds it.
+// title and how many tasks it has, its buttons (清空 in the trash, 显示选项,
+// 新建任务), the quick-add field, on 今天 the 今日计划 card and today's
+// countdowns, then the tasks in their groups, each under a header that
+// folds it; the trash ends with a note.
 
 import (
 	"reflect"
@@ -33,6 +34,10 @@ type TaskListProps struct {
 	// Phone lays the column out as the iPhone's screen: a large title
 	// under the buttons, rows without a chosen look.
 	Phone bool
+	// Model, when given, gives the rows their menu and the header its
+	// 显示选项 and 清空, through Dialogs; Preview tints the quick-add line.
+	Model   *Model
+	Dialogs *Dialogs
 }
 
 var (
@@ -50,6 +55,7 @@ func TaskList(p TaskListProps) mui.Element {
 		m = Desktop
 	}
 	isChosen := mui.NewSelector(p.Selected)
+	// The groups folded, by view and group (TaskListState.toggled).
 	folded := mui.NewSet[string]()
 	page := mui.NewMemoFunc(p.Page, func(a, b TaskPage) bool { return reflect.DeepEqual(a, b) })
 	sectionIDs := mui.NewMemoFunc(func() []string {
@@ -68,27 +74,44 @@ func TaskList(p TaskListProps) mui.Element {
 
 	// The plan's ×: hidden until the column is made again.
 	planClosed := mui.NewSignal(false)
-	// 新建任务 puts the cursor in the quick-add field, while there is one.
+	// 新建任务 puts the cursor in the quick-add field, while there is one;
+	// on a phone it shows the field first.
 	var focusAdd func()
+	adding := mui.NewSignal(false)
 	newTask := func() {
-		if focusAdd != nil && mui.Untrack(page.Get).QuickAdd != "" {
+		if mui.Untrack(page.Get).QuickAdd == "" {
+			return
+		}
+		adding.Set(true)
+		mui.Flush()
+		if focusAdd != nil {
 			focusAdd()
+		}
+	}
+	var preview func(string) QuickAddPreview
+	var rowMenu func(t TaskRow) func(*mui.Menu)
+	if p.Model != nil {
+		preview = p.Model.Preview
+		if hasTaskMenu(p.Model) {
+			rowMenu = func(t TaskRow) func(*mui.Menu) {
+				return func(menu *mui.Menu) { taskMenu(menu, t.MenuOf(), p.Model, p.Dialogs) }
+			}
 		}
 	}
 	col := mui.Column().Style(listColumn, s.When(p.Phone, s.Background(PhoneBackground))).Label("任务列表")
 	col.Children(func() {
 		if p.Phone {
-			phoneListHeader(func() string { return page.Get().Title }, p.OnBack, m)
+			phoneListHeader(page, p.OnBack, newTask, p.Model, p.Dialogs, m)
 		} else {
-			listHeaderBar(page, p.OnBack, newTask, m)
+			listHeaderBar(page, p.OnBack, newTask, p.Model, p.Dialogs, m)
 		}
 		foot := float32(24)
 		if p.Phone {
 			foot = TabBarSpace + 8
 		}
 		mui.ScrollView().Style(s.Grow(1), s.Padding(4, m.ListInset, foot, m.ListInset)).Children(func() {
-			mui.Show(func() bool { return page.Get().QuickAdd != "" && !p.Phone }, func() {
-				quickAdd(func() string { return page.Get().QuickAdd }, p.OnQuickAdd, m, &focusAdd)
+			mui.Show(func() bool { return page.Get().QuickAdd != "" && (!p.Phone || adding.Get()) }, func() {
+				quickAdd(func() string { return page.Get().QuickAdd }, p.OnQuickAdd, preview, m, &focusAdd)
 			})
 			// Made anew only when what the card says changes.
 			mui.DynamicOn(func() Plan {
@@ -124,23 +147,33 @@ func TaskList(p TaskListProps) mui.Element {
 							Count:  func() int { return sec.Get().Count },
 							Alert:  func() bool { return sec.Get().Alert },
 							Dimmed: func() bool { return sec.Get().Dimmed },
-							Folded: func() bool { return folded.Has(id) != sec.Get().Collapsed },
-							OnFold: func() { folded.Toggle(id) },
+							Folded: func() bool { return folded.Has(page.Get().ID+"/"+id) != sec.Get().Collapsed },
+							OnFold: func() { folded.Toggle(mui.Untrack(page.Get).ID + "/" + id) },
 							Phone:  p.Phone,
 						}, m)
 					})
-					mui.Show(func() bool { return folded.Has(id) == sec.Get().Collapsed }, func() {
+					mui.Show(func() bool { return folded.Has(page.Get().ID+"/"+id) == sec.Get().Collapsed }, func() {
 						mui.For(func() []TaskRow { return sec.Get().Tasks }, func(t TaskRow) string { return t.ID }, func(t TaskRow) {
-							TaskRowView(t, TaskRowProps{
-								Chosen:   func() bool { return isChosen.Is(t.ID) },
-								OnOpen:   func() { open(t.ID) },
-								OnToggle: func() { p.OnToggle(t.ID) },
-								Metrics:  m,
-								Phone:    p.Phone,
-							})
+							props := TaskRowProps{
+								Chosen:  func() bool { return isChosen.Is(t.ID) },
+								OnOpen:  func() { open(t.ID) },
+								Metrics: m,
+								Phone:   p.Phone,
+							}
+							if p.OnToggle != nil && !t.Trashed {
+								props.OnToggle = func() { p.OnToggle(t.ID) }
+							}
+							if rowMenu != nil {
+								props.Menu = rowMenu(t)
+							}
+							TaskRowView(t, props)
 						})
 					})
 				})
+			})
+			mui.Show(func() bool { return page.Get().Trash && len(page.Get().Sections) > 0 }, func() {
+				mui.Text("垃圾桶里的任务可以恢复；清空后无法找回。").Style(s.FontSize(m.Caption), s.TextColor(TextSecondary),
+					s.TextAlign(s.Center), s.Margin(14, 0, 0, 0), s.NoShrink(true))
 			})
 			mui.Show(func() bool { return len(page.Get().Sections) == 0 && page.Get().Empty.Title != "" }, func() {
 				emptyState(func() EmptyState { return page.Get().Empty }, m)
@@ -152,7 +185,7 @@ func TaskList(p TaskListProps) mui.Element {
 
 // listHeaderBar is the top of the column on a desktop: the title, the
 // count, and the buttons (the Mac's toolbar).
-func listHeaderBar(page *mui.Memo[TaskPage], onBack, newTask func(), m *Metrics) {
+func listHeaderBar(page *mui.Memo[TaskPage], onBack, newTask func(), model *Model, d *Dialogs, m *Metrics) {
 	mui.Row().Style(listHeader).Children(func() {
 		if onBack != nil {
 			RoundButton("返回", onBack, func() { Icon("chevron-left", 18, s.Color{}) }).Style(s.Margin(0, 0, 0, -9))
@@ -166,36 +199,97 @@ func listHeaderBar(page *mui.Memo[TaskPage], onBack, newTask func(), m *Metrics)
 				return ""
 			}).Style(s.FontSize(m.Sub), s.TextColor(TextSecondary), s.SingleLine(true))
 		})
-		RoundButton("显示选项", nil, func() {
-			Icon("ellipsis", 18, s.Color{})
-			Icon("chevron-down", 11, s.Color{}).Style(s.Margin(1, 0, 0, -2))
-		}).Style(s.Padding(0, 9, 0, 11))
-		RoundButton("新建任务", newTask, func() { Icon("plus", 20, s.Color{}) }).Style(s.Width(36), s.Padding(0))
+		// 清空, in the trash while it holds something.
+		if empty := d.AskEmptyTrash(); empty != nil {
+			mui.Show(func() bool { return page.Get().Trash && len(page.Get().Sections) > 0 }, func() {
+				b := RoundButton("清空垃圾桶", empty, func() {
+					Icon("trash-2", 16, s.Color{})
+					mui.Text("清空").Style(s.FontSize(m.Body), s.NoWrap(true))
+				}).Style(s.Padding(0, 12))
+				b.Label("清空")
+			})
+		}
+		if model != nil && model.SetGrouping != nil {
+			mui.Show(func() bool { return page.Get().Options != nil }, func() {
+				RoundButton("显示选项", nil, func() {
+					Icon("ellipsis", 18, s.Color{})
+					Icon("chevron-down", 11, s.Color{}).Style(s.Margin(1, 0, 0, -2))
+				}).Style(s.Padding(0, 9, 0, 11)).Menu(func(menu *mui.Menu) { optionsMenu(menu, mui.Untrack(page.Get), model, d) })
+			})
+		}
+		mui.Show(func() bool { return page.Get().QuickAdd != "" }, func() {
+			RoundButton("新建任务", newTask, func() { Icon("plus", 20, s.Color{}) }).Style(s.Width(36), s.Padding(0))
+		})
 	})
+}
+
+// optionsMenu is 显示选项 (ViewOptionsMenu): the grouping, the order,
+// 显示已完成, and 添加分组 in a list.
+func optionsMenu(menu *mui.Menu, pg TaskPage, model *Model, d *Dialogs) {
+	o := pg.Options
+	if o == nil {
+		return
+	}
+	viewID := pg.ID
+	if len(o.Groupings) > 0 {
+		menu.Submenu(o.Grouping, func(sub *mui.Menu) {
+			for _, c := range o.Groupings {
+				sub.Item(c.Title).Checked(c.Checked).OnClick(func() { model.SetGrouping(viewID, c.ID) })
+			}
+		})
+	}
+	if len(o.Sorts) > 0 && model.SetSort != nil {
+		menu.Submenu(o.Sort, func(sub *mui.Menu) {
+			for _, c := range o.Sorts {
+				sub.Item(c.Title).Checked(c.Checked).OnClick(func() { model.SetSort(viewID, c.ID) })
+			}
+		})
+	}
+	if o.DoneOffered && model.SetShowsDone != nil {
+		menu.Item("显示已完成").Checked(o.ShowsDone).OnClick(func() { model.SetShowsDone(viewID, !o.ShowsDone) })
+	}
+	if ask := d.AskSection(); ask != nil && o.AddSection {
+		menu.Separator()
+		menu.Item("添加分组").OnClick(func() { ask(viewID) })
+	}
 }
 
 // phoneListHeader is the top of a list on a phone: the back button and the
 // buttons in a row, the large title under them.
-func phoneListHeader(title func() string, onBack func(), m *Metrics) {
+func phoneListHeader(page *mui.Memo[TaskPage], onBack, newTask func(), model *Model, d *Dialogs, m *Metrics) {
 	mui.Column().Style(s.Padding(8, 16, 6, 16), s.Gap(10), s.NoShrink(true)).Children(func() {
 		mui.Row().Style(s.Height(44), s.Gap(8)).Children(func() {
 			if onBack != nil {
 				RoundButton("返回", onBack, func() { Icon("chevron-left", 22, s.Color{}) }).Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0))
 			}
 			mui.Spacer()
-			mui.Row().Style(roundButton, s.Height(44), s.Radius(22), s.Padding(0, 6), s.Gap(0)).Children(func() {
-				PlainButton("显示选项", nil, func() { Icon("ellipsis", 22, TextPrimary) }).Style(s.Width(44), s.Height(44))
-				PlainButton("新建任务", nil, func() { Icon("plus", 24, TextPrimary) }).Style(s.Width(44), s.Height(44))
+			options := func() bool { return model != nil && model.SetGrouping != nil && page.Get().Options != nil }
+			adds := func() bool { return page.Get().QuickAdd != "" }
+			empties := func() bool { return d.AskEmptyTrash() != nil && page.Get().Trash && len(page.Get().Sections) > 0 }
+			mui.Show(func() bool { return options() || adds() || empties() }, func() {
+				mui.Row().Style(roundButton, s.Height(44), s.Radius(22), s.Padding(0, 6), s.Gap(0)).Children(func() {
+					mui.Show(empties, func() {
+						PlainButton("清空", d.AskEmptyTrash(), func() { Icon("trash-2", 20, TextPrimary) }).Style(s.Width(44), s.Height(44))
+					})
+					mui.Show(options, func() {
+						PlainButton("显示选项", nil, func() { Icon("ellipsis", 22, TextPrimary) }).Style(s.Width(44), s.Height(44)).
+							Menu(func(menu *mui.Menu) { optionsMenu(menu, mui.Untrack(page.Get), model, d) })
+					})
+					mui.Show(adds, func() {
+						PlainButton("新建任务", newTask, func() { Icon("plus", 24, TextPrimary) }).Style(s.Width(44), s.Height(44))
+					})
+				})
 			})
 		})
-		mui.Text(title).Style(s.FontSize(m.LargeTitle), s.FontWeight(s.Bold), s.TextColor(TextPrimary), s.SingleLine(true)).Role(mui.RoleHeading)
+		mui.Text(func() string { return page.Get().Title }).Style(s.FontSize(m.LargeTitle), s.FontWeight(s.Bold), s.TextColor(TextPrimary), s.SingleLine(true)).Role(mui.RoleHeading)
 	})
 }
 
 // quickAdd is the quick-add line (QuickAddField.swift): type a title and
-// press Return; the field is left empty for the next. It sets *focus to
-// what puts the cursor in it (新建任务).
-func quickAdd(placeholder func() string, onAdd func(string), m *Metrics, focus *func()) {
+// press Return; the field is left empty for the next. What the rules
+// recognise (明天, 下午3点, #标签, !高) is tinted, and the date it gives
+// shows at the end. It sets *focus to what puts the cursor in it (新建任务).
+func quickAdd(placeholder func() string, onAdd func(string), preview func(string) QuickAddPreview, m *Metrics, focus *func()) {
 	draft := mui.NewSignal("")
 	var input *mui.TextInputElement
 	submit := func() {
@@ -206,13 +300,38 @@ func quickAdd(placeholder func() string, onAdd func(string), m *Metrics, focus *
 		onAdd(text)
 		draft.Set("")
 	}
+	parsed := mui.NewMemoFunc(func() QuickAddPreview {
+		if preview == nil {
+			return QuickAddPreview{}
+		}
+		return preview(draft.Get())
+	}, func(a, b QuickAddPreview) bool { return reflect.DeepEqual(a, b) })
 	row := mui.Row().Style(quickAddRow, s.Gap(m.CheckGap), s.Margin(6, 0, 0, 0))
 	row.Children(func() {
 		mui.Box().Style(s.Width(m.Check), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			Icon("plus", 15, Accent)
 		})
 		input = mui.TextInputBase(draft)
-		input.Placeholder(placeholder).OnSubmit(submit).Label("添加任务").Style(quickInput, s.FontSize(m.Body))
+		input.Placeholder(placeholder).OnSubmit(submit).TextRanges(func() []mui.TextRange {
+			var out []mui.TextRange
+			for _, mk := range parsed.Get().Marks {
+				out = append(out, mui.TextRange{Start: mk.Start, End: mk.End, Background: Accent.Alpha(0.22), Radius: 3})
+			}
+			return out
+		}).Label("添加任务").Style(quickInput, s.FontSize(m.Body))
+		mui.Show(func() bool { return parsed.Get().Chip != "" }, func() {
+			mui.Row().Style(s.Gap(4), s.Height(22), s.Padding(0, 8), s.Radius(11), s.NoShrink(true), s.Align(s.Center),
+				s.Background(Accent.Alpha(0.12)), s.TextColor(Accent)).
+				Label(func() string { return "识别为 " + parsed.Get().Chip }).Children(func() {
+				mui.Icon(func() *mui.SVG {
+					if parsed.Get().Repeats {
+						return iconSVG("repeat")
+					}
+					return iconSVG("calendar")
+				}).Style(s.Width(12), s.Height(12), s.NoShrink(true))
+				mui.Text(func() string { return parsed.Get().Chip }).Style(s.FontSize(m.Caption), s.NoWrap(true))
+			})
+		})
 	})
 	row.OnClick(func() { input.Focus() })
 	*focus = func() { input.Focus() }

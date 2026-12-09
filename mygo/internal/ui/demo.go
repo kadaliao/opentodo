@@ -215,6 +215,13 @@ func (d *Demo) Model() *Model {
 				t.tags = slices.DeleteFunc(slices.Clone(t.tags), func(x string) bool { return x == tag })
 			})
 		},
+		AddTag: func(id, tag string) {
+			d.update(id, func(t *demoTask) {
+				if tag = strings.Trim(strings.TrimSpace(tag), "#"); tag != "" && !slices.Contains(t.tags, tag) {
+					t.tags = append(slices.Clone(t.tags), tag)
+				}
+			})
+		},
 	}
 }
 
@@ -511,7 +518,7 @@ func (d *Demo) row(t demoTask, showList bool) TaskRow {
 		ID: t.id, Title: t.title, Done: t.done, Priority: t.priority,
 		Overdue: t.hasDue() && t.last < 0 && !t.done,
 		Repeats: t.repeat != "", Reminds: t.remind != "",
-		Tags: t.tags, Pinned: t.pinned,
+		Tags: t.tags, Pinned: t.pinned, ListID: t.list,
 	}
 	if t.hasDue() {
 		r.Due = d.dueLabel(t)
@@ -544,6 +551,7 @@ func (d *Demo) detail() *TaskDetail {
 			Repeat: t.repeat, Reminders: t.remind,
 			ListName: l.name, ListEmoji: l.emoji, ListIcon: l.icon, ListTint: l.tint,
 			Pinned:   t.pinned,
+			ListID:   t.list,
 			Subtasks: t.subs,
 			Created:  "创建于 " + d.dateTitle(t.created) + " " + timeLabel(t.createdAt),
 		}

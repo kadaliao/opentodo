@@ -24,6 +24,8 @@ type TaskRowProps struct {
 	// Phone rows have no chosen look (a tap pushes the task), and their
 	// line starts under the title, as iOS's.
 	Phone bool
+	// Menu, when set, fills the row's context menu (TaskMenu).
+	Menu func(*mui.Menu)
 }
 
 var (
@@ -70,6 +72,9 @@ func TaskRowView(t TaskRow, p TaskRowProps) mui.Element {
 		Role(mui.RoleListItem).Label(title).Checked(chosen)
 	if p.OnOpen != nil {
 		row.OnClick(p.OnOpen)
+	}
+	if p.Menu != nil {
+		row.ContextMenu(p.Menu)
 	}
 	row.Children(func() {
 		// The fill behind the row: the chosen colour, or a faint one under

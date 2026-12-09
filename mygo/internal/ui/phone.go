@@ -32,32 +32,45 @@ func PhoneHome(p SidebarProps) mui.Element {
 	col.Children(func() {
 		mui.Row().Style(s.Height(60), s.Padding(8, 16, 8, 16), s.NoShrink(true)).Children(func() {
 			mui.Spacer()
-			RoundButton("设置", p.OnAccount, func() { Icon("settings", 22, s.Color{}) }).Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0))
+			if p.OnAccount != nil {
+				RoundButton("设置", p.OnAccount, func() { Icon("settings", 22, s.Color{}) }).Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0))
+			}
 		})
 		mui.ScrollView().Style(s.Grow(1), s.Padding(0, 16, TabBarSpace+8, 16)).Children(func() {
 			mui.Text("任务").Style(s.FontSize(m.LargeTitle), s.FontWeight(s.Bold), s.TextColor(TextPrimary), s.Margin(0, 0, 14, 0)).Role(mui.RoleHeading)
-			group := func(title string, items func() []NavItem) {
-				mui.Show(func() bool { return len(items()) > 0 }, func() {
+			group := func(title string, items func() []NavItem, add func(), addLabel string) {
+				mui.Show(func() bool { return len(items()) > 0 || add != nil }, func() {
 					if title != "" {
-						mui.Text(title).Style(phoneGroupTop)
+						mui.Row().Style(phoneGroupTop, s.Align(s.Center)).Children(func() {
+							mui.Text(title).Style(s.Grow(1))
+							if add != nil {
+								PlainButton(addLabel, add, func() { Icon("plus", 18, Accent) }).Style(s.Width(28), s.Height(22))
+							}
+						})
 					} else {
 						mui.Box().Style(s.Height(16), s.NoShrink(true))
 					}
-					mui.Column().Style(phoneGroup).Children(func() {
-						mui.For(items, func(it NavItem) string { return it.ID }, func(it NavItem) {
-							first := func() bool {
-								all := items()
-								return len(all) > 0 && all[0].ID == it.ID
-							}
-							phoneNavRow(it, m, first, func() { choose(it.ID) })
+					mui.Show(func() bool { return len(items()) > 0 }, func() {
+						mui.Column().Style(phoneGroup).Children(func() {
+							mui.For(items, func(it NavItem) string { return it.ID }, func(it NavItem) {
+								first := func() bool {
+									all := items()
+									return len(all) > 0 && all[0].ID == it.ID
+								}
+								row := phoneNavRow(it, m, first, func() { choose(it.ID) })
+								if menu := itemMenu(it.ID, p); menu != nil {
+									row.ContextMenu(menu)
+								}
+							})
 						})
 					})
 				})
 			}
-			group("", func() []NavItem { return p.Data().Smart })
-			group("清单", func() []NavItem { return p.Data().Lists })
-			group("过滤器", func() []NavItem { return p.Data().Filters })
-			group("标签", func() []NavItem { return p.Data().Tags })
+			group("", func() []NavItem { return p.Data().Smart }, nil, "")
+			group("清单", func() []NavItem { return p.Data().Lists }, p.OnAddList, "添加清单")
+			group("过滤器", func() []NavItem { return p.Data().Filters }, p.OnAddFilter, "添加过滤器")
+			group("标签", func() []NavItem { return p.Data().Tags }, nil, "")
+			group("", func() []NavItem { return p.Data().Archive }, nil, "")
 		})
 	})
 	return col
@@ -65,8 +78,8 @@ func PhoneHome(p SidebarProps) mui.Element {
 
 // phoneNavRow is a row of the views on a phone: a badge icon, the title,
 // the count and a chevron.
-func phoneNavRow(it NavItem, m *Metrics, first func() bool, onClick func()) {
-	mui.Column().Style(s.NoShrink(true)).Children(func() {
+func phoneNavRow(it NavItem, m *Metrics, first func() bool, onClick func()) mui.Element {
+	return mui.Column().Style(s.NoShrink(true)).Children(func() {
 		mui.Box().Style(s.Height(1), s.Margin(0, 0, 0, 56), s.Background(Separator), s.Invisible(first))
 		mui.Row().Style(phoneRow, s.Height(m.SidebarRow)).Role(mui.RoleButton).Label(it.Title).OnClick(onClick).Children(func() {
 			badgeIcon(it, 30)
@@ -99,8 +112,9 @@ func badgeIcon(it NavItem, size float32) {
 	})
 }
 
-// TabItem is a tab of the bar at the bottom.
+// TabItem is a tab of the bar at the bottom: ID is what choosing it sets.
 type TabItem struct {
+	ID    int
 	Title string
 	Icon  string
 }
@@ -124,10 +138,10 @@ const TabBarSpace = 84
 func TabBar(tab *mui.Signal[int], items []TabItem) mui.Element {
 	bar := mui.Row().Style(tabBar).Role(mui.RoleTabList).Label("标签栏")
 	bar.Children(func() {
-		for i, it := range items {
-			chosen := func() bool { return tab.Get() == i }
+		for _, it := range items {
+			chosen := func() bool { return tab.Get() == it.ID }
 			mui.ButtonBase().Style(tabButton, s.When(chosen, tabChosen)).Role(mui.RoleTab).Checked(chosen).Label(it.Title).
-				OnClick(func() { tab.Set(i) }).Children(func() {
+				OnClick(func() { tab.Set(it.ID) }).Children(func() {
 				Icon(it.Icon, 22, s.Color{})
 				mui.Text(it.Title).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.NoWrap(true))
 			})

@@ -16,7 +16,11 @@ package ui
 //     screen), a view's tasks, a task's detail; it opens on the chosen view,
 //     as the iPhone keeps its path.
 //
-// The modules of the sidebar (日历, 四象限, …) show a placeholder for now.
+// While something is typed in the sidebar's search field, the results take
+// the list's place (when the model searches: Model.Results).
+//
+// The modules of the sidebar (日历, 四象限, …) show a placeholder for now;
+// a model without modules has no 日历 and 效率 tabs.
 
 import (
 	"strings"
@@ -55,27 +59,30 @@ const (
 // shellState is the shell's own state, which outlives a change of layout.
 type shellState struct {
 	m *Model
+	d *Dialogs
 	// pushed: in two columns, the detail shows in the list's place.
 	pushed *mui.Signal[bool]
 	// depth of the phone's 任务 stack: 0 the views, 1 a view's tasks, 2 a
 	// task.
 	depth *mui.Signal[int]
 	tab   *mui.Signal[int]
+	mode  *mui.Memo[layout]
 }
 
 // Shell is the main window's content, showing m.
 func Shell(m *Model) mui.Element {
 	UseTheme()
-	st := &shellState{m: m, pushed: mui.NewSignal(false), depth: mui.NewSignal(1), tab: mui.NewSignal(tabTasks)}
-	// Another view: back to its list, nothing chosen in it.
+	st := &shellState{m: m, d: newDialogs(m), pushed: mui.NewSignal(false), depth: mui.NewSignal(1), tab: mui.NewSignal(tabTasks)}
+	// Another view with nothing chosen in it (the sidebar clears the
+	// choice; a search result chooses a task there): back to its list.
 	mui.Watch(m.Current.Get, func(_, prev string) {
-		if prev != "" {
+		if prev != "" && m.Selected.Peek() == "" {
 			st.pushed.Set(false)
-			m.Selected.Set("")
 		}
 	})
 	size := mui.Current().Size()
 	mode := mui.NewMemo(func() layout { return layoutFor(size.Get().Width) })
+	st.mode = mode
 	mui.Shortcut(0, mui.KeyEscape, func() { st.back(mode.Peek()) })
 
 	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(WindowBackground), s.TextColor(TextPrimary))
@@ -90,8 +97,46 @@ func Shell(m *Model) mui.Element {
 				st.phone()
 			}
 		})
+		st.d.make()
 	})
 	return root
+}
+
+// searching reports whether search results take the list's place.
+func (st *shellState) searching() bool {
+	return st.m.Results != nil && strings.TrimSpace(st.m.Search.Get()) != ""
+}
+
+// openResult shows a search result: where it lives, opened; the field is
+// cleared (but on a phone, whose search is a tab of its own).
+func (st *shellState) openResult(id string) {
+	if st.m.OpenResult == nil {
+		return
+	}
+	st.m.OpenResult(id)
+	task := strings.HasPrefix(id, "task:")
+	switch st.mode.Peek() {
+	case layoutPhone:
+		st.tab.Set(tabTasks)
+		if task {
+			st.depth.Set(2)
+		} else {
+			st.depth.Set(1)
+		}
+	case layoutTwo:
+		st.m.Search.Set("")
+		st.pushed.Set(task)
+	default:
+		st.m.Search.Set("")
+	}
+}
+
+func (st *shellState) search(m *Metrics, phone bool) mui.Element {
+	p := SearchPageProps{Results: st.m.Results, OnOpen: st.openResult, OnToggle: st.m.Toggle, Metrics: m, Phone: phone}
+	if phone {
+		p.Query = st.m.Search
+	}
+	return SearchPage(p)
 }
 
 // back goes back a step: from the detail to the list.
@@ -116,13 +161,28 @@ func (st *shellState) module() string {
 	return id
 }
 
-func (st *shellState) sidebar(m *Metrics) {
-	Sidebar(SidebarProps{
+func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
+	return SidebarProps{
 		Data:    st.m.Sidebar,
 		Current: st.m.Current,
 		Search:  st.m.Search,
-		Metrics: m,
-	})
+		// Another view: nothing chosen in it.
+		OnChoose: func(string) {
+			st.m.Selected.Set("")
+			st.pushed.Set(false)
+			call0(onChoose)
+		},
+		OnAddList:      st.d.AddList(),
+		OnEditList:     st.d.EditList(),
+		OnDeleteList:   st.d.AskDeleteList(),
+		OnDeleteFilter: st.d.AskDeleteFilter(),
+		OnAccount:      st.m.OpenAccount,
+		Metrics:        m,
+	}
+}
+
+func (st *shellState) sidebar(m *Metrics) {
+	Sidebar(st.sidebarProps(m, nil))
 }
 
 func (st *shellState) list(m *Metrics, phone bool, onOpen, onBack func()) mui.Element {
@@ -135,6 +195,8 @@ func (st *shellState) list(m *Metrics, phone bool, onOpen, onBack func()) mui.El
 		OnBack:     onBack,
 		Metrics:    m,
 		Phone:      phone,
+		Model:      st.m,
+		Dialogs:    st.d,
 	})
 }
 
@@ -154,6 +216,8 @@ func (st *shellState) detail(m *Metrics, phone bool, onBack func()) mui.Element 
 		OnBack:          onBack,
 		Metrics:         m,
 		Phone:           phone,
+		Model:           st.m,
+		Dialogs:         st.d,
 	})
 }
 
@@ -164,7 +228,11 @@ func (st *shellState) wide() {
 		mui.Show(func() bool { return st.module() != "" }, func() {
 			ModulePlaceholder(st.module, Desktop)
 		}, func() {
-			st.list(Desktop, false, nil, nil)
+			mui.Show(st.searching, func() {
+				st.search(Desktop, false)
+			}, func() {
+				st.list(Desktop, false, nil, nil)
+			})
 			// The line between the list and the detail.
 			mui.Box().Style(s.Width(HandleWidth), s.NoShrink(true), s.Align(s.Center)).Children(func() {
 				mui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(ColumnDivider))
@@ -183,7 +251,11 @@ func (st *shellState) two() {
 		}, func() {
 			// The list stays while the detail shows, keeping its place. It
 			// ends at the window's edge: a little room for its buttons.
-			st.list(Desktop, false, func() { st.pushed.Set(true) }, nil).Hidden(st.pushed).Style(s.Padding(0, 6, 0, 0))
+			mui.Show(func() bool { return st.searching() && !st.pushed.Get() }, func() {
+				st.search(Desktop, false).Style(s.Padding(0, 6, 0, 0))
+			})
+			st.list(Desktop, false, func() { st.pushed.Set(true) }, nil).
+				Hidden(func() bool { return st.pushed.Get() || st.searching() }).Style(s.Padding(0, 6, 0, 0))
 			mui.Show(st.pushed, func() {
 				st.detail(Desktop, false, func() { st.pushed.Set(false) })
 			})
@@ -204,16 +276,19 @@ func (st *shellState) phone() {
 				case tabEfficiency:
 					ModulePlaceholder(func() string { return "efficiency" }, Phone)
 				default:
-					ModulePlaceholder(func() string { return "search" }, Phone)
+					if st.m.Results != nil {
+						st.search(Phone, true)
+					} else {
+						ModulePlaceholder(func() string { return "search" }, Phone)
+					}
 				}
 			})
 		})
-		TabBar(st.tab, []TabItem{
-			{Title: "任务", Icon: "list-todo"},
-			{Title: "日历", Icon: "calendar-days"},
-			{Title: "效率", Icon: "zap"},
-			{Title: "搜索", Icon: "search"},
-		})
+		tabs := []TabItem{{ID: tabTasks, Title: "任务", Icon: "list-todo"}}
+		if len(mui.Untrack(st.m.Sidebar).Modules) > 0 {
+			tabs = append(tabs, TabItem{ID: tabCalendar, Title: "日历", Icon: "calendar-days"}, TabItem{ID: tabEfficiency, Title: "效率", Icon: "zap"})
+		}
+		TabBar(st.tab, append(tabs, TabItem{ID: tabSearch, Title: "搜索", Icon: "search"}))
 	})
 }
 
@@ -221,13 +296,7 @@ func (st *shellState) phone() {
 // hidden, keeping where they were scrolled.
 func (st *shellState) phoneTasks() {
 	mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		PhoneHome(SidebarProps{
-			Data:     st.m.Sidebar,
-			Current:  st.m.Current,
-			Search:   st.m.Search,
-			OnChoose: func(string) { st.depth.Set(1) },
-			Metrics:  Phone,
-		}).Hidden(func() bool { return st.depth.Get() != 0 })
+		PhoneHome(st.sidebarProps(Phone, func() { st.depth.Set(1) })).Hidden(func() bool { return st.depth.Get() != 0 })
 		mui.Show(func() bool { return st.depth.Get() >= 1 }, func() {
 			st.list(Phone, true, func() { st.depth.Set(2) }, func() { st.depth.Set(0) }).
 				Hidden(func() bool { return st.depth.Get() != 1 })
