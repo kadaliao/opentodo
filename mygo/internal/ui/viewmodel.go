@@ -60,6 +60,11 @@ type Account struct {
 	Title    string // 登录以同步, or the email
 	Subtitle string // 在手机和电脑之间同步任务, or when it last synced
 	SignedIn bool
+	// Icon is the sync line's (Lucide), "" for the cloud; Busy shows a
+	// spinner in its place, Error colours it and Subtitle red.
+	Icon  string
+	Busy  bool
+	Error bool
 }
 
 // SidebarData is everything the sidebar lists.

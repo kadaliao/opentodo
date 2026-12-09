@@ -29,8 +29,8 @@ var viewSymbols = []string{
 var usedDirectly = strings.Fields(`
 	alarm-clock archive arrow-left arrow-up-down balloon bell-off bell book-open
 	briefcase calendar-clock calendar-days calendar chart-gantt check chevron-down
-	chevron-left chevron-right chevron-up chevrons-up-down circle-check circle
-	cloud-off cloud copy ellipsis flag folder grip-vertical hash hourglass house
+	chevron-left chevron-right chevron-up chevrons-up-down circle-alert
+	circle-check circle-user circle cloud-alert cloud-check cloud-off cloud copy ellipsis flag folder grip-vertical hash hourglass house
 	inbox info kanban layout-grid leaf list-checks list-filter list-todo list
 	log-in log-out menu mic minus moon panel-left pencil person-running pin-off
 	pin plus refresh-cw repeat search send settings shopping-cart sparkles

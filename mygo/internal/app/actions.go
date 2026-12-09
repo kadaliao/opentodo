@@ -442,30 +442,7 @@ func optColor(c int64) domain.Opt[int64] {
 	return domain.Some(c)
 }
 
-// The 显示选项 choices, kept for the session by view.
-
-func (l *Live) updatePrefs(viewID string, fn func(*viewPrefs)) {
-	m := make(map[string]viewPrefs, len(l.prefs.Peek())+1)
-	for k, v := range l.prefs.Peek() {
-		m[k] = v
-	}
-	p := m[viewID]
-	fn(&p)
-	m[viewID] = p
-	l.prefs.Set(m)
-}
-
-func (l *Live) setGrouping(viewID, g string) {
-	l.updatePrefs(viewID, func(p *viewPrefs) { p.grouping = domain.Some(domain.TaskGrouping(g)) })
-}
-
-func (l *Live) setSort(viewID, s string) {
-	l.updatePrefs(viewID, func(p *viewPrefs) { p.sort = domain.Some(domain.TaskSort(s)) })
-}
-
-func (l *Live) setShowsDone(viewID string, on bool) {
-	l.updatePrefs(viewID, func(p *viewPrefs) { p.hideDone = !on })
-}
+// The 显示选项 choices are in settings.go.
 
 // addSection adds a section at the end of the view's list and groups the
 // view by sections, so that it shows (AppModel.askAddSection).
@@ -483,7 +460,7 @@ func (l *Live) addSection(viewID, name string) {
 		_, err := l.repo.AddSection(ctx, listID, name, domain.None[string]())
 		return err
 	}, func() {
-		if g, _ := groupingIn(v, l.prefs.Peek()[viewID]).Get(); g != domain.TaskGroupingSections {
+		if g, _ := groupingIn(v, mui.Untrack(func() viewPrefs { return l.st.prefs(viewID) })).Get(); g != domain.TaskGroupingSections {
 			l.setGrouping(viewID, string(domain.TaskGroupingSections))
 		}
 	})
