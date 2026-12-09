@@ -72,6 +72,9 @@ type shellState struct {
 	// searchOpen: the search field was entered (its recent searches show
 	// until a view or result is chosen, or Esc).
 	searchOpen *mui.Signal[bool]
+	// focusAdd puts the cursor in the quick-add field of the list showing
+	// (TaskListProps.FocusAdd).
+	focusAdd func()
 }
 
 // Shell is the main window's content, showing m.
@@ -97,6 +100,10 @@ func Shell(m *Model) mui.Element {
 		st.pushed.Set(false)
 		m.Current.Set(id)
 	})
+	if a := m.Actions; a != nil {
+		a.Open, a.AddTask = st.reveal, st.addTask
+		mui.OnCleanup(func() { a.Open, a.AddTask = nil, nil })
+	}
 
 	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(WindowBackground), s.TextColor(TextPrimary))
 	root.Children(func() {
@@ -246,6 +253,7 @@ func (st *shellState) list(m *Metrics, phone bool, onOpen, onBack func()) mui.El
 		Phone:      phone,
 		Model:      st.m,
 		Dialogs:    st.d,
+		FocusAdd:   &st.focusAdd,
 	})
 }
 

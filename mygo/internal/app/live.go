@@ -50,6 +50,13 @@ type Options struct {
 	Sync *data.SyncController
 	// Version is the app's version, for 关于.
 	Version string
+	// Reminders are the app's reminders (reminders.go): a notification
+	// clicked opens its task, 设置 › 通知 shows the system's permission.
+	// Nil: no reminders (tests and screenshots of other screens).
+	Reminders *Reminders
+	// Desktop is the tray, the global shortcut and starting at login
+	// (desktop.go), for 设置 › 通用; nil on phones and in most tests.
+	Desktop *Desktop
 }
 
 // Live is the task screens' state over a database. Make it in a view.
@@ -86,6 +93,12 @@ type Live struct {
 
 	// cal is the calendar module (calendar.go).
 	cal *calendar
+
+	// actions are what the shell does when asked from outside (a
+	// notification, the tray, the global shortcut); rem the reminders,
+	// nil without them (reminders.go).
+	actions *ui.ShellActions
+	rem     *reminderView
 }
 
 // viewPrefs are a view's 显示选项.
@@ -139,8 +152,19 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	l.tick()
 	l.watchData()
 	l.cal = newCalendar(l)
+	l.actions = &ui.ShellActions{}
+	if opts.Reminders != nil {
+		l.rem = newReminderView(l, opts.Reminders)
+	}
+	if opts.Desktop != nil {
+		opts.Desktop.actions = l.actions
+	}
 	return l
 }
+
+// Actions are what the shell does when asked from outside its controls,
+// filled in once the shell is made.
+func (l *Live) Actions() *ui.ShellActions { return l.actions }
 
 // Wait blocks until the database's goroutine has nothing left to do: what
 // it read or wrote is then posted to the main thread, for the next frame
@@ -256,6 +280,13 @@ func (l *Live) Model() *ui.Model {
 	if l.acct != nil {
 		account = l.acct.model()
 	}
+	settings := l.st.model(l.opts.Version)
+	if l.rem != nil {
+		l.rem.settings(settings)
+	}
+	if d := l.opts.Desktop; d != nil {
+		settings.Desktop = d.model(l)
+	}
 	return &ui.Model{
 		Sidebar:    sidebar.Get,
 		Current:    l.current,
@@ -302,7 +333,7 @@ func (l *Live) Model() *ui.Model {
 		DeleteFilter:   l.deleteFilter,
 		EditFilter:     l.editFilter,
 		Account:        account,
-		Settings:       l.st.model(l.opts.Version),
+		Settings:       settings,
 		TagSuggestions: l.tagSuggestions,
 
 		SetGrouping:  l.setGrouping,
@@ -316,6 +347,7 @@ func (l *Live) Model() *ui.Model {
 
 		Calendar: l.cal.model(),
 		Batch:    l.batchModel(),
+		Actions:  l.actions,
 	}
 }
 

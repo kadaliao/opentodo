@@ -133,4 +133,23 @@ type Model struct {
 	// Calendar is the 日历 module (calendar_model.go); nil shows a
 	// placeholder for it.
 	Calendar *CalendarModel
+
+	// Actions, when given, are filled in by the shell as it is made: what
+	// it does when asked from outside its controls (a notification
+	// clicked, a global shortcut).
+	Actions *ShellActions
+}
+
+// ShellActions are what the shell does when asked from outside its
+// controls. Call them on the main thread (in a handler, or through
+// Context.Post); they are nil until the shell is made, and again once it
+// goes.
+type ShellActions struct {
+	// Open shows what a search result's ID names ("task:<id>", a view's
+	// ID) as a click on the result does: a task opened in the view it
+	// lives in. 设置 closes first.
+	Open func(id string)
+	// AddTask puts the cursor in the quick-add field: the chosen view's,
+	// or 收集箱's when the view adds none (a module, 已完成).
+	AddTask func()
 }

@@ -79,7 +79,7 @@ func Sidebar(p SidebarProps) mui.Element {
 	var search mui.Element
 	panel := mui.Column().Style(sidebarPanel).Label("侧栏")
 	panel.Children(func() {
-		// 搜索 (⌘F).
+		// 搜索, with its shortcut where there are keys to press it on.
 		mui.Box().Style(s.Padding(10, 10, 8, 10), s.NoShrink(true)).Children(func() {
 			mui.Row().Style(searchBox).Children(func() {
 				Icon("search", 14, TextSecondary)
@@ -87,7 +87,9 @@ func Sidebar(p SidebarProps) mui.Element {
 				if p.OnSearchFocus != nil {
 					in.OnFocus(p.OnSearchFocus)
 				}
-				mui.Text(shortcutLabel("F")).Style(s.FontSize(m.Sub+1), s.TextColor(TextTertiary), s.NoWrap(true))
+				if hint := shortcutHint("F"); hint != "" {
+					mui.Text(hint).Style(s.FontSize(m.Sub+1), s.TextColor(TextTertiary), s.NoWrap(true))
+				}
 			})
 		})
 		mui.Shortcut(mui.Cmd, mui.KeyF, func() { search.Focus() })

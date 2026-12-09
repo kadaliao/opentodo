@@ -27,6 +27,9 @@ type TaskListProps struct {
 	OnToggle func(taskID string)
 	// OnQuickAdd adds a task from the quick-add field's text.
 	OnQuickAdd func(text string)
+	// FocusAdd, when given, is set to what 新建任务 does (the cursor in
+	// the quick-add field), for the shell's AddTask.
+	FocusAdd *func()
 	// OnBack, when set, puts a back button before the title (the phone's
 	// stack).
 	OnBack  func()
@@ -128,6 +131,9 @@ func TaskList(p TaskListProps) mui.Element {
 	}
 	if !p.Phone {
 		mui.Shortcut(mui.Cmd, mui.KeyN, newTask)
+	}
+	if p.FocusAdd != nil {
+		*p.FocusAdd = newTask
 	}
 	var preview func(string) QuickAddPreview
 	var rowMenu func(t TaskRow) func(*mui.Menu)
