@@ -83,6 +83,23 @@ func TaskList(p TaskListProps) mui.Element {
 		}
 		return out
 	}
+	if ld != nil {
+		// Picked tasks drag together: the open ones shown.
+		ld.open = func() []string {
+			var out []string
+			for _, sec := range mui.Untrack(page.Get).Sections {
+				if sec.Title != "" && folded.Has(mui.Untrack(page.Get).ID+"/"+sec.ID) != sec.Collapsed {
+					continue
+				}
+				for _, t := range sec.Tasks {
+					if !t.Done {
+						out = append(out, t.ID)
+					}
+				}
+			}
+			return out
+		}
+	}
 	batch := batchOf(p.Model)
 	open := func(id string) {
 		// Ctrl / Shift pick (多选); a plain click opens, and stops picking.

@@ -200,9 +200,12 @@ func (ly *layouts) lane(viewID string, index int) (domain.ViewRef, domain.Timeli
 	return v, tl.Lanes[index], true
 }
 
-// place puts tasks dragged on the timeline on the lane, starting day days
-// from today: a bar moves by whole days keeping its time and span, a task
-// without a date goes on that day; each takes on what the lane stands for.
+// place puts tasks dragged on the timeline on the lane: the dated ones
+// move days days (the lead's move: picked tasks move together, keeping
+// their time and span), the ones without a date go on day (an offset from
+// today); each takes on what the lane stands for. Finished tasks, and
+// ones the lane can't take (another list's, on a section's lane), stay
+// (TimelineDragMath.placement).
 func (ly *layouts) place(viewID string, ids []string, lane, days, day int) {
 	l := ly.l
 	_, ln, ok := ly.lane(viewID, lane)
@@ -210,24 +213,39 @@ func (ly *layouts) place(viewID string, ids []string, lane, days, day int) {
 		return
 	}
 	target := ln.Target
-	to := l.today().AddDays(day)
+	var moving []string
 	for _, t := range l.tasksOf(ids) {
-		shift := 0
-		if due, ok := t.DueDate.Get(); ok {
-			shift = due.DaysTo(to)
+		if t.Status != domain.TaskStatusOpen {
+			continue
 		}
-		id := t.ID
-		l.write(func(ctx context.Context) error {
-			return l.repo.PlaceOnTimeline(ctx, []string{id}, shift, to, target)
-		}, nil)
+		if g, ok := target.Get(); ok && !g.Takes(t) {
+			continue
+		}
+		moving = append(moving, t.ID)
 	}
+	if len(moving) == 0 {
+		return
+	}
+	to := l.today().AddDays(day)
+	l.write(func(ctx context.Context) error {
+		return l.repo.PlaceOnTimeline(ctx, moving, days, to, target)
+	}, nil)
 }
 
-// unschedule takes the date off tasks dropped on 无日期.
+// unschedule takes the date off the open tasks dropped on 无日期.
 func (ly *layouts) unschedule(ids []string) {
 	l := ly.l
+	var dated []string
+	for _, t := range l.tasksOf(ids) {
+		if t.Status == domain.TaskStatusOpen && t.DueDate.OK {
+			dated = append(dated, t.ID)
+		}
+	}
+	if len(dated) == 0 {
+		return
+	}
 	l.write(func(ctx context.Context) error {
-		return l.repo.DropInto(ctx, ids, domain.DateTarget(domain.None[domain.Day]()), map[string]float64{})
+		return l.repo.DropInto(ctx, dated, domain.DateTarget(domain.None[domain.Day]()), map[string]float64{})
 	}, nil)
 }
 

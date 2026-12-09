@@ -250,6 +250,7 @@ func TimelineView(p TaskListProps) mui.Element {
 		if p.Phone {
 			mui.Box().Style(s.Height(TabBarSpace), s.NoShrink(true))
 		}
+		layoutBatch(p, func() []string { return timelineOrder(mui.Untrack(tv.data.Get)) }, m)
 	})
 	tv.newTaskPanel()
 	return col
