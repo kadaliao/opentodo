@@ -84,11 +84,31 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 
 | 功能 | 现状 | 打算 |
 |---|---|---|
-| 定时提醒（Android） | MyGo 的通知只能立即弹 | Kotlin 原生模块，用 AlarmManager |
-| 通知上的“完成”“稍后提醒” | 没有 | Android 在原生模块里做；Windows / Linux 先不做 |
-| 定时提醒（Windows / Linux） | 同上 | 应用开着时用计时器到点弹（常驻托盘），和 Flutter 版一样 |
+| 定时提醒（Android） | MyGo 的通知只能立即弹 | Kotlin 写的插件，用 AlarmManager，见下面“Android 上应用没运行时的提醒” |
+| 通知上的“完成”“稍后提醒” | 没有 | Android 在插件里做；Windows / Linux 先不做 |
+| 定时提醒（Windows / Linux） | 同上 | 数据层的 `TimerReminderBackend`（`reminder_timer_backend.go`）：应用开着时计时器到点弹（常驻托盘）；待发的存在 `key_values`，应用没开、电脑睡着时到期的，下次启动或醒来时补弹一次（只补 12 小时以内的）。应用层还没接 |
+| 专注结束的通知 | 同上 | `TimerFocusEndNotifier`（`focus_end_notifier.go`），同样靠计时器 |
 | Android 桌面小组件 | 没有 | 原生模块，后做 |
 | 系统符号图标（`sf:<名字>`） | SF Symbols 只能在苹果平台用 | 已做：Swift 版图标选择器里的每个符号都对应到 Lucide（`icons/icons.go`），对应不上的画通用的清单图标 |
+
+### Android 上应用没运行时的提醒（打算，还没做）
+
+照 MyGo v1.0.0-beta.9 自带的文档（`docs/native-modules.md`、`docs/mobile/plugins.md`、`docs/mobile/README.md`、`docs/native.md`、`docs/configuration.md`）核对过的：
+
+- MyGo 的通知只能立即弹，没有定时、没有按钮；点击经 `App.OnNotificationClick(id)` 回来（在 `Run` 之前登记，启动应用的那一下也收得到）。
+- 原生代码有两种写法：类型化的原生模块（`//mygo:native` 的 Go 接口，`kotlin/` 下的 Android 库实现，`Native.context` 是应用的 Context），和 JSON 插件（`mygo-plugin.json` 的 `mobile.android`：`sources`、`class`、`permissions`、`dependencies`，还有 `application`：往清单的 `<application>` 里加元素；Go 用 `mygo.Native("<id>").Call(ctx, 方法, 参数, nil)` 调，Kotlin 用 `PluginHost.emit` 发事件、`requestPermissions` 申请权限）。**只有 JSON 插件的文档写了怎么往清单里加组件**，`BroadcastReceiver` 必须登记在清单里，所以用 JSON 插件。
+- `android.permissions`（`mygo.config`）在 INTERNET 和通知之外再声明清单权限。
+- 进后台是 `Power.OnSuspend`，回来是 `"resume"` 和 `App.OnActivate`；系统可能在后台把应用结束掉。官方 `background` 插件（WorkManager）能在应用没开时“由系统找时间”跑 Go 代码，不准时，不能代替闹钟。
+
+做法：
+
+1. Go 侧写一个 `ReminderBackend`，每个方法转成插件调用。`ReminderController` 交下来的 `ScheduledReminder` 就是 Kotlin 要的全部：`id`（31 位，直接当通知 id 和 PendingIntent 的 requestCode）、`at`（毫秒时刻，交给 `setExactAndAllowWhileIdle(RTC_WAKEUP, …)`，没有精确闹钟权限时用 `setAndAllowWhileIdle`，会晚几分钟）、`title`、`body`（文字已按 Swift 版定好，Kotlin 不拼）、`kind`、`taskId`。另外交：按钮标题 `ReminderDoneTitle`、`ReminderSnoozeTitle`，分组 `ReminderThreadFor(kind)`，稍后提醒的分钟数（`AppSettings.SnoozeMinutes`，改了要再交），宽限 `DefaultReminderGrace`。`Pending` 由 Kotlin 从自己存的表里读。
+2. Kotlin 把待发列表存进 SharedPreferences（闹钟在重启后全丢，要靠它重排）。到点的 receiver：从表里删掉这条，`NotificationManager.notify(id, …)` 弹出；任务的通知带“完成”“稍后提醒”两个按钮，习惯、倒数日、周回顾的不带。点通知本身打开应用，带上 `ReminderNotificationID` 格式的 id。
+3. receiver 里跑不了 Go（文档没说 receiver 被系统拉起时 Go 运行时会不会跟着起来），所以按钮和点击都先记进一个队列：“完成”记下并收起通知；“稍后提醒”记下，同时 Kotlin 自己按交下来的分钟数再排一个闹钟。应用下次运行时，**在 `ReminderController.Start` 之前**经插件取走队列：稍后提醒写进 `Snoozes.Put`（不写的话控制器会把那个闹钟当多余的取消），“完成”走 `ReminderController.Handle` 或 `RunReminderAction`，点击用 `ReminderResponseForNotification` 转成打开的响应。
+4. 开机：清单里登记 `BOOT_COMPLETED` 的 receiver（`android.permissions` 加 `RECEIVE_BOOT_COMPLETED`，精确闹钟再加 `SCHEDULE_EXACT_ALARM`），从表里把闹钟全部重排；开机时已经过点的，和桌面一样只补弹 12 小时以内的、每条一次，更早的丢掉。时区变了要等应用下次运行重排（和 Swift 版一样，`at` 是时刻）。
+5. 已知限制和 Swift 版、Flutter 版一样：任务在别的设备上完成后，这台要等应用运行、同步之后才取消它的提醒。
+
+动手前先在模拟器上试两件文档没写的事：插件的 `application` 能不能放 `<receiver>`（文档的例子是 `<service>`），以及 MyGo 的 `App.OnNotificationClick` 收不收得到 Kotlin 自己弹的通知的点击（收得到就不用经队列）。
 
 ## 6. 做到哪了
 
@@ -109,7 +129,8 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 界面：日历、看板、时间线 | 未开始 | |
 | 界面：效率模块、设置、账号 | 未开始 | |
 | AI 助手 | 未开始 | |
-| 提醒、托盘、全局快捷键 | 未开始 | |
+| 提醒：数据层 | 完成 | `ReminderBackend`（加测试用的 `MemoryReminderBackend`）、`ReminderScheduler`、`ReminderController`、`ReminderActions`（稍后提醒、完成、`RunReminderAction`）；没有定时能力的平台用 `TimerReminderBackend`，专注结束用 `TimerFocusEndNotifier`。`ReminderTests.swift` 18 条全移植，计时器另有测试（假时钟，不睡） |
+| 提醒（应用层）、托盘、全局快捷键 | 未开始 | |
 | 打包发布 | 未开始 | |
 
 ## 7. 踩过的坑
