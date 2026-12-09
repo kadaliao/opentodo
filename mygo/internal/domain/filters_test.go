@@ -1,10 +1,6 @@
 // Ported from apple/OpenTodoKit/Tests/OpenTodoDomainTests/FiltersTests.swift
 // (itself from `app/test/filters_test.dart`), plus byte-for-byte checks of
 // the stored JSON against what the Dart version writes.
-//
-// Two checks need Views.swift (quickAddDefaults, buildSections, openCount,
-// viewTitle), which isn't ported yet: they are here as skipped tests
-// holding the Swift expectations, to fill in when views.go exists.
 
 package domain
 
@@ -179,45 +175,35 @@ func TestFiltersQuickAddHints(t *testing.T) {
 	expectEqual(t, vague.ListID, None[string]())
 	expectEqual(t, vague.Date, None[Day]())
 
-	t.Run("quickAddDefaults", func(t *testing.T) {
-		// Needs Views.swift's quickAddDefaults (not ported yet). The Swift
-		// test goes on:
-		//
-		//	let d = quickAddDefaults(.filter("f"), today, [
-		//	    "f": rule([cond(.list, ["work"]), cond(.tag, ["会议"])]),
-		//	])
-		//	#expect(d.listId == "work")
-		//	#expect(d.tags == ["会议"])
-		//	#expect(quickAddDefaults(.filter("gone"), today).listId == inboxListId)
-		t.Skip("needs views.go (Views.swift: quickAddDefaults)")
+	d := QuickAddDefaultsFor(FilterView("f"), today, map[string]FilterRule{
+		"f": rule([]FilterCondition{cond(FilterFieldList, []string{"work"}, false), cond(FilterFieldTag, []string{"会议"}, false)}, true),
 	})
+	expectEqual(t, d.ListID, "work")
+	expectStrings(t, d.Tags, "会议")
+	expectEqual(t, QuickAddDefaultsFor(FilterView("gone"), today, nil).ListID, InboxListID)
 }
 
 // filters.filterView: a filter view groups by date, then later and
 // undated; finished ones last
 func TestFiltersFilterView(t *testing.T) {
-	// Needs Views.swift's buildSections, openCount and viewTitle (not
-	// ported yet). The Swift test:
-	//
-	//	let rules = ["f": FilterRule()]
-	//	let all = tasks + [
-	//	    makeTask("很久以后", due: "2027-03-01"),
-	//	    makeTask("做完了", due: "2026-11-15", status: .done, completedAt: 5),
-	//	]
-	//	#expect(shape(buildSections(view: .filter("f"), tasks: all, lists: [:], now: testNow, filters: rules)) == [
-	//	    sec("已过期", ["过期"]),
-	//	    sec("今天, 周日", ["跨周末", "今天", "早上"]),
-	//	    sec("明天, 周一", ["明天"]),
-	//	    sec("11月18日, 周三", ["下周三"]),
-	//	    sec("以后", ["下月", "很久以后"]),
-	//	    sec("无日期", ["没日期"]),
-	//	    sec("已完成", ["做完了"]),
-	//	])
-	//	#expect(openCount(.filter("f"), all, testNow, rules) == 9)
-	//	// A filter that isn't there lists nothing.
-	//	#expect(openCount(.filter("gone"), all, testNow, rules) == 0)
-	//	#expect(viewTitle(.filter("gone"), [:]) == "过滤器")
-	t.Skip("needs views.go (Views.swift: buildSections, openCount, viewTitle)")
+	rules := map[string]FilterRule{"f": NewFilterRule()}
+	all := append(filtersTasks(),
+		makeTask("很久以后", taskOpts{due: "2027-03-01"}),
+		makeTask("做完了", taskOpts{due: "2026-11-15", status: TaskStatusDone, completedAt: Some[int64](5)}),
+	)
+	expectStrings(t, shape(BuildSections(FilterView("f"), all, nil, testNow, ViewOptions{Filters: rules}, testZone)),
+		sec("已过期", "过期"),
+		sec("今天, 周日", "跨周末", "今天", "早上"),
+		sec("明天, 周一", "明天"),
+		sec("11月18日, 周三", "下周三"),
+		sec("以后", "下月", "很久以后"),
+		sec("无日期", "没日期"),
+		sec("已完成", "做完了"),
+	)
+	expectEqual(t, OpenCount(FilterView("f"), all, testNow, rules), 9)
+	// A filter that isn't there lists nothing.
+	expectEqual(t, OpenCount(FilterView("gone"), all, testNow, rules), 0)
+	expectEqual(t, ViewTitle(FilterView("gone"), nil, nil), "过滤器")
 }
 
 // filters.describe: describeValues

@@ -1,7 +1,7 @@
 // Ported from apple/OpenTodoKit/Tests/OpenTodoDomainTests/OrderingTests.swift
 // (itself from `app/test/ordering_test.dart`), both its suites. The second
 // ("Orders following what's shown") checks OrdersFollowing and Moving,
-// which are Views.swift's (ordering_support.go until that is ported).
+// which are Views.swift's (views.go).
 
 package domain
 
