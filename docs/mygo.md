@@ -11,8 +11,12 @@ Windows、Linux、Android 的客户端，用 [MyGo](https://github.com/egoist/my
 ```
 mygo/
   main.go                入口：打开数据库、令牌存储、本机设置、同步控制器，第一次启动放欢迎清单，开主窗口；退出时先停同步再关库
-  mygo.json              应用名、包名、版本（Android 包名 com.liaoxingyi.opentodo，其余平台 com.liaoxingyi.opentodo.mygo）
-  resources/icon.png     图标（和 Swift 版同一张）
+  mygo.json              应用名、包名、版本（Android 包名 com.liaoxingyi.opentodo，其余平台 com.liaoxingyi.opentodo.mygo）、各平台的打包设置
+  resources/icon.png     图标（和 Swift 版同一张，scripts/make_icons.swift 生成）
+  resources/linux/       Linux 包里的图标（各种尺寸）和 AppStream 元数据
+  locales/               安装程序、版本信息、.desktop 的英文名字和说明（应用本身只有中文：main.go 的 SetLanguages）
+  packaging/             Windows 安装程序的补充（卸载时可选删数据）、Android 自适应图标的前景、AUR 的 PKGBUILD 模板
+  scripts/               release.sh（打包发布，第 9 节）、make_icons.swift
   internal/domain/       规则，纯函数：照 OpenTodoDomain 逐个文件移植，不引用 MyGo
   internal/data/         数据库、仓库、codec、同步引擎：照 OpenTodoData 移植，不引用 MyGo
   internal/alarms/       Android 的提醒：Kotlin 插件（AlarmManager、开机重排、通知上的按钮）和它的 data.ReminderBackend
@@ -44,6 +48,7 @@ mygo/
     timeline.go          时间线：泳道和任务条（PackRows）、顶上的日子、时间线选项，拖动、拖边、无日期、点空白处新建写库
     tokens.go            令牌存储：系统的凭据库（mygo.Secrets），没有时放库里
     undo.go              最近一条提示的撤销，Ctrl+Z
+    updates*.go          自动更新（Windows、Linux）：检查、下载、重启的状态机（updates.go），从 GitHub Release 找清单（_github），MyGo 的更新器（_system），“设置 › 关于”上显示的字（_view）
   internal/ui/           界面（MyGo 的原生 UI），只认 viewmodel.go 里的普通结构体和 Model 上的函数
     account.go           账号页（登录表单、登录后的摘要）、重新登录的对话框
     assistant_*.go       AI 助手：面板（_panel，电脑是窗口上的浮层，手机是整页）、结果卡片 / 确认 / 建议 / 错误卡片（_cards）、入口、Ctrl+K 和今日计划卡片（_host）、手机上标签栏上面的“问点什么…”（_bar）、“设置 › AI 助手”（_settings），接口（_model）
@@ -69,6 +74,7 @@ mygo/
     settings.go          设置：桌面是窗口上的一张表（通用、任务、通知、AI 助手、账号、关于六个标签），手机是推进来的页面；外观
     settings_system.go   设置里和系统有关的行：系统通知、闹钟和提醒（Android）、后台运行、快速添加的快捷键
     settings_spans.go    “设置 › 任务”的时间段默认时长
+    settings_updates.go  “设置 › 关于”的软件更新，自己查到新版本时的提示条
     actions.go           外面叫外壳做的事（Model.Actions）：点通知打开任务、托盘和快捷键的快速添加
     back.go              系统返回键和返回手势：只在有地方可退时由应用接（外壳、推进来的页面各自接），根上交给系统
     ime.go               输入法还在组合的字：回车、保存类按钮、手机上从任务返回之前先并进值里
@@ -190,6 +196,7 @@ go vet ./... && go test ./...                 # 改完都要跑
 go tool mygo dev                              # 在这台 Mac 上开着看（改了自动重启）
 go tool mygo build -platform windows/amd64,linux/amd64 -skip-installer
 go tool mygo build -platform android/arm64    # 要 Android SDK 和 NDK
+cd .. && mygo/scripts/release.sh --dry-run     # 打全部安装包，不发布（第 9 节）
 ```
 
 桌面三个平台在 Mac 上直接交叉编译，不需要 Windows 或 Linux 机器。
@@ -303,7 +310,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 提醒：数据层 | 完成 | `ReminderBackend`（加测试用的 `MemoryReminderBackend`）、`ReminderScheduler`、`ReminderController`、`ReminderActions`（稍后提醒、完成、`RunReminderAction`）；没有定时能力的平台用 `TimerReminderBackend`，专注结束用 `TimerFocusEndNotifier`。`ReminderTests.swift` 18 条全移植，计时器另有测试（假时钟，不睡） |
 | 提醒（应用层）、托盘、全局快捷键 | 完成 | 提醒接进应用（各平台）：到点弹通知、点通知打开任务、醒来补弹、“设置 › 通知”的系统通知一行；Windows、Linux：关窗口留在托盘（托盘菜单）、开机时启动、单实例、快速添加的全局快捷键（默认关）；Android：AlarmManager 插件（应用没开也弹、开机重排、“完成”“稍后提醒”），2026-12-09 在模拟器上验证过（第 8 节）；侧栏搜索的快捷键提示按平台写（⌘F / Ctrl+F / 手机不写）。专注结束的通知（应用开着时）；Android 12 起没允许精确闹钟时“设置 › 通知”里的“闹钟和提醒”一行。没做：Windows / Linux 通知上的按钮（MyGo 的通知没有按钮） |
 | Android 实机 | 模拟器上走过一遍 | 2026-12-09 在模拟器上把各页走了一遍（第 8 节）：系统返回键和返回手势、输入法组合中的字（回车、保存类按钮、从任务返回）、键盘弹出时藏标签栏、深色时系统栏一圈、系统字体大小、手机上看板翻到“添加分组”、时间线在泳道下面也能横划、后台被系统结束后回到原处、同步（本地服务端）、提醒全部 8 步。没做：搜索跟着输入法组合中的字实时出结果（MyGo 读不到组合中的字）；平板只看了布局 |
-| 打包发布 | 未开始 | |
+| 打包发布 | 准备好，没发过 | 第 9 节：`scripts/release.sh`（`--dry-run` 走通）做 Windows 安装程序和免安装版、Linux 的 tar.gz / deb / rpm / AUR、Android 每种 CPU 的 APK 和 AAB、`SHA256SUMS`、签名的更新清单；“设置 › 关于”的软件更新（Windows、Linux）；图标由脚本生成；网站下载区等 Release 里有文件才显示。没做：Windows 代码签名（要证书）、GitHub Actions 没跑过、真机上的安装和升级没试过 |
 
 ## 7. 踩过的坑
 
@@ -364,6 +371,12 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - `DynamicOn` 的键要能比较：带切片的结构体（一个回合、回顾的数字）先用 `reflect.DeepEqual` 换成版本号（`ui/assistant_panel.go` 的 `versionOf`），按版本号重建、里面 `Untrack` 读值。
 - `DialogBase` 的 open 信号：点外面或 Esc 会把它设成 false；要拦住（确认还在等时先当成“取消”）就在 `Watch` 里马上设回 true。
 - `s.Padding` 里给了函数（跟着窗口高度变的）就不能再给别的值，会 panic：只把会变的那一边写成 `s.PaddingTop(func…)`。
+- 安装程序的语言来自 i18n 目录：`mygo.json` 有 `"i18n"` 且 `locales/en.json` 有 `mygo.appName`、`mygo.appDescription`，安装程序才有中文和英文两种，版本信息也才有两套；但这样应用会跟着系统语言选英文目录，`main.go` 用 `App.SetLanguages("zh-Hans")` 定成中文。`locales/catalog_gen.go` 由 `go tool mygo generate` 生成，要提交。
+- MyGo 的安装程序结束页只有“运行”和“桌面快捷方式”，加不了“开机时启动”的勾：开机启动用应用里的开关，卸载程序会把它删掉。
+- `-platform android` 只出一个全部 CPU 的 APK（89 MB）加 AAB；每种 CPU 一个 APK 要分别 `-platform android/arm64`、`android/arm` 编。MyGo 不开 R8 / 混淆，dex 压缩后 0.6 MB，不值得自己加。
+- `keytool -storepass:env` 读的变量要先 `export`；脚本里把 keytool 的输出全丢掉时，失败了也不出声，看 `set -e` 停在哪。
+- `release.sh` 在 `set -o pipefail` 下，`shasum ./*.delta` 这种没匹配到文件的通配会让整个脚本静悄悄地退出：算校验和时 `shopt -s nullglob`。
+- 更新清单里的说明是 `CHANGELOG.md` 那一节的原文：现在的更新记录是按 macOS 写的，发 Windows、Linux 前那一节要写成各平台都看得懂的。
 
 ## 8. Android 实机验证
 
@@ -391,3 +404,93 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - **横屏和平板**：`settings put system user_rotation 1` 变成两栏；`wm size 1600x2560` + `wm density 240` 变成三栏，任务栏不挡内容。看完 `wm size reset`、`wm density reset`。
 
 看到了没修的：对话框关掉后，打开它的按钮上又出现焦点框（触屏上不该有，MyGo 的）；专注结束的通知只在应用开着时弹；模拟器上的帧时间不准（`app_time_stats` 偶尔几百毫秒），卡不卡要到真机上看。
+
+## 9. 打包和发布
+
+`mygo/scripts/release.sh` 一次做出 Windows、Linux、Android 的安装包、校验和、自动更新用的文件，放进 `mygo/build/release/`（不进仓库）。macOS 版仍然是 `apple/scripts/release.sh`。
+
+```sh
+mygo/scripts/release.sh --dry-run   # 全部做一遍，不发布：缺的密钥临时造一个，用完删掉；工作区有改动也行
+mygo/scripts/release.sh             # 正式打包：密钥都要有
+mygo/scripts/release.sh --publish   # 打包后传到 GitHub Release v<版本>（和 DMG 同一个）
+```
+
+### 版本
+
+- **版本号**是 `apple/project.yml` 的 `MARKETING_VERSION`：所有平台一个版本、一份 `CHANGELOG.md`、一个 GitHub Release。`mygo.json` 里的 `version` 只给开发时的构建用；打包在一份树的拷贝上做，拷贝里的 `mygo.json` 换成这次的版本号。
+- **构建号**是提交数（`git rev-list --count HEAD`），和 Swift 版一样；它就是 Android 的 `versionCode`，只会变大。
+- **同一个版本两边都发**：先跑 `apple/scripts/release.sh --publish`（它建 Release、成为“最新”、更新 Homebrew），再跑这里的 `--publish`，把文件传进同一个 Release。只发 MyGo 版时，脚本自己建 Release，但标成**不是最新**（`--latest=false`），免得 Homebrew 的 cask 去找一个没有 DMG 的“最新版”。
+- 所以“最新的 Release”不一定有 Windows、Linux、Android 的文件：应用检查更新（`updates_github.go`）和网站的下载区（`site/main.js`）都是在最近 30 个 Release 里找**带着这个平台文件的最新一版**，不用 `releases/latest`。
+
+### 产物
+
+| 文件 | 是什么 |
+|---|---|
+| `opentodo-setup-<版本>-amd64.exe` | Windows 安装程序（NSIS）：装给当前用户（`%LOCALAPPDATA%\Programs\OpenTodo`，不要管理员），开始菜单、可选的桌面快捷方式、“设置 › 应用”里能卸载；中文和英文；升级直接装在原处（先关掉正在运行的），数据不动 |
+| `opentodo-<版本>-windows-amd64-portable.zip` | 免安装版：解压就能用，数据照样在 `%AppData%\OpenTodo`；能自己更新（文件夹能写的话） |
+| `opentodo-<版本>-windows-amd64.tar.gz`、`update-windows-amd64.json`、`install.ps1` | 自动更新用的包和清单（签了名），一行命令安装的脚本 |
+| `opentodo_<版本>_amd64.deb`、`opentodo-<版本>-1.x86_64.rpm` | 装在 `/opt/opentodo`，命令 `/usr/bin/opentodo`，依赖只有 GTK 4.14 以上；由软件包管理器更新，应用里不自己更新 |
+| `opentodo-<版本>-linux-amd64.tar.gz`、`install.sh`、`update-linux-amd64.json` | `sh install.sh` 装在 `~/.local/opentodo.app`，命令在 `~/.local/bin`；能在应用里自己更新；`sh install.sh --uninstall` 卸载（数据留着） |
+| `aur/PKGBUILD` | AUR 的 `opentodo-bin`：从 Release 下载上面的 tar.gz，校验和已经填好（模板 `packaging/linux/aur/PKGBUILD.in`） |
+| `pkgbuild/` | MyGo 生成的 PKGBUILD（`makepkg` 本地装），不发 |
+| `opentodo-<版本>-arm64-v8a.apk`、`-armeabi-v7a.apk` | Android 8 起，每种 CPU 一个（约 30 MB；一个包全装的要 89 MB）。x86_64 只在 AAB 里 |
+| `store/opentodo-<版本>.aab` | 给应用商店的 AAB（四种 CPU），不传到 GitHub |
+| `SHA256SUMS` | 所有发布的文件；和 DMG 同一个 Release 时合进原来那份 |
+
+### 密钥（都不进仓库）
+
+从环境变量读，或者放在 `~/.config/opentodo/release.env`（脚本会 `source` 它）：
+
+| 变量 | 用途 |
+|---|---|
+| `MYGO_UPDATER_PRIVATE_KEY` | 给更新包签名的私钥（`go tool mygo keygen` 生成，ed25519）；公钥写进 `mygo.json` |
+| `OPENTODO_ANDROID_KEYSTORE`、`OPENTODO_ANDROID_KEY_ALIAS`（默认 `upload`） | Android 的上传密钥库（路径） |
+| `MYGO_ANDROID_KEYSTORE_PASSWORD`、`MYGO_ANDROID_KEY_PASSWORD` | 它的两个密码 |
+| `WINDOWS_SIGN_COMMAND` 或 `WINDOWS_CERTIFICATE_FILE` + `MYGO_WINDOWS_CERTIFICATE_PASSWORD` | Windows 代码签名，可选：前者是一条签 `%1` 的命令（比如 Azure Trusted Signing 的 `signtool sign … %1`），后者是 .pfx（在 Mac 上要 `brew install osslsigncode`）。签的是 exe、卸载程序和安装程序 |
+
+第一次正式发布前，只有维护者能做的几件事：
+
+```sh
+# 1. 更新用的密钥：私钥放进 release.env（和 GitHub 的 secret），公钥提交
+cd mygo && go tool mygo keygen -o ~/.config/opentodo/update-keys
+#    mygo.json 加上（publicKey 填 mygo-update.pub 的内容）：
+#    "updates": { "publicKey": "<公钥>", "github": "kadaliao/opentodo" }
+#    有了这一块，正式构建才会检查更新；开发构建不检查（mygo dev 时 MyGo 自己关掉）
+
+# 2. Android 上传密钥库（一辈子用这一个，丢了就换不了签名，要备份）
+keytool -genkeypair -keystore ~/.config/opentodo/upload.jks -storetype PKCS12 \
+  -alias upload -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=OpenTodo"
+```
+
+上 Google Play 时用“Play 应用签名”：Play 保管真正的签名密钥，这把只是上传密钥。GitHub 上的 APK 也是用它签的，所以从 GitHub 装的和从 Play 装的签名不同，不能互相覆盖安装。
+
+### 没签名的地方
+
+- **Windows** 安装程序和 exe 暂时没有代码签名：SmartScreen 第一次会说“Windows 已保护你的电脑”，要点“更多信息 › 仍要运行”；用的人多了（同一个文件被下载的次数）才会慢慢不再提示。买证书或开 Azure Trusted Signing 后，设好上面的变量就会签。
+- **Linux** 的 deb、rpm 没有 GPG 签名（不是从软件源装的，`apt install ./文件` 不验）；校验靠 `SHA256SUMS`。
+- **更新包**都签了名（ed25519），签名对不上的应用不装。
+
+### 自动更新（`internal/app/updates*.go`、`internal/ui/settings_updates.go`）
+
+- 用 MyGo 的 `mygo.Updater`，换了它的来源：`GitHubUpdates` 在 Release 列表里找带着 `update-<平台>.json` 的最新一版（API 被限流时退回 `releases/latest/download/…`）。下载、验签名、替换、重启都是 MyGo 做的。
+- 启动 10 秒后查一次，之后每 24 小时；“设置 › 关于 › 软件更新”能手动查、下载并安装（有进度条）、重新启动，“自动检查更新”能关（存在 `key_values` 的 `updates.autoCheck`）。自己查到新版本时弹一次提示条，“查看”打开“关于”。自己查失败了不出声，手动查才说。
+- 不自己更新的：Android（没有这一块）、开发构建、没有 `updates` 配置的构建（都不显示“软件更新”）；装在不能写的文件夹的（`.deb`、`.rpm` 装在 `/opt`）显示“由系统的软件包管理器更新”。
+- 测试对着本地的 `httptest` 服务器（`updates_github_test.go`）和假的更新器、假的计时器（`updates_test.go`），不联网。
+
+### 图标
+
+`swift mygo/scripts/make_icons.swift` 从 Swift 版画图标的代码生成所有平台的图标：`resources/icon.png`（Windows 的 .ico 和 Android 的图标由 MyGo 从它做）、托盘的 `internal/app/tray.png`、Android 自适应图标的前景 `packaging/android/icon-foreground.png`、Linux 的 `resources/linux/share/icons/hicolor/*/apps/opentodo.png`。改了图标重跑它。
+
+### 各平台怎么验
+
+- Windows：`7zz l` 看安装程序里的文件；版本资源、清单、图标用任何能读 PE 资源的工具看（中文、英文两套版本信息，DPI 感知 PerMonitorV2）。真机上要试：安装、开始菜单、开机启动、升级时数据还在、卸载时勾不勾“同时删除”。
+- Linux：在容器里 `desktop-file-validate`、`appstreamcli validate --no-net`，`apt install ./…deb`；Arch 上 `makepkg` 加 `namcap`（容器里要在 `pacman.conf` 写 `DisableSandbox`）。
+- Android：脚本自己跑 `apksigner verify` 和 `aapt2 dump badging`，核对包名、versionCode、minSdk、权限、签名的证书。
+
+### 以后再做
+
+- AppImage、Flatpak（Flathub）：要单独的打包配置和沙盒权限（通知、托盘、凭据库）。
+- windows/arm64、linux/arm64。
+- Windows 的 winget、Scoop 清单；Linux 的软件源（apt / dnf 仓库）。
+- Google Play 上架（商店图、隐私说明、内容分级）和 F-Droid。
+- GitHub Actions（`.github/workflows/mygo-release.yml`）还没跑过：推标签或手动运行时只打包、挂在那次运行上，不发布。

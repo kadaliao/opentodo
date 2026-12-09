@@ -1,0 +1,38 @@
+# Maintainer: Kada Liao
+#
+# The AUR package of OpenTodo's Linux build: the archive of the GitHub
+# release, as it is. mygo/scripts/release.sh writes it from PKGBUILD.in with
+# the version and the archive's checksum (mygo/build/release/aur/); push it,
+# with the .SRCINFO that `makepkg --printsrcinfo` writes, to the AUR's
+# opentodo-bin repository. The app keeps its data in ~/.config/OpenTodo.
+pkgname=opentodo-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='To-dos with lists, a calendar and reminders, synced between phone and computer'
+arch=('x86_64')
+url='https://github.com/kadaliao/opentodo'
+license=('AGPL-3.0-only')
+depends=('glibc' 'gtk4>=1:4.14' 'hicolor-icon-theme')
+optdepends=('gnome-keyring: or another Secret Service, to keep the sign-in in a keyring'
+            'xdg-desktop-portal: the quick-add shortcut on Wayland')
+provides=('opentodo')
+conflicts=('opentodo')
+options=('!strip' '!debug')
+source=("opentodo-$pkgver-linux-amd64.tar.gz::$url/releases/download/v$pkgver/opentodo-$pkgver-linux-amd64.tar.gz")
+sha256sums=('@SHA256@')
+noextract=("opentodo-$pkgver-linux-amd64.tar.gz")
+
+package() {
+	install -d "$pkgdir/opt/opentodo"
+	bsdtar -xf "$srcdir/opentodo-$pkgver-linux-amd64.tar.gz" -C "$pkgdir/opt/opentodo"
+	find "$pkgdir/opt/opentodo" -type d -exec chmod 755 {} +
+	find "$pkgdir/opt/opentodo" -type f -perm /111 -exec chmod 755 {} +
+	find "$pkgdir/opt/opentodo" -type f ! -perm /111 -exec chmod 644 {} +
+	install -d "$pkgdir/usr/bin"
+	ln -s /opt/opentodo/opentodo "$pkgdir/usr/bin/opentodo"
+	# The desktop entry of the archive, run from /usr/bin.
+	install -Dm644 "$pkgdir/opt/opentodo/opentodo.desktop" "$pkgdir/usr/share/applications/opentodo.desktop"
+	install -d "$pkgdir/usr/share"
+	cp -dR "$pkgdir/opt/opentodo/share/icons" "$pkgdir/usr/share/"
+	install -Dm644 -t "$pkgdir/usr/share/metainfo" "$pkgdir/opt/opentodo/share/metainfo/com.liaoxingyi.opentodo.metainfo.xml"
+}

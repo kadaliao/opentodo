@@ -11,14 +11,18 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
-	// MyGo's own strings (the keyboard's menus, the calendar's buttons,
-	// the system's alerts) in Chinese, as the app's.
-	_ "github.com/egoist/mygo/locales/zh-Hans"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/kadaliao/opentodo/mygo/internal/app"
 	"github.com/kadaliao/opentodo/mygo/internal/data"
 	"github.com/kadaliao/opentodo/mygo/internal/ui"
+
+	// The app's catalogs (locales/): Chinese, and the English name and
+	// description that the Windows installer, the file properties and the
+	// Linux desktop entry show. Its code links MyGo's own strings (the
+	// keyboard's menus, the calendar's buttons, the system's alerts) in
+	// Chinese; the app itself is in Chinese only (SetLanguages below).
+	_ "github.com/kadaliao/opentodo/mygo/locales"
 )
 
 // config is mygo.json, for the version 关于 shows.
@@ -69,8 +73,14 @@ func main() {
 	// (never the database).
 	aiKeys := app.OpenAIKeyStore()
 	appearance := app.LoadAppearance(ctx, db)
-	var cfg struct{ Version string }
+	var cfg struct {
+		Version string
+		Updates struct{ GitHub string }
+	}
 	_ = json.Unmarshal(config, &cfg)
+	// Windows and Linux update themselves from the GitHub releases, once
+	// the build has the update key (docs/mygo.md, 打包和发布); nil elsewhere.
+	updates := app.SystemUpdates(db, cfg.Updates.GitHub)
 
 	// Reminders: the controller over the platform's backend (docs/mygo.md,
 	// 提醒). A notification clicked, the one that launched the app
@@ -124,7 +134,7 @@ func main() {
 				app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, Version: cfg.Version,
 					Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places,
 					FocusSound: app.PlayFocusChime(reminders.Quiet),
-					AI:         app.AIOptions{Keys: aiKeys}})
+					AI:         app.AIOptions{Keys: aiKeys}, Updates: updates})
 			}),
 		})
 		if desk != nil {
@@ -144,12 +154,18 @@ func main() {
 		}()
 		// Reminders read the database and may ask for the permission.
 		go reminders.Start(ctx)
+		if updates != nil {
+			go updates.Start(ctx)
+		}
 	})
 	err = mygo.App.Run()
 	// Before the database closes: the reminders' controller, then its
 	// backend (Stop does both, in that order), and the end of a focus
 	// posts no more; Stop cancels a sync in progress and waits for the
 	// controller's goroutines.
+	if updates != nil {
+		updates.Stop()
+	}
 	reminders.Stop()
 	sync.Stop()
 	if err != nil {

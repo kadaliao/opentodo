@@ -662,6 +662,26 @@ kbd {
   font-size: 15px;
 }
 
+/* Windows、Linux、Android：发布里有这些文件时才显示 */
+.other-dl { margin: 56px auto 0; max-width: 820px; }
+.other-title { font-size: 21px; font-weight: 700; }
+.other-grid {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 14px;
+  margin-top: 20px;
+}
+.other {
+  flex: 1 1 220px; max-width: 264px;
+  padding: 20px 22px;
+  border-radius: 18px;
+  background: var(--mist);
+  text-align: left;
+}
+.other h4 { margin: 0; font-size: 17px; font-weight: 700; }
+.other-fine { margin-top: 4px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+.other-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; font-size: 15px; }
+.other-links a[hidden] { display: none; }
+.other-note { margin: 16px auto 0; max-width: 560px; color: var(--ink-2); font-size: 13px; }
+
 /* ---------- Footer ---------- */
 
 .footer {
