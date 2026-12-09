@@ -49,6 +49,8 @@ type SettingsModel struct {
 	NotificationsNote string
 	// Desktop is 通用's 后台运行 and 快速添加 (Windows, Linux); nil for none.
 	Desktop *DesktopSettings
+	// Updates is 关于's 软件更新 (settings_updates.go); nil for none.
+	Updates *UpdatesModel
 }
 
 // SettingsValues are what 设置 shows; each list's Checked choice is the one
@@ -134,11 +136,13 @@ type settingsHost struct {
 }
 
 func newSettingsHost(m *Model, isPhone func() bool) *settingsHost {
-	return &settingsHost{
+	h := &settingsHost{
 		m: m, isPhone: isPhone,
 		sheet: mui.NewSignal(false), tab: mui.NewSignal(settingsGeneral), phone: mui.NewSignal(0),
 		askSignOut: mui.NewSignal(false), signInAgain: mui.NewSignal(false),
 	}
+	h.announceUpdates()
+	return h
 }
 
 // enabled: the model has 设置 to show.
@@ -312,6 +316,7 @@ func (h *settingsHost) pane(t int) {
 	case settingsAbout:
 		appBadge(sm.Version, m)
 		aboutSection(sm, m, false)
+		updatesSection(sm.Updates, m)
 	}
 }
 

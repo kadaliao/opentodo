@@ -71,6 +71,9 @@ type Options struct {
 	// AI is the assistant's (assistant.go): where its settings and key are
 	// kept, the model's client.
 	AI AIOptions
+	// Updates is the app updating itself (updates.go), for 设置 › 关于;
+	// nil on phones, in development builds and in most tests.
+	Updates *Updates
 }
 
 // Live is the task screens' state over a database. Make it in a view.
@@ -118,6 +121,8 @@ type Live struct {
 	// nil without them (reminders.go).
 	actions *ui.ShellActions
 	rem     *reminderView
+	// updates is the updater's state (updates_view.go).
+	updates *mui.Signal[UpdateState]
 	// ai is the assistant, 今日计划 and 回顾 (assistant.go).
 	ai *assistantState
 }
@@ -324,6 +329,7 @@ func (l *Live) Model() *ui.Model {
 	if d := l.opts.Desktop; d != nil {
 		settings.Desktop = d.model(l)
 	}
+	settings.Updates = l.updatesModel()
 	return &ui.Model{
 		Sidebar:    sidebar.Get,
 		Current:    l.current,

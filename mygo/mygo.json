@@ -6,5 +6,17 @@
   "copyright": "© 2026 Kada Liao",
   "license": "AGPL-3.0-only",
   "out": "build",
-  "android": { "identifier": "com.liaoxingyi.opentodo", "minSdk": 26 }
+  "i18n": { "dir": "locales", "source": "zh-Hans" },
+  "windows": { "installerInclude": "packaging/windows/installer.nsh" },
+  "linux": {
+    "comment": "待办清单：清单、日历和提醒，在手机和电脑之间同步",
+    "categories": ["Office", "ProjectManagement"],
+    "webview": false,
+    "command": "opentodo"
+  },
+  "android": {
+    "identifier": "com.liaoxingyi.opentodo",
+    "minSdk": 26,
+    "adaptiveIcon": { "foreground": "packaging/android/icon-foreground.png", "background": "#1DA98F" }
+  }
 }
