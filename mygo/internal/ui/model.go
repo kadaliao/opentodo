@@ -144,6 +144,9 @@ type Model struct {
 	// it does when asked from outside its controls (a notification
 	// clicked, a global shortcut).
 	Actions *ShellActions
+	// Places, when given, keeps the shell's place for Android to give
+	// back after it ended the app in the background (restore.go).
+	Places *Places
 }
 
 // ShellActions are what the shell does when asked from outside its

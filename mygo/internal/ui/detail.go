@@ -181,7 +181,7 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 			}
 			var cancelSave func()
 			in = mui.TextInputBase(title)
-			in.Placeholder("准备做什么？").OnSubmit(save).OnChange(func() {
+			submitOn(in.Placeholder("准备做什么？"), save).OnChange(func() {
 				if cancelSave != nil {
 					cancelSave()
 				}
@@ -195,7 +195,7 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 						return TextPrimary
 					}), s.PlaceholderColor(TextTertiary))
 			in.ReadOnly(trashed)
-			in.OnFocus(func(on bool) {
+			typedFocus(in, func(on bool) {
 				if !on {
 					save()
 				}
@@ -277,7 +277,7 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 			Style(s.MinHeight(0), s.Margin(10, 0, 9, 0), s.FontSize(m.Body), s.LineHeight(1.25),
 				s.TextColor(TextPrimary), s.PlaceholderColor(TextTertiary))
 		area.ReadOnly(trashed)
-		area.OnFocus(func(on bool) {
+		typedArea(area, func(on bool) {
 			if !on {
 				saveNotes()
 			}
@@ -458,7 +458,7 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 				draft := mui.NewSignal("")
 				mui.Row().Style(cardRow, s.Height(rowH+1), s.Gap(8)).Children(func() {
 					mui.Box().Style(s.Width(m.Check), s.Align(s.Center), s.NoShrink(true)).Children(func() { Icon("plus", 16, Accent) })
-					mui.TextInputBase(draft).Placeholder("添加子任务").OnSubmit(func() {
+					submitOn(mui.TextInputBase(draft).Placeholder("添加子任务"), func() {
 						if t := strings.TrimSpace(draft.Peek()); t != "" {
 							p.OnAddSubtask(id, t)
 							draft.Set("")
@@ -513,10 +513,10 @@ func subtaskRow(st Subtask, m *Metrics, first, readOnly func() bool, a subtaskAc
 					}
 				}
 				in := mui.TextInputBase(title)
-				in.OnSubmit(rename).Label("子任务").
+				submitOn(in, rename).Label("子任务").
 					Style(s.FontSize(m.Body), s.TextColor(color), s.Grow(1), s.MinWidth(0), s.When(st.Done, s.Strikethrough(true)))
 				in.ReadOnly(readOnly)
-				in.OnFocus(func(on bool) {
+				typedFocus(in, func(on bool) {
 					if !on {
 						rename()
 					}

@@ -119,6 +119,12 @@ func BoardView(p TaskListProps) mui.Element {
 					mui.Text("添加分组").Style(s.FontSize(m.Body), s.TextColor(Accent), s.NoWrap(true))
 				})
 				b.Style(s.Height(28), s.Padding(0, 8), s.Margin(6, 8, 0, 0), s.NoShrink(true), s.Align(s.Center), s.AlignSelf(s.Start))
+				if p.Phone {
+					// A stop of its own at the end: the columns' starts
+					// are the only others, and with one column the
+					// strip always sprang back to it.
+					b.Style(s.SnapAlign(s.End))
+				}
 			}
 		})
 		layoutBatch(p, func() []string { return boardOrder(mui.Untrack(bv.board.Get)) }, m)
@@ -356,12 +362,15 @@ func (bv *boardView) dialogs() {
 				bv.lay.RenameSection(id, name)
 			}
 			mui.Text("重命名分组").Style(dialogTitle).Role(mui.RoleHeading)
+			var in *mui.TextInputElement
 			mui.Column().Style(s.Padding(0, 16)).Children(func() {
-				mui.TextInputBase(text).Placeholder("名称").OnSubmit(save).Label("名称").Style(dialogField).AutoFocus()
+				in = submitOn(mui.TextInputBase(text).Placeholder("名称"), save)
+				in.Label("名称").Style(dialogField).AutoFocus()
 			})
 			mui.Row().Style(dialogFoot).Children(func() {
 				mui.Button("取消").OnClick(func() { bv.rename.Set("") })
-				mui.PrimaryButton("保存").OnClick(save).Disabled(func() bool { return strings.TrimSpace(text.Get()) == "" })
+				b := mui.PrimaryButton("保存")
+				b.OnClick(committing(b, save)).Disabled(func() bool { return !hasText(text.Get(), in) })
 			})
 		})
 	}
@@ -379,7 +388,7 @@ func (bv *boardView) addField(col *mui.Memo[BoardColumn]) {
 	viewID := mui.Untrack(bv.board.Get).ViewID
 	mui.Box().Style(s.Padding(0, 8, 8, 8), s.NoShrink(true)).Children(func() {
 		in := mui.TextInputBase(text)
-		in.Placeholder("添加任务，回车创建").OnSubmit(func() {
+		submitOn(in.Placeholder("添加任务，回车创建"), func() {
 			typed := strings.TrimSpace(text.Peek())
 			if typed == "" {
 				return

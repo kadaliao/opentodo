@@ -54,6 +54,10 @@ mygo/
     settings.go          设置：桌面是窗口上的一张表（通用、任务、通知、账号、关于五个标签），手机是推进来的页面；外观
     settings_system.go   设置里和系统有关的行：系统通知、后台运行、快速添加的快捷键
     actions.go           外面叫外壳做的事（Model.Actions）：点通知打开任务、托盘和快捷键的快速添加
+    back.go              系统返回键和返回手势：只在有地方可退时由应用接（外壳、推进来的页面各自接），根上交给系统
+    ime.go               输入法还在组合的字：回车、保存类按钮、手机上从任务返回之前先并进值里
+    phone_system.go      手机上和系统有关的：键盘弹出时藏标签栏、系统字体大小经整体缩放跟上
+    restore.go           Android 在后台结束应用后再打开时回到原处（标签、层级、视图、任务）
     timeline*.go         时间线：工具栏、顶上的日子、底下的格子和现在的红线（timeline.go），泳道、任务条、无日期、新建面板（_lanes）
     icons/               Lucide 图标（SVG）、`sf:<名字>` 到 Lucide 的对照、清单图标选择器的分类
 ```
@@ -197,16 +201,16 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 
 | 功能 | 现状 | 打算 |
 |---|---|---|
-| 定时提醒（Android） | MyGo 的通知只能立即弹 | 已做、没在真机上验证：`internal/alarms` 的 Kotlin 插件，用 AlarmManager，见下面“Android 上应用没运行时的提醒” |
+| 定时提醒（Android） | MyGo 的通知只能立即弹 | 已做，2026-12-09 在模拟器上验证过（第 8 节）：`internal/alarms` 的 Kotlin 插件，用 AlarmManager，见下面“Android 上应用没运行时的提醒” |
 | 通知上的“完成”“稍后提醒” | MyGo 的通知没有按钮 | Android 在插件里做（同上）；Windows / Linux 不做，设置里也不显示“稍后提醒” |
 | 定时提醒（Windows / Linux） | 同上 | 已接：数据层的 `TimerReminderBackend`（`reminder_timer_backend.go`）：应用开着时计时器到点弹（关窗口留在托盘）；待发的存在 `key_values`，应用没开、电脑睡着时到期的，下次启动或醒来时补弹一次（只补 12 小时以内的） |
 | 专注结束的通知 | 同上 | `TimerFocusEndNotifier`（`focus_end_notifier.go`），同样靠计时器 |
 | Android 桌面小组件 | 没有 | 原生模块，后做 |
 | 系统符号图标（`sf:<名字>`） | SF Symbols 只能在苹果平台用 | 已做：Swift 版图标选择器里的每个符号都对应到 Lucide（`icons/icons.go`），对应不上的画通用的清单图标 |
 
-### Android 上应用没运行时的提醒（已做，只验证到能编）
+### Android 上应用没运行时的提醒（已做，2026-12-09 在模拟器上验证过）
 
-**现状**：照下面的做法写好了（`internal/alarms/`：`mygo-plugin.json`、`android/Alarms.kt`、`alarms.go`），`go tool mygo build -platform android/arm64` 编得过，APK 的清单里有两个 receiver 和 `SCHEDULE_EXACT_ALARM`、`RECEIVE_BOOT_COMPLETED`，`PluginRegistry.kt` 登记了 `AlarmsPlugin`。Go 一侧交接的 JSON 有单元测试（`alarms_test.go`）。**没有在模拟器或真机上跑过**。
+**现状**：照下面的做法写好了（`internal/alarms/`：`mygo-plugin.json`、`android/Alarms.kt`、`alarms.go`），APK 的清单里有两个 receiver 和 `SCHEDULE_EXACT_ALARM`、`RECEIVE_BOOT_COMPLETED`，`PluginRegistry.kt` 登记了 `AlarmsPlugin`。Go 一侧交接的 JSON 有单元测试（`alarms_test.go`）。下面 8 步在模拟器上都走过（第 8 节），当时修了三处：通知的小图标是白方块（Kotlin 自己画一个打勾的框）；关掉“闹钟和提醒”后系统取消了闹钟、表里还留着，Go 当它排着，提醒就丢了（Go 每次启动交设置时 Kotlin 按表重排，重新开启时也重排）；“设置 › 通知”在没有要排的提醒时把系统里关掉的通知显示成“第一次有提醒要排时会请你允许通知”（这一行改成直接读系统的权限）。
 
 文档没写的两件事，看 MyGo v1.0.0-beta.9 的源码有了答案：
 
@@ -221,7 +225,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 4. 再建一个，到点后点“完成”：通知收起；打开应用，任务已完成。
 5. 再建一个，到点后点“稍后提醒”：设置里的分钟数以后再弹一次；其间打开应用，`dumpsys alarm` 里只剩一个那个时刻的闹钟（应用的替换了 Kotlin 自己排的）。
 6. 排一个十分钟后的，`adb reboot`，开机后不打开应用：到点照样弹。关机跨过提醒时间再开机：开机时补弹（12 小时以内的）。
-7. 设置 › 应用 › 闹钟和提醒里关掉精确闹钟：提醒仍会弹，可能晚几分钟。
+7. 设置 › 应用 › 闹钟和提醒里关掉精确闹钟（`adb shell appops set com.liaoxingyi.opentodo SCHEDULE_EXACT_ALARM deny`）：系统结束应用、取消它排的闹钟；再打开应用时按存的表重排成不精确的（`dumpsys alarm` 里 `window` 不再是 0），提醒仍会弹，可能晚几分钟。重新开启（`allow`）时又排回精确的。关掉以后一直不打开应用的话，提醒要等下次开机或打开应用才重排。
 8. 系统设置里关掉应用通知，回到应用：“设置 › 通知”显示“已关闭，提醒不会弹出”和“去开启”，按钮打开应用的通知设置。
 
 原来的打算（照 MyGo v1.0.0-beta.9 自带的文档核对过）：
@@ -265,14 +269,25 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 界面：效率模块 | 完成 | 四个模块都有页面，电脑和手机都有。习惯：一周的条、按时段分组、打卡 / 加数量 / 输入数量 / 放弃 / 取消（可撤销）、习惯的页（统计、月历补打卡、热力图）、编辑（目标、频率、时段、开始日期、提醒）、归档、删除。倒数日：卡片（点数字换天数 / 年月天 / 周天）、置顶、详情页（下一个生日几岁、接下来几次）、编辑（农历、重复、显示在“今天”、提醒）、删除可撤销。四象限：四块、拖动或“移到”、块里快速添加、点任务跳到它所在的视图打开、一个象限的页、编辑象限（名称和完整的条件，用过滤器编辑器）。专注：番茄和正计时、选任务（能新建）、暂停 / 继续 / 放弃 / 结束 / 休息、任务菜单里的“开始专注”、今天的专注、专注记录（补记、删除可撤销）、专注统计（柱状图、分布、时间轴）、专注设置。没做：四象限的手动排序（≡）、专注记录的修改、专注关联习惯、结束提示音（开关照样存；MyGo 有 `audio` 包，但还没有声音素材、没接）、“今天”列表里的倒数日行；专注结束的系统通知只在应用开着时弹（见上） |
 | AI 助手 | 未开始 | |
 | 提醒：数据层 | 完成 | `ReminderBackend`（加测试用的 `MemoryReminderBackend`）、`ReminderScheduler`、`ReminderController`、`ReminderActions`（稍后提醒、完成、`RunReminderAction`）；没有定时能力的平台用 `TimerReminderBackend`，专注结束用 `TimerFocusEndNotifier`。`ReminderTests.swift` 18 条全移植，计时器另有测试（假时钟，不睡） |
-| 提醒（应用层）、托盘、全局快捷键 | 完成（Android 未上机验证） | 提醒接进应用（各平台）：到点弹通知、点通知打开任务、醒来补弹、“设置 › 通知”的系统通知一行；Windows、Linux：关窗口留在托盘（托盘菜单）、开机时启动、单实例、快速添加的全局快捷键（默认关）；Android：AlarmManager 插件（应用没开也弹、开机重排、“完成”“稍后提醒”），只验证到能编；侧栏搜索的快捷键提示按平台写（⌘F / Ctrl+F / 手机不写）。没做：专注结束的通知（专注还没有页面）、Windows / Linux 通知上的按钮 |
+| 提醒（应用层）、托盘、全局快捷键 | 完成 | 提醒接进应用（各平台）：到点弹通知、点通知打开任务、醒来补弹、“设置 › 通知”的系统通知一行；Windows、Linux：关窗口留在托盘（托盘菜单）、开机时启动、单实例、快速添加的全局快捷键（默认关）；Android：AlarmManager 插件（应用没开也弹、开机重排、“完成”“稍后提醒”），2026-12-09 在模拟器上验证过（第 8 节）；侧栏搜索的快捷键提示按平台写（⌘F / Ctrl+F / 手机不写）。没做：专注结束的通知（专注还没有页面）、Windows / Linux 通知上的按钮 |
+| Android 实机 | 模拟器上走过一遍 | 2026-12-09 在模拟器上把各页走了一遍（第 8 节）：系统返回键和返回手势、输入法组合中的字（回车、保存类按钮、从任务返回）、键盘弹出时藏标签栏、深色时系统栏一圈、系统字体大小、手机上看板翻到“添加分组”、时间线在泳道下面也能横划、后台被系统结束后回到原处、同步（本地服务端）、提醒全部 8 步。没做：搜索跟着输入法组合中的字实时出结果（MyGo 读不到组合中的字）；平板只看了布局 |
 | 打包发布 | 未开始 | |
 
 ## 7. 踩过的坑
 
 - 写 Go 源码时，字符串里的 `\uXXXX` 转义可能被写文件的工具直接换成那个字符（有一次还换错了）。要保留转义就用脚本写那几行，写完 `grep` 核对。
 
-- Android 上输入法还在组合的词不在输入框的值里：输入 “buy milk” 后直接点按钮，只拿到 “buy”（2026-12-09 在模拟器上用 adb 输入看到的）。提交前要先结束组合。
+- Android 上输入法还在组合的词不在输入框的值里：输入 “buy milk” 后直接点按钮，只拿到 “buy”（2026-12-09 在模拟器上用 adb 输入看到的）。提交前要先结束组合：`SetTextSelection` 会先把组合并进值里（`ime.go` 的 `endComposition`）。输入框一失去焦点组合就被丢掉，在任何 `OnFocus(false)` 之前，所以“保存”类按钮要 `KeepFocus()` 不抢焦点、先结束组合再做事（`committing`）；要离开页面的按钮结束组合后再把焦点拿过来，让输入框照常在失焦时保存（`leaving`）。`OnFocus` 一个元素只留最后设的那个：要两个就用 `typedFocus` 合起来。没有读组合中的字的接口，搜索只能按整个词出结果；Gboard 对 `NO_SUGGESTIONS` 的输入框照样组合，`Autocorrect(false)` 只能挡住自动改词（“tongbu”被改成“tongue”）。
+- 过滤器编辑器这类用 `bind` 把控件和会话连起来的，控件的值经 `Watch` 才交给会话：结束组合后马上保存，会话里还是旧的。保存前调 `binding.push()`。
+- Android 的返回键和返回手势在 MyGo 里是 Esc：应用无条件接 Esc 的话，根上按返回不会退到后台。只在有地方可退时接（`back.go` 的 `takesBack`、`backWhile`），对话框自己接。
+- `App.RestoredState()` 在 `App.Run` 之前调会 panic（桌面上也会）：在 `WhenReady` 里读；`OnSaveState` 要在 `Run` 之前登记。它只在系统在后台结束应用（`am kill`、内存不够）后有数据；用户划掉、重装后没有。
+- 系统字体大小（`font_scale`）MyGo 只用在它自己的默认字号上，应用写死的字号不跟：手机上用整体缩放跟（`phone_system.go`，0.85 到 1.3 倍）。
+- 深色时状态栏、导航栏后面露出的是窗口的底色：手机上根元素的底色要和页面一样（`theme.go`）。
+- 横向强制吸附（`SnapMandatory`）的滚动区，最后一个元素没有吸附点就滚不到：看板最后的“添加分组”加 `SnapAlign(End)`。
+- 关掉“闹钟和提醒”时系统结束应用、取消它排的精确闹钟，强行停止也会取消；表里留着的要自己重排（Kotlin 在 `configure` 时 `rearm`，重新开启时系统发 `ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`）。
+- 通知的小图标只看透明度：画满的位图就是一个白方块。
+- `ReminderController` 每一遍都把 `Allowed` 设成 `scheduler.Allowed()`，没有要排的提醒时是“不知道”；设置里显示系统通知权限要自己去问后端（`reminders.go` 的 `readPermission`）。
+- 模拟器用 swiftshader（不加 `-gpu host`）时一帧 300 到 500 毫秒，`adb shell input` 打的字会丢（logcat 里 “stale event”）。
 - Linux 的包要求 GTK 4.14 以上（Ubuntu 22.04、Debian 12 自带的不够）。
 - MyGo 更新很勤，常有破坏性改动：版本钉在 `go.mod` 里，升级单独做、升完全部重测。
 - `TextInputBase(...)` 返回的 `*TextInputElement` 才有 `Placeholder`、`OnSubmit`、`OnChange`、`TextRanges`、`ReadOnly`；`.Label`、`.Style` 返回的是 `Element`，所以这些要写在 `.Label`、`.Style` 前面。
@@ -308,3 +323,26 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - 元素建出来就在当前的父元素里，没有“先建好、以后再挂上”：要在别处用的一段界面写成函数（`build()`），在要放的地方调。
 - 菜单项的 `.Shortcut(...)` 只是显示，按键要另外用 `mui.Shortcut` 绑。`Tester.Menu()` 只给菜单项的文字，看不到提示的键。
 - Ctrl 点击、Shift 点击的修饰键在 `OnClick` 里用 `mui.Current().Modifiers()` 读，`mui.Cmd` 在 Mac 上是 ⌘、别处是 Ctrl；测试里用 `Tester.HoldModifiers`。
+
+## 8. Android 实机验证
+
+2026-12-09 在模拟器上走过：Pixel XL 的 AVD，系统镜像 android-33 google_apis arm64-v8a，1440×2560，Gboard。无窗口启动：`emulator -avd <名字> -gpu host -no-window -no-audio -no-boot-anim -no-snapshot-save`，全部操作用 adb（`input tap / swipe / text / keyevent`，截图 `adb exec-out screencap -p`）。读应用的文件要 `adb root`，开机后要重新 `adb root`、`adb reverse`。
+
+装和启动：`go tool mygo build -platform android/arm64`，`adb install -r build/android/opentodo-0.1.0.apk`，`adb shell am start -n com.liaoxingyi.opentodo/dev.mygo.MyGoActivity`。看崩溃：`adb logcat -d | grep -E "FATAL|panic:|ANR"`。
+
+只能在设备上看的，复现步骤：
+
+- **返回**：任务页根上按返回（`keyevent BACK`）回到桌面；打开一个任务再返回回到列表；日历里打开的任务、设置、效率模块的页、对话框、底部面板各自先关。
+- **输入法**：快速添加里 `input text "buy%smilk"` 后按 ✓ 或点 +，加的是 “buy milk”；过滤器编辑器的名称、加分组、重命名同样（最后一个词还带下划线时点保存）；任务标题末尾打一个词后直接点左上角返回，标题里有这个词。中文、Emoji、长按选词的拖柄和剪切 / 复制 / 粘贴都正常。
+- **键盘**：快速添加时底部标签栏藏起来，列表不被键盘挡住；收起键盘标签栏回来。
+- **深色**：`adb shell cmd uimode night yes`，状态栏、导航栏后面是黑的，图标变白。
+- **字体**：`adb shell settings put system font_scale 1.3`，回到应用后字整体变大；改回 1.0。
+- **看板**：一列一屏，左右划一次翻一列，最后能翻到“添加分组”（以前弹回去）。快速甩可能跳过一列。
+- **时间线**：在泳道下面的空白处左右划也能滚（以前只有泳道上能）。
+- **恢复**：打开一个任务，按 Home，`adb shell am kill com.liaoxingyi.opentodo`，再从最近任务打开，回到这个任务，返回到原来的视图。划掉或重装后从“今天”开始（系统不给存的状态）。
+- **数据**：库在应用私有目录（`/data/data/com.liaoxingyi.opentodo/`），`install -r`、强行停止、写到一半 `am kill` 后都在。
+- **同步**：本机编服务端监听 127.0.0.1，`adb reverse tcp:<端口> tcp:<端口>`，设置里服务器填 `http://127.0.0.1:<端口>`（调试版允许明文，正式版不放开），注册、登录、另一个客户端加的任务回到前台后几秒内出现；令牌经 Keystore 加密存在 `shared_prefs/mygo.secrets.xml`，强行停止后不用重新登录。登录时没动过的欢迎任务会去掉（和 Swift 版一样）。
+- **提醒**：第 5 节的 8 步。看排了哪些闹钟用 `adb shell dumpsys alarm | grep -A3 opentodo`。
+- **横屏和平板**：`settings put system user_rotation 1` 变成两栏；`wm size 1600x2560` + `wm density 240` 变成三栏，任务栏不挡内容。看完 `wm size reset`、`wm density reset`。
+
+看到了没修的：对话框关掉后，打开它的按钮上又出现焦点框（触屏上不该有，MyGo 的）；手机上看板的空列写“拖任务到这里”，手机上不能拖；系统菜单把子菜单拍平（“分组：时间 › 按时间”）；日期弹窗贴到屏幕边；搜索标签打开后不自动弹键盘；专注结束的通知只在应用开着时弹；模拟器上的帧时间不准（`app_time_stats` 偶尔几百毫秒），卡不卡要到真机上看。

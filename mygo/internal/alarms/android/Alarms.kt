@@ -38,6 +38,12 @@ class AlarmsPlugin : MyGoPlugin {
         when (method) {
             "configure" -> {
                 Alarms.configure(ctx, args)
+                // Go configures at every start: the stored list armed again,
+                // because the system may have dropped the alarms while the
+                // table kept them (taking away "Alarms & reminders" cancels
+                // the app's exact alarms and stops it), and Go reads the
+                // table as what is armed.
+                Alarms.rearm(ctx)
                 reply.success(null)
             }
             "schedule" -> {
@@ -103,11 +109,12 @@ class AlarmsReceiver : BroadcastReceiver() {
     }
 }
 
-/** The phone started (or the app was updated): the alarms again, from the stored list. */
+/** The phone started, the app was updated or got exact alarms back: the alarms again, from the stored list. */
 class AlarmsBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> Alarms.rearm(context)
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> Alarms.rearm(context)
         }
     }
 }
@@ -266,7 +273,7 @@ internal object Alarms {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val content = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = Notification.Builder(ctx, CHANNEL)
-            .setSmallIcon(ctx.applicationInfo.icon)
+            .setSmallIcon(smallIcon(ctx))
             .setContentTitle(r.optString("title"))
             .setContentText(r.optString("body"))
             .setContentIntent(content)
@@ -280,6 +287,34 @@ internal object Alarms {
             b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, cfg.optString("snoozeTitle").ifEmpty { "稍后提醒" }, button(ctx, ACTION_SNOOZE, r)).build())
         }
         nm.notify(TAG, id, b.build())
+    }
+
+    /**
+     * The status bar's icon: Android draws a notification's small icon by its
+     * alpha alone, so the app's colored icon came out a white square. A
+     * plugin brings no drawables, so it is drawn here: a box with a tick, as
+     * the app's icon has.
+     */
+    private fun smallIcon(ctx: Context): android.graphics.drawable.Icon {
+        val d = ctx.resources.displayMetrics.density
+        val n = (24 * d).toInt().coerceAtLeast(24)
+        val bmp = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 2.2f * d
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        c.drawRoundRect(android.graphics.RectF(3.5f * d, 3.5f * d, 20.5f * d, 20.5f * d), 5f * d, 5f * d, p)
+        val tick = android.graphics.Path().apply {
+            moveTo(7.8f * d, 12.4f * d)
+            lineTo(10.8f * d, 15.4f * d)
+            lineTo(16.4f * d, 9.2f * d)
+        }
+        c.drawPath(tick, p)
+        return android.graphics.drawable.Icon.createWithBitmap(bmp)
     }
 
     private fun button(ctx: Context, action: String, r: JSONObject): PendingIntent {

@@ -441,7 +441,7 @@ func (cv *countdownsView) editor(p mui.Element, id, newKind string) {
 			sheetRow("", func() { segments("类型", kind, ids, labels).FillEqually().Style(s.Grow(1)) })
 			mui.Row().Style(s.Gap(12), s.Align(s.Center), s.Padding(10, 0), s.NoShrink(true)).Children(func() {
 				emojiPicker(emoji, color, icon)
-				mui.TextInputBase(title).Placeholder(func() string {
+				submitOn(mui.TextInputBase(title).Placeholder(func() string {
 					switch kind.Get() {
 					case "1":
 						return "比如：在一起"
@@ -451,7 +451,7 @@ func (cv *countdownsView) editor(p mui.Element, id, newKind string) {
 						return "比如：春节"
 					}
 					return "比如：考试"
-				}).OnSubmit(save).AutoFocus().Label("标题").Style(dialogField, s.Grow(1), s.Height(36), s.FontSize(17))
+				}), save).AutoFocus().Label("标题").Style(dialogField, s.Grow(1), s.Height(36), s.FontSize(17))
 			})
 			colorDots(color)
 		})

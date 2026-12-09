@@ -310,7 +310,7 @@ func (mv *matrixView) addField(i int, tint s.Color, placeholder string, page boo
 			Icon("plus", mv.met.Icon-2, tint)
 		}
 		in := mui.TextInputBase(text)
-		in.Placeholder(placeholder).OnSubmit(submit).Label(placeholder).
+		submitOn(in.Placeholder(placeholder), submit).Label(placeholder).
 			Style(s.Grow(1), s.MinWidth(0), s.FontSize(mv.met.Sub+1), s.TextColor(TextPrimary), s.PlaceholderColor(TextTertiary))
 	})
 }
@@ -498,7 +498,7 @@ func (mv *matrixView) editDialog() {
 				sheetSection("象限"+strconv.Itoa(i+1), "", func() {
 					mui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinHeight(40)).Children(func() {
 						quadrantNumber(i, matrixTints[i], 18)
-						mui.TextInputBase(names[i]).Placeholder("名称").Label("名称").
+						typed(mui.TextInputBase(names[i])).Placeholder("名称").Label("名称").
 							Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(TextPrimary), s.PlaceholderColor(TextTertiary))
 					})
 					Hairline()

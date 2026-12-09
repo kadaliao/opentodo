@@ -338,11 +338,12 @@ func (hv *habitsView) dialogs() {
 			placeholder = "数量"
 		}
 		mui.Column().Style(s.Padding(0, 16)).Children(func() {
-			mui.TextInputBase(text).Placeholder(placeholder).OnSubmit(save).AutoFocus().Label(placeholder).Style(dialogField)
+			submitOn(mui.TextInputBase(text).Placeholder(placeholder), save).AutoFocus().Label(placeholder).Style(dialogField)
 		})
 		mui.Row().Style(dialogFoot).Children(func() {
 			mui.Button("取消").OnClick(func() { hv.amount.Set(habitAmount{}) })
-			mui.PrimaryButton("确定").OnClick(save)
+			b := mui.PrimaryButton("确定")
+			b.OnClick(committing(b, save))
 		})
 	})
 	confirm(hv.deleting, func(id string) string {
@@ -732,7 +733,7 @@ func (hv *habitsView) editor(p mui.Element, id string) {
 		sheetSection("", "", func() {
 			mui.Row().Style(s.Gap(12), s.Align(s.Center), s.Padding(10, 0), s.NoShrink(true)).Children(func() {
 				emojiPicker(emoji, color, func() string { return "leaf" })
-				mui.TextInputBase(name).Placeholder("比如：每天喝水").OnSubmit(save).AutoFocus().Label("习惯名称").
+				submitOn(mui.TextInputBase(name).Placeholder("比如：每天喝水"), save).AutoFocus().Label("习惯名称").
 					Style(dialogField, s.Grow(1), s.Height(36), s.FontSize(17))
 			})
 			colorDots(color)
@@ -749,7 +750,7 @@ func (hv *habitsView) editor(p mui.Element, id string) {
 				})
 				Hairline()
 				sheetRow("单位", func() {
-					mui.TextInputBase(unit).Placeholder("杯、页、公里").Label("单位").Style(dialogField, s.Width(140), s.TextAlign(s.End))
+					typed(mui.TextInputBase(unit)).Placeholder("杯、页、公里").Label("单位").Style(dialogField, s.Width(140), s.TextAlign(s.End))
 				})
 				Hairline()
 				sheetRow("每次记", func() {

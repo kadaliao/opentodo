@@ -602,13 +602,14 @@ func (st *shellState) phoneCalendar() {
 			pushed.Set(true)
 		}}).Style(s.Padding(0, 0, TabBarSpace, 0)).Hidden(pushed.Get)
 		mui.Show(pushed, func() {
-			mui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			back := func() {
+				pushed.Set(false)
+				m.Selected.Set("")
+			}
+			takesBack(mui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)), back).Children(func() {
 				mui.Row().Style(s.Height(60), s.Padding(8, 16, 8, 16), s.NoShrink(true)).Children(func() {
-					RoundButton("返回", func() {
-						pushed.Set(false)
-						m.Selected.Set("")
-					}, func() { Icon("chevron-left", 22, s.Color{}) }).
-						Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0))
+					b := RoundButton("返回", nil, func() { Icon("chevron-left", 22, s.Color{}) })
+					b.OnClick(leaving(b, back)).Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0)) // ime.go
 				})
 				st.detail(Phone, true, nil)
 			})

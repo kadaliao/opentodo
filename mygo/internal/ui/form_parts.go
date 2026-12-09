@@ -51,7 +51,8 @@ func checkRow(title func() string, on func() bool, onClick func(), m *Metrics) m
 // pageHeader is the top of a page pushed inside a dialog or a sheet: a
 // back button and the title in the middle.
 func pageHeader(title string, onBack func(), m *Metrics) mui.Element {
-	return mui.Box().Style(s.Height(44), s.NoShrink(true), s.Padding(0, 10), s.Justify(s.Center)).Children(func() {
+	box := mui.Box().Style(s.Height(44), s.NoShrink(true), s.Padding(0, 10), s.Justify(s.Center))
+	return takesBack(box, onBack).Children(func() {
 		mui.Text(title).Style(s.FontSize(m.Body+1), s.FontWeight(s.Semibold), s.TextColor(TextPrimary), s.TextAlign(s.Center),
 			s.Position(s.Absolute), s.Left(60), s.Right(60), s.Top(13), s.SingleLine(true)).Role(mui.RoleHeading)
 		mui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
@@ -74,7 +75,20 @@ func sectionTitle(text string, m *Metrics) mui.Element {
 // (a change can move others: a new start moves the end).
 type binding struct {
 	syncs map[int]func()
-	next  int
+	// pushes hand a control's value on at once, not waiting for the watch
+	// (push).
+	pushes map[int]func()
+	next   int
+}
+
+// push hands on what a control holds and its watch hasn't yet: a save
+// right after a composition is committed (ime.go) runs before the watches.
+func (b *binding) push() {
+	for i := range b.next {
+		if fn, ok := b.pushes[i]; ok {
+			fn()
+		}
+	}
 }
 
 // sync puts every control back on the view.
@@ -97,12 +111,17 @@ func bind[T comparable](b *binding, get func() T, set func(T)) *mui.Signal[T] {
 		}
 	})
 	if b.syncs == nil {
-		b.syncs = map[int]func(){}
+		b.syncs, b.pushes = map[int]func(){}, map[int]func(){}
 	}
 	id := b.next
 	b.next++
 	b.syncs[id] = func() { sig.Set(mui.Untrack(get)) }
+	b.pushes[id] = func() {
+		if v := sig.Peek(); v != mui.Untrack(get) {
+			set(v)
+		}
+	}
 	// A control made in a part that goes (Show, Dynamic) stops following.
-	mui.OnCleanup(func() { delete(b.syncs, id) })
+	mui.OnCleanup(func() { delete(b.syncs, id); delete(b.pushes, id) })
 	return sig
 }

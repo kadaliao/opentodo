@@ -71,12 +71,15 @@ func (d *Dialogs) makeSectionDialogs() {
 			}
 		}
 		mui.Text("重命名分组").Style(dialogTitle).Role(mui.RoleHeading)
+		var in *mui.TextInputElement
 		mui.Column().Style(s.Padding(0, 16), s.Gap(0)).Children(func() {
-			mui.TextInputBase(text).Placeholder("名称").OnSubmit(submit).Label("名称").Style(dialogField).AutoFocus()
+			in = submitOn(mui.TextInputBase(text).Placeholder("名称"), submit)
+			in.Label("名称").Style(dialogField).AutoFocus()
 		})
 		mui.Row().Style(dialogFoot).Children(func() {
 			mui.Button("取消").OnClick(func() { sd.rename.Set("") })
-			mui.PrimaryButton("保存").OnClick(submit).Disabled(func() bool { return strings.TrimSpace(text.Get()) == "" })
+			b := mui.PrimaryButton("保存")
+			b.OnClick(committing(b, submit)).Disabled(func() bool { return !hasText(text.Get(), in) })
 		})
 	})
 	confirm(sd.remove, func(id string) string { return "删除分组“" + sd.names[id] + "”？" },

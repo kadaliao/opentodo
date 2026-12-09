@@ -428,7 +428,7 @@ func (fv *focusView) recordEditor(p mui.Element) {
 			choices := append([]Choice{{ID: "", Title: "不关联"}}, mui.Untrack(fm.Tasks)...)
 			sheetRow("任务", func() { selectOf("任务", task, choices) })
 			Hairline()
-			mui.TextInputBase(note).Placeholder("备注").Label("备注").
+			typed(mui.TextInputBase(note)).Placeholder("备注").Label("备注").
 				Style(s.FontSize(13), s.TextColor(TextPrimary), s.PlaceholderColor(TextTertiary), s.Padding(11, 0), s.NoShrink(true))
 		})
 	})
@@ -530,7 +530,7 @@ func (fv *focusView) picker(p mui.Element) {
 		if fm.CreateTask != nil {
 			placeholder = "搜索或新建任务"
 		}
-		in := mui.TextInputBase(query).Placeholder(placeholder).OnSubmit(func() {
+		in := submitOn(mui.TextInputBase(query).Placeholder(placeholder), func() {
 			if l := pick.Peek(); l.Exact != "" {
 				choose(l.Exact)
 			} else if l.NewTitle != "" {

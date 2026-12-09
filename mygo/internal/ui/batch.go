@@ -313,18 +313,21 @@ func batchTagsEditor(sess BatchTagsSession, close func()) {
 	Hairline().Style(s.Margin(8, 0, 0, 0))
 	mui.Row().Style(s.Height(36), s.Padding(0, 14), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		Icon("hash", 14, TextSecondary)
-		mui.TextInputBase(newTag).Placeholder("新标签").OnSubmit(add).Label("新标签").
+		in := submitOn(mui.TextInputBase(newTag).Placeholder("新标签"), add)
+		in.Label("新标签").
 			Style(s.Grow(1), s.FontSize(13), s.TextColor(TextPrimary), s.PlaceholderColor(TextSecondary))
-		PlainButton("添加标签", add, func() { Icon("circle-plus", 17, Accent) }).
-			Disabled(func() bool { return newTag.Get() == "" }).Style(s.Disabled(s.Opacity(0.4)))
+		ab := PlainButton("添加标签", nil, func() { Icon("circle-plus", 17, Accent) })
+		ab.OnClick(committing(ab, add)).
+			Disabled(func() bool { return !hasText(newTag.Get(), in) }).Style(s.Disabled(s.Opacity(0.4)))
 	})
 	Hairline()
 	mui.Row().Style(dialogFoot, s.Padding(10, 12)).Children(func() {
 		mui.Button("取消").OnClick(close)
-		mui.PrimaryButton("确定").OnClick(func() {
+		b := mui.PrimaryButton("确定")
+		b.OnClick(committing(b, func() {
 			close()
 			sess.Commit()
-		})
+		}))
 	})
 }
 

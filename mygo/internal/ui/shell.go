@@ -84,8 +84,11 @@ type shellState struct {
 // Shell is the main window's content, showing m.
 func Shell(m *Model) mui.Element {
 	UseTheme()
-	st := &shellState{m: m, d: newDialogs(m), pushed: mui.NewSignal(false), depth: mui.NewSignal(1), tab: mui.NewSignal(tabTasks),
+	followTextScale()
+	start := m.Places.startPlace() // restore.go
+	st := &shellState{m: m, d: newDialogs(m), pushed: mui.NewSignal(start.Pushed), depth: mui.NewSignal(start.Depth), tab: mui.NewSignal(start.Tab),
 		lastView: "smart:today", searchOpen: mui.NewSignal(false)}
+	st.keepPlace(m.Places)
 	// Another view with nothing chosen in it (the sidebar clears the
 	// choice; a search result chooses a task there): back to its list.
 	mui.Watch(m.Current.Get, func(_, prev string) {
@@ -97,7 +100,9 @@ func Shell(m *Model) mui.Element {
 	mode := mui.NewMemo(func() layout { return layoutFor(size.Get().Width) })
 	st.mode = mode
 	st.set = newSettingsHost(m, func() bool { return mode.Peek() == layoutPhone })
-	mui.Shortcut(0, mui.KeyEscape, func() { st.back(mode.Peek()) })
+	// Escape and Android's back, only while there is somewhere to go
+	// back to (back.go).
+	backWhile(st.canBack, func() { st.back(mode.Peek()) })
 	st.followRoute()
 	st.keyboard(func(id string) {
 		st.searchOpen.Set(false)
@@ -199,6 +204,10 @@ func (st *shellState) back(l layout) {
 	case layoutPhone:
 		if d := st.depth.Peek(); d > 0 && st.tab.Peek() == tabTasks {
 			st.depth.Set(d - 1)
+		} else if st.tab.Peek() != tabTasks {
+			// Another tab's root: back to 任务, as Android's apps go
+			// back to their first tab before they leave.
+			st.tab.Set(tabTasks)
 		}
 	}
 }
@@ -375,8 +384,9 @@ func (st *shellState) phoneTasks() {
 func (st *shellState) phoneDetail() {
 	mui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		mui.Row().Style(s.Height(60), s.Padding(8, 16, 8, 16), s.NoShrink(true)).Children(func() {
-			RoundButton("返回", func() { st.depth.Set(1) }, func() { Icon("chevron-left", 22, s.Color{}) }).
-				Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0))
+			// Leaving commits what is being typed in the title (ime.go).
+			b := RoundButton("返回", nil, func() { Icon("chevron-left", 22, s.Color{}) })
+			b.OnClick(leaving(b, func() { st.depth.Set(1) })).Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0))
 		})
 		st.detail(Phone, true, nil)
 	})

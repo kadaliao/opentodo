@@ -163,6 +163,11 @@ func DarkTheme() *mui.Theme {
 	t.AccentPressed = s.Hex("#108A76")
 	t.AccentText = s.Hex("#FFFFFF")
 	t.Background = s.Hex("#242424")
+	if phoneOS {
+		// What shows under the status bar and the navigation bar: the
+		// phone's screens are black in the dark (PhoneBackground).
+		t.Background = s.Hex("#000000")
+	}
 	t.Surface = s.Hex("#2E2E2E")
 	t.SurfaceHover = s.Hex("#383838")
 	t.SurfacePressed = s.Hex("#424242")

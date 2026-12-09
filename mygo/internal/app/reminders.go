@@ -248,9 +248,15 @@ type openRequest struct {
 }
 
 type reminderView struct {
-	l      *Live
-	r      *Reminders
-	shown  *mui.Signal[reminderShown]
+	l     *Live
+	r     *Reminders
+	shown *mui.Signal[reminderShown]
+	// system is the backend's permission as last read (None: not asked
+	// yet): 系统通知 says what the system says. The controller's Allowed
+	// goes back to None with each pass while nothing is due to be asked
+	// about, which showed notifications turned off in the system's
+	// settings as never asked (seen on the emulator, 2026-12-09).
+	system *mui.Signal[domain.Opt[bool]]
 	open   *mui.Signal[openRequest]
 	seq    int
 	posted atomic.Bool
@@ -263,12 +269,14 @@ func newReminderView(l *Live, r *Reminders) *reminderView {
 	// Subscribed before the first read, so no change falls between.
 	unsubscribe := ctrl.Subscribe(v.changed)
 	v.shown = mui.NewSignal(reminderShown{allowed: ctrl.State().Allowed})
+	v.system = mui.NewSignal(domain.None[bool]())
 	v.open = mui.NewSignal(openRequest{})
 	mui.OnCleanup(unsubscribe)
 	// A request made before the window (the click that launched the app).
 	v.take()
 	// The permission as it stands, never asking, for 系统通知.
 	l.w.do(func(ctx context.Context) { ctrl.RefreshPermission(ctx) })
+	v.readPermission()
 
 	// Back in the foreground: the permission may have changed in the
 	// system's settings, and time has passed.
@@ -313,7 +321,24 @@ func (v *reminderView) changed() {
 	v.l.c.Post(func() {
 		v.posted.Store(false)
 		v.shown.Set(reminderShown{allowed: v.r.ctrl.State().Allowed})
+		v.readPermission()
 		v.take()
+	})
+}
+
+// readPermission reads the backend's permission, never asking, into
+// v.system: on the database's goroutine (Android asks Kotlin), set on the
+// main thread.
+func (v *reminderView) readPermission() {
+	v.l.w.do(func(ctx context.Context) {
+		var allowed domain.Opt[bool]
+		switch v.r.backend.Permission(ctx) {
+		case data.ReminderPermissionAllowed:
+			allowed = domain.Some(true)
+		case data.ReminderPermissionDenied:
+			allowed = domain.Some(false)
+		}
+		v.l.c.Post(func() { v.system.Set(allowed) })
 	})
 }
 
@@ -381,7 +406,11 @@ const (
 
 // status is 系统通知's line.
 func (v *reminderView) status() ui.NotificationStatus {
-	switch allowed := v.shown.Get().allowed; {
+	allowed := v.shown.Get().allowed
+	if sys := v.system.Get(); sys.OK {
+		allowed = sys
+	}
+	switch {
 	case allowed == domain.Some(false):
 		return ui.NotificationStatus{Text: notificationsOff, Warning: true, Button: "去开启"}
 	case !allowed.OK:

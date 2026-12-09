@@ -62,6 +62,9 @@ type Options struct {
 	// clicked opens its task, 设置 › 通知 shows the system's permission.
 	// Nil: no reminders (tests and screenshots of other screens).
 	Reminders *Reminders
+	// Places keeps where the shell is for Android to give back after it
+	// ended the app in the background (ui/restore.go); nil keeps nothing.
+	Places *ui.Places
 	// Desktop is the tray, the global shortcut and starting at login
 	// (desktop.go), for 设置 › 通用; nil on phones and in most tests.
 	Desktop *Desktop
@@ -143,8 +146,8 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 		effData:  mui.NewSignalFunc(data.EfficiencyData{}, nil),
 		loaded:   mui.NewSignal(false),
 		now:      mui.NewSignal(domain.LocalDateTimeIn(opts.Now(), loc)),
-		current:  mui.NewSignal("smart:today"),
-		selected: mui.NewSignal(""),
+		current:  mui.NewSignal(opts.Places.View("smart:today")),
+		selected: mui.NewSignal(opts.Places.Task()),
 		search:   mui.NewSignal(""),
 	}
 	l.st = newSettingsState(l, opts.Settings, opts.Appearance)
@@ -378,6 +381,7 @@ func (l *Live) Model() *ui.Model {
 		Efficiency: l.eff.model(),
 		Batch:      l.batchModel(),
 		Actions:    l.actions,
+		Places:     l.opts.Places,
 	}
 }
 

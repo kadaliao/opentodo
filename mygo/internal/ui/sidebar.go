@@ -86,7 +86,7 @@ func Sidebar(p SidebarProps) mui.Element {
 		mui.Box().Style(s.Padding(10, 10, 8, 10), s.NoShrink(true)).Children(func() {
 			mui.Row().Style(searchBox).Children(func() {
 				Icon("search", 14, TextSecondary)
-				in := mui.TextInputBase(p.Search).Placeholder("搜索").Label("搜索").Style(searchInput).Ref(&search)
+				in := mui.TextInputBase(p.Search).Placeholder("搜索").Autocorrect(false).Label("搜索").Style(searchInput).Ref(&search)
 				if p.OnSearchFocus != nil {
 					in.OnFocus(p.OnSearchFocus)
 				}

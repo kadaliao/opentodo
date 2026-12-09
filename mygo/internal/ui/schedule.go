@@ -682,7 +682,10 @@ func phoneScheduleMain(st *scheduleState, m *Metrics, commit, clear, cancel, ope
 			}
 			groupCard(true, func() {
 				quickDatesRow(st, m)
-				monthCalendar(st).Style(s.Margin(6, 0, 10, 0))
+				// MyGo's calendar has days of a fixed width, narrower
+				// than a phone: in the middle of the card, not on its
+				// left.
+				monthCalendar(st).Style(s.Margin(6, 0, 10, 0), s.AlignSelf(s.Center))
 			})
 			groupCard(true, func() {
 				hasTime := bind(st.b, func() bool { return st.v().Time >= 0 }, func(on bool) {

@@ -137,6 +137,9 @@ const TabBarSpace = 84
 // TabBar is the bar of tabs at the bottom of a phone, choosing tab.
 func TabBar(tab *mui.Signal[int], items []TabItem) mui.Element {
 	bar := mui.Row().Style(tabBar).Role(mui.RoleTabList).Label("标签栏")
+	// The keyboard covers it, as it does the system's bars of tabs.
+	safe := mui.Current().SafeArea()
+	bar.Hidden(func() bool { return keyboardUp(safe.Get()) })
 	bar.Children(func() {
 		for _, it := range items {
 			chosen := func() bool { return tab.Get() == it.ID }

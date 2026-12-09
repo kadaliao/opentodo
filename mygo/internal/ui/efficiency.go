@@ -319,7 +319,7 @@ func pageTitle[T string | func() string](text T, m *Metrics) mui.Element {
 // right), back (when given) a back button first.
 func effBar(phone bool, back func(), title func(), buttons func()) {
 	if phone {
-		mui.Column().Style(s.Padding(8, 16, 4, 16), s.Gap(6), s.NoShrink(true)).Children(func() {
+		takesBack(mui.Column().Style(s.Padding(8, 16, 4, 16), s.Gap(6), s.NoShrink(true)), back).Children(func() {
 			mui.Row().Style(s.Height(44), s.Gap(8), s.Align(s.Center)).Children(func() {
 				if back != nil {
 					RoundButton("返回", back, func() { Icon("chevron-left", 22, s.Color{}) }).
@@ -334,7 +334,7 @@ func effBar(phone bool, back func(), title func(), buttons func()) {
 		})
 		return
 	}
-	mui.Row().Style(listHeader, s.Padding(0, 10, 0, 19), s.Gap(10)).Children(func() {
+	takesBack(mui.Row().Style(listHeader, s.Padding(0, 10, 0, 19), s.Gap(10)), back).Children(func() {
 		if back != nil {
 			RoundButton("返回", back, func() { Icon("chevron-left", 18, s.Color{}) }).Style(s.Width(36), s.Padding(0))
 		}
@@ -512,7 +512,7 @@ func emojiPicker(emoji *mui.Signal[string], color *mui.Signal[int64], fallback f
 			}
 		})
 		mui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			mui.TextInputBase(typed).Placeholder("其他").OnSubmit(take).Label("其他").Style(dialogField, s.Width(90))
+			submitOn(mui.TextInputBase(typed).Placeholder("其他"), take).Label("其他").Style(dialogField, s.Width(90))
 			mui.Button("用这个").OnClick(take).Disabled(func() bool { return strings.TrimSpace(typed.Get()) == "" })
 			mui.Spacer()
 			mui.Button("不用图标").OnClick(func() {
@@ -692,7 +692,8 @@ func sheet(p mui.Element, title func() string, width float32, action string, ok 
 	})
 	mui.Row().Style(dialogFoot).Children(func() {
 		mui.Button("取消").OnClick(onCancel)
-		b := mui.PrimaryButton(action).OnClick(onSave)
+		b := mui.PrimaryButton(action)
+		b.OnClick(committing(b, onSave))
 		if ok != nil {
 			b.Disabled(func() bool { return !ok() })
 		}

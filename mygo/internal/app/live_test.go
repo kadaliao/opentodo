@@ -61,6 +61,9 @@ type fixtureOptions struct {
 	reminders *Reminders
 	desktop   *Desktop
 	settings  *data.LocalSettings
+	// before runs in the view before the shell (back_test.go: what Escape
+	// goes on to when the shell leaves it).
+	before func()
 }
 
 // newFixtureWith opens the shell as main.go does: the settings read from
@@ -92,6 +95,9 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 	appearance := LoadAppearance(context.Background(), db)
 	f.tt = mui.NewTesterWith(func() {
 		f.c = mui.Current()
+		if o.before != nil {
+			o.before()
+		}
 		opts := Options{Now: clock, Location: testZone, Settings: settings, Appearance: appearance, Sync: o.sync,
 			Version: "0.1.0", Reminders: o.reminders, Desktop: o.desktop}
 		if o.options != nil {

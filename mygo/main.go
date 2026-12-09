@@ -11,10 +11,14 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	// MyGo's own strings (the keyboard's menus, the calendar's buttons,
+	// the system's alerts) in Chinese, as the app's.
+	_ "github.com/egoist/mygo/locales/zh-Hans"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/kadaliao/opentodo/mygo/internal/app"
 	"github.com/kadaliao/opentodo/mygo/internal/data"
+	"github.com/kadaliao/opentodo/mygo/internal/ui"
 )
 
 // config is mygo.json, for the version 关于 shows.
@@ -95,7 +99,14 @@ func main() {
 	// backend; it reads the database, off the main thread).
 	mygo.Power.OnResume(func() { go reminders.Check() })
 
+	// Where the app was, if Android ended it in the background
+	// (ui/restore.go). RestoredState only once the app runs: before, it
+	// panics.
+	places := ui.NewPlaces(nil)
+	mygo.App.OnSaveState(places.Save)
+
 	mygo.App.WhenReady(func() {
+		places.Restore(mygo.App.RestoredState())
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "OpenTodo",
 			Width:     1100,
@@ -108,7 +119,7 @@ func main() {
 				// The end of a focus or a break is a notification too,
 				// posted as the reminders are (and no more once they stop).
 				app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, Version: cfg.Version,
-					Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd})
+					Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places})
 			}),
 		})
 		if desk != nil {

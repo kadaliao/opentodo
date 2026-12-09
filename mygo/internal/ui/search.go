@@ -46,7 +46,11 @@ func SearchPage(p SearchPageProps) mui.Element {
 				mui.Text("搜索").Style(s.FontSize(m.LargeTitle), s.FontWeight(s.Bold), s.TextColor(TextPrimary)).Role(mui.RoleHeading)
 				mui.Row().Style(searchBox, s.Height(40), s.Radius(12)).Children(func() {
 					Icon("search", 16, TextSecondary)
-					mui.TextInputBase(p.Query).Placeholder("任务、清单、标签和过滤器").Label("任务、清单、标签和过滤器").
+					// No autocorrect: a space after "tongbu" would make it
+					// "tongue". The word being typed still isn't in the
+					// value until it's finished (ime.go), so the results
+					// follow whole words.
+					mui.TextInputBase(p.Query).Placeholder("任务、清单、标签和过滤器").Autocorrect(false).Label("任务、清单、标签和过滤器").
 						Style(searchInput, s.FontSize(m.Body))
 				})
 			})

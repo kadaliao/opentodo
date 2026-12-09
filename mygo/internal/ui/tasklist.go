@@ -417,11 +417,24 @@ func quickAdd(placeholder func() string, onAdd func(string), preview func(string
 	}, func(a, b QuickAddPreview) bool { return reflect.DeepEqual(a, b) })
 	row := mui.Row().Style(quickAddRow, s.Gap(m.CheckGap), s.Margin(6, 0, 0, 0))
 	row.Children(func() {
-		mui.Box().Style(s.Width(m.Check), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		// + adds what is typed (or puts the cursor in the field). It keeps
+		// the focus, so that a word the keyboard still composes is there
+		// to add (ime.go).
+		plus := mui.ButtonBase().Style(s.Width(m.Check), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+			s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(0.5))).Label("添加")
+		plus.KeepFocus()
+		plus.OnClick(func() {
+			endComposition(input)
+			if strings.TrimSpace(draft.Peek()) == "" {
+				input.Focus()
+				return
+			}
+			submit()
+		}).Children(func() {
 			Icon("plus", 15, Accent)
 		})
 		input = mui.TextInputBase(draft)
-		input.Placeholder(placeholder).OnSubmit(submit).TextRanges(func() []mui.TextRange {
+		submitOn(input.Placeholder(placeholder), submit).TextRanges(func() []mui.TextRange {
 			var out []mui.TextRange
 			for _, mk := range parsed.Get().Marks {
 				out = append(out, mui.TextRange{Start: mk.Start, End: mk.End, Background: Accent.Alpha(0.22), Radius: 3})

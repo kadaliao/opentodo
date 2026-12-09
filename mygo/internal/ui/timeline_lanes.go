@@ -24,6 +24,25 @@ func (tv *tlView) lanes() mui.Element {
 		return out
 	}, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
 	sv := mui.ScrollView().Label("泳道")
+	if tv.phone {
+		// A finger moving sideways scrolls the days anywhere on the
+		// lanes, also below the last one, painted as days too (the lanes'
+		// bodies do it themselves).
+		var x0, scroll0 float32
+		pressed := false
+		sv.OnPointer(func(ev mui.PointerEvent) {
+			switch ev.Kind {
+			case mui.PointerPress:
+				x0, scroll0, pressed = ev.Window.X, tv.scroll.Peek(), true
+			case mui.PointerMove:
+				if pressed {
+					tv.scroll.Set(scroll0 - (ev.Window.X - x0))
+				}
+			case mui.PointerRelease, mui.PointerCancel:
+				pressed = false
+			}
+		}).DragAxis(s.Horizontal)
+	}
 	sv.Children(func() {
 		mui.For(ids.Get, func(id string) string { return id }, func(id string) { tv.lane(id) })
 		mui.Box().Style(s.Height(tlBottom), s.NoShrink(true))

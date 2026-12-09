@@ -22,9 +22,17 @@ type filterEditorState struct {
 	sess FilterSession
 	view *mui.Signal[FilterView]
 	b    *binding
+	// name is the name's field, once made.
+	name *mui.TextInputElement
 }
 
 func (st *filterEditorState) v() FilterView { return st.view.Get() }
+
+// canSave is CanSave, or a name still being composed (ime.go): 保存
+// commits it first.
+func (st *filterEditorState) canSave() bool {
+	return st.v().CanSave || (st.name != nil && st.name.Composing())
+}
 
 // do runs a change and shows what came of it.
 func (st *filterEditorState) do(fn func()) {
@@ -40,6 +48,7 @@ func filterEditor(panel mui.Element, sess FilterSession, close func(), phone boo
 		b:    &binding{},
 	}
 	save := func() {
+		st.b.push()
 		if st.sess.Save() {
 			close()
 		}
@@ -54,9 +63,10 @@ func filterEditor(panel mui.Element, sess FilterSession, close func(), phone boo
 			PlainButton("取消", close, func() { mui.Text("取消").Style(s.FontSize(Phone.Body), s.TextColor(Accent)) })
 			mui.Text(title).Style(s.Grow(1), s.FontSize(Phone.Body), s.FontWeight(s.Semibold), s.TextAlign(s.Center), s.TextColor(TextPrimary)).
 				Role(mui.RoleHeading)
-			PlainButton("保存", save, func() {
+			sb := PlainButton("保存", nil, func() {
 				mui.Text("保存").Style(s.FontSize(Phone.Body), s.FontWeight(s.Semibold), s.TextColor(Accent))
-			}).Disabled(func() bool { return !st.v().CanSave }).Style(s.Disabled(s.Opacity(0.4)))
+			})
+			sb.OnClick(committing(sb, save)).Disabled(func() bool { return !st.canSave() }).Style(s.Disabled(s.Opacity(0.4)))
 		})
 	} else {
 		panel.Style(dialogPanel, s.Width(dialogWidth(540)))
@@ -87,7 +97,9 @@ func filterEditor(panel mui.Element, sess FilterSession, close func(), phone boo
 			return "这些条件只能在“高级”里编辑"
 		})
 		name := bind(st.b, func() string { return st.v().Name }, func(v string) { st.do(func() { st.sess.SetName(v) }) })
-		in := mui.TextInputBase(name).Placeholder("过滤器名称").OnSubmit(save).Label("名称").Style(dialogField, s.NoShrink(true))
+		nameIn := submitOn(mui.TextInputBase(name).Placeholder("过滤器名称"), save)
+		st.name = nameIn
+		in := nameIn.Label("名称").Style(dialogField, s.NoShrink(true))
 		if mui.Untrack(st.v).Title == "添加过滤器" {
 			in.AutoFocus()
 		}
@@ -109,7 +121,8 @@ func filterEditor(panel mui.Element, sess FilterSession, close func(), phone boo
 	mui.Row().Style(dialogFoot, s.Align(s.Center)).Children(func() {
 		mui.Text(func() string { return st.v().Count }).Style(s.Grow(1), s.FontSize(12), s.TextColor(TextSecondary))
 		mui.Button("取消").OnClick(close)
-		mui.PrimaryButton("保存").OnClick(save).Disabled(func() bool { return !st.v().CanSave })
+		sb := mui.PrimaryButton("保存")
+		sb.OnClick(committing(sb, save)).Disabled(func() bool { return !st.canSave() })
 	})
 }
 
@@ -169,7 +182,7 @@ func filterSimple(st *filterEditorState, m *Metrics, phone bool) {
 		Hairline()
 		kw := bind(st.b, func() string { return st.v().Keyword }, func(v string) { st.do(func() { st.sess.SetKeyword(v) }) })
 		labelRow("内容包含", m, func() {
-			mui.TextInputBase(kw).Placeholder("标题或描述里的文字").Label("内容包含").
+			typed(mui.TextInputBase(kw)).Placeholder("标题或描述里的文字").Label("内容包含").
 				Style(dialogField, s.Width(phoneOr(phone, 190, 300)), s.Background(func() s.Color { return phoneFieldFill(phone) }))
 		})
 	}).Style(s.Padding(2, 12))
@@ -253,7 +266,7 @@ func filterAdvanced(st *filterEditorState, m *Metrics, phone bool) {
 							kw := bind(st.b, func() string { return row().Keyword }, func(v string) {
 								st.do(func() { st.sess.SetRowKeyword(index(), v) })
 							})
-							mui.TextInputBase(kw).Placeholder("文字").Label("文字").
+							typed(mui.TextInputBase(kw)).Placeholder("文字").Label("文字").
 								Style(dialogField, s.Grow(1), s.Background(func() s.Color { return phoneFieldFill(phone) }))
 							return
 						}

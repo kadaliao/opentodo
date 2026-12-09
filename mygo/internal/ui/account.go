@@ -183,9 +183,9 @@ func signInFields(f *signInForm, m *Metrics, phone bool, onSubmit func()) {
 			} else {
 				formLabel("邮箱", m)
 			}
-			mui.TextInputBase(f.email).Placeholder(placeholder).
+			submitOn(mui.TextInputBase(f.email).Placeholder(placeholder).
 				Keyboard(mui.KeyboardEmail).Capitalize(mui.CapitalizeNone).Autocorrect(false).Autofill(mui.AutofillUsername).
-				ReturnKey(mui.ReturnNext).OnSubmit(func() { password.Focus() }).
+				ReturnKey(mui.ReturnNext), func() { password.Focus() }).
 				Label("邮箱").Disabled(f.busy).Style(fieldStyle(m, phone))
 		})
 		formSep(m)
@@ -204,8 +204,8 @@ func signInFields(f *signInForm, m *Metrics, phone bool, onSubmit func()) {
 			if !phone {
 				formLabel("密码", m)
 			}
-			mui.TextInputBase(f.password).Password(true).Placeholder(placeholder).
-				Autofill(mui.AutofillPassword).ReturnKey(mui.ReturnGo).OnSubmit(onSubmit).
+			submitOn(mui.TextInputBase(f.password).Password(true).Placeholder(placeholder).
+				Autofill(mui.AutofillPassword).ReturnKey(mui.ReturnGo), onSubmit).
 				Label("密码").Disabled(f.busy).Style(fieldStyle(m, phone)).Ref(&password)
 		})
 	})
@@ -227,9 +227,8 @@ func signInFields(f *signInForm, m *Metrics, phone bool, onSubmit func()) {
 				if !phone {
 					formLabel("地址", m)
 				}
-				mui.TextInputBase(f.server).Placeholder(f.a.DefaultServer).
-					Keyboard(mui.KeyboardURL).Capitalize(mui.CapitalizeNone).Autocorrect(false).
-					OnSubmit(onSubmit).Label("服务器地址").Disabled(f.busy).Style(fieldStyle(m, phone))
+				submitOn(mui.TextInputBase(f.server).Placeholder(f.a.DefaultServer).
+					Keyboard(mui.KeyboardURL).Capitalize(mui.CapitalizeNone).Autocorrect(false), onSubmit).Label("服务器地址").Disabled(f.busy).Style(fieldStyle(m, phone))
 			})
 		}).Style(s.Padding(8, 0), s.FontSize(m.Body)).Disabled(f.busy)
 	})

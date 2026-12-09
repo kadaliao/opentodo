@@ -303,9 +303,10 @@ func textPrompt(panel mui.Element, item *mui.Signal[string], title, placeholder,
 		onSubmit(v)
 	}
 	mui.Text(title).Style(dialogTitle).Role(mui.RoleHeading)
+	var in *mui.TextInputElement
 	mui.Column().Style(s.Padding(0, 16), s.Gap(0)).Children(func() {
-		in := mui.TextInputBase(text)
-		in.Placeholder(placeholder).OnSubmit(func() { submit(text.Peek()) }).Label(placeholder).Style(dialogField).AutoFocus()
+		in = mui.TextInputBase(text)
+		submitOn(in.Placeholder(placeholder), func() { submit(text.Peek()) }).Label(placeholder).Style(dialogField).AutoFocus()
 		if suggest == nil {
 			return
 		}
@@ -344,8 +345,11 @@ func textPrompt(panel mui.Element, item *mui.Signal[string], title, placeholder,
 	})
 	mui.Row().Style(dialogFoot).Children(func() {
 		mui.Button("取消").OnClick(func() { item.Set("") })
-		mui.PrimaryButton(action).OnClick(func() { submit(text.Peek()) }).
-			Disabled(func() bool { return strings.TrimSpace(text.Get()) == "" })
+		// A word still being composed counts: the button commits it
+		// first (ime.go).
+		b := mui.PrimaryButton(action)
+		b.OnClick(committing(b, func() { submit(text.Peek()) })).
+			Disabled(func() bool { return strings.TrimSpace(text.Get()) == "" && !in.Composing() })
 	})
 }
 
@@ -412,6 +416,7 @@ func listEditor(panel mui.Element, list *ListChoice, m *Model, close func()) {
 		title = "编辑清单"
 	}
 	mui.Text(title).Style(dialogTitle).Role(mui.RoleHeading)
+	var nameIn *mui.TextInputElement
 	mui.ScrollView().Style(s.Padding(0, 16), s.MaxHeight(460)).Children(func() {
 		mui.Row().Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			mui.Box().Style(s.Width(40), s.Height(40), s.Radius(20), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
@@ -419,7 +424,8 @@ func listEditor(panel mui.Element, list *ListChoice, m *Model, close func()) {
 				mui.DynamicOn(stored.Get, func(v string) { listGlyph(v, tint, 22) })
 			})
 			in := mui.TextInputBase(name)
-			in.Placeholder("清单名称").OnSubmit(submit).Label("清单名称").Style(dialogField, s.Grow(1), s.MinWidth(0))
+			nameIn = in
+			submitOn(in.Placeholder("清单名称"), submit).Label("清单名称").Style(dialogField, s.Grow(1), s.MinWidth(0))
 			if list == nil {
 				in.AutoFocus()
 			}
@@ -454,7 +460,7 @@ func listEditor(panel mui.Element, list *ListChoice, m *Model, close func()) {
 						}
 					}
 					in := mui.TextInputBase(typed)
-					in.Placeholder("输入一个 emoji，或一两个字").OnSubmit(take).OnChange(take).Label("自定义图标").Style(dialogField, s.Grow(1))
+					submitOn(in.Placeholder("输入一个 emoji，或一两个字"), take).OnChange(take).Label("自定义图标").Style(dialogField, s.Grow(1))
 				})
 			}
 		})
@@ -498,7 +504,8 @@ func listEditor(panel mui.Element, list *ListChoice, m *Model, close func()) {
 		if list != nil {
 			action = "完成"
 		}
-		mui.PrimaryButton(action).OnClick(submit).Disabled(func() bool { return strings.TrimSpace(name.Get()) == "" })
+		b := mui.PrimaryButton(action)
+		b.OnClick(committing(b, submit)).Disabled(func() bool { return !hasText(name.Get(), nameIn) })
 	})
 }
 

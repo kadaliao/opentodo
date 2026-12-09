@@ -334,7 +334,7 @@ func (h *settingsHost) phoneScreens() {
 func (h *settingsHost) phoneScreen(title string, onBack func(), content func()) mui.Element {
 	m := Phone
 	col := mui.Column().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Background(PhoneBackground)).Label(title)
-	col.Children(func() {
+	takesBack(col, onBack).Children(func() {
 		mui.Row().Style(s.Height(60), s.Padding(8, 16, 8, 16), s.NoShrink(true)).Children(func() {
 			RoundButton("返回", onBack, func() { Icon("chevron-left", 22, s.Color{}) }).Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0))
 		})
