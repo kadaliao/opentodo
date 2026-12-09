@@ -40,6 +40,9 @@ type Options struct {
 	// Sync is where the sync controller plugs in; the zero value shows
 	// 登录以同步 at the sidebar's foot, doing nothing on a click.
 	Sync Sync
+	// Settings are the stored settings (the calendar's choices); nil reads
+	// them from the database on its goroutine.
+	Settings *data.LocalSettings
 }
 
 // Sync is the seam for the sync controller (signing in, syncing, its
@@ -79,6 +82,9 @@ type Live struct {
 
 	derived *mui.Memo[*derived]
 	counts  *mui.Memo[domain.OpenCounts]
+
+	// cal is the calendar module (calendar.go).
+	cal *calendar
 }
 
 // viewPrefs are a view's 显示选项.
@@ -125,6 +131,7 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	})
 	l.tick()
 	l.watchData()
+	l.cal = newCalendar(l)
 	return l
 }
 
@@ -282,6 +289,8 @@ func (l *Live) Model() *ui.Model {
 		SetSort:      l.setSort,
 		SetShowsDone: l.setShowsDone,
 		AddSection:   l.addSection,
+
+		Calendar: l.cal.model(),
 	}
 }
 

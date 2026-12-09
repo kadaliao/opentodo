@@ -62,6 +62,9 @@ func (l *Live) sidebar() ui.SidebarData {
 			smartItem(domain.SmartKindTrash, "垃圾桶", counts, false),
 		},
 		Account: ui.Account{Title: "登录以同步", Subtitle: "在手机和电脑之间同步任务"},
+		// 日历 is always there (domain/modules.go); the efficiency modules
+		// come with their screens.
+		Modules: []ui.NavItem{{ID: "module:calendar", Title: "日历", Icon: "calendar-days", Tint: ui.TintRed}},
 	}
 	for _, list := range d.data.Lists {
 		emoji, icon, tint := listIcon(list)

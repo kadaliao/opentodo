@@ -713,7 +713,9 @@ func TestViewOptions(t *testing.T) {
 
 func TestPhoneSearchTab(t *testing.T) {
 	f := newFixture(t, 390, 844, false, seedScreens)
-	f.hasNot("日历", "效率")
+	// 日历 is a tab; 效率 comes with its modules.
+	f.has("日历")
+	f.hasNot("效率")
 	f.click("搜索")
 	f.typeIn("任务、清单、标签和过滤器", "gaotie")
 	f.has("订周末去杭州的高铁票")

@@ -226,7 +226,7 @@ func (st *shellState) wide() {
 	mui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 		st.sidebar(Desktop)
 		mui.Show(func() bool { return st.module() != "" }, func() {
-			ModulePlaceholder(st.module, Desktop)
+			st.moduleView(layoutWide)
 		}, func() {
 			mui.Show(st.searching, func() {
 				st.search(Desktop, false)
@@ -247,7 +247,7 @@ func (st *shellState) two() {
 	mui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 		st.sidebar(Desktop)
 		mui.Show(func() bool { return st.module() != "" }, func() {
-			ModulePlaceholder(st.module, Desktop)
+			st.moduleView(layoutTwo)
 		}, func() {
 			// The list stays while the detail shows, keeping its place. It
 			// ends at the window's edge: a little room for its buttons.
@@ -272,7 +272,7 @@ func (st *shellState) phone() {
 				case tabTasks:
 					st.phoneTasks()
 				case tabCalendar:
-					ModulePlaceholder(func() string { return "calendar" }, Phone)
+					st.phoneCalendar()
 				case tabEfficiency:
 					ModulePlaceholder(func() string { return "efficiency" }, Phone)
 				default:
@@ -285,8 +285,20 @@ func (st *shellState) phone() {
 			})
 		})
 		tabs := []TabItem{{ID: tabTasks, Title: "任务", Icon: "list-todo"}}
-		if len(mui.Untrack(st.m.Sidebar).Modules) > 0 {
-			tabs = append(tabs, TabItem{ID: tabCalendar, Title: "日历", Icon: "calendar-days"}, TabItem{ID: tabEfficiency, Title: "效率", Icon: "zap"})
+		// 日历 with the calendar, 效率 with any other module.
+		calendar, others := false, false
+		for _, mod := range mui.Untrack(st.m.Sidebar).Modules {
+			if mod.ID == "module:calendar" {
+				calendar = true
+			} else {
+				others = true
+			}
+		}
+		if calendar {
+			tabs = append(tabs, TabItem{ID: tabCalendar, Title: "日历", Icon: "calendar-days"})
+		}
+		if others {
+			tabs = append(tabs, TabItem{ID: tabEfficiency, Title: "效率", Icon: "zap"})
 		}
 		TabBar(st.tab, append(tabs, TabItem{ID: tabSearch, Title: "搜索", Icon: "search"}))
 	})

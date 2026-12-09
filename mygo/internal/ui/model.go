@@ -106,4 +106,8 @@ type Model struct {
 	SetShowsDone func(viewID string, on bool)
 	// AddSection adds a section (分组) at the end of the view's list.
 	AddSection func(viewID, name string)
+
+	// Calendar is the 日历 module (calendar_model.go); nil shows a
+	// placeholder for it.
+	Calendar *CalendarModel
 }
