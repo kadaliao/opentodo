@@ -15,21 +15,32 @@ mygo/
   resources/icon.png     图标（和 Swift 版同一张）
   internal/domain/       规则，纯函数：照 OpenTodoDomain 逐个文件移植，不引用 MyGo
   internal/data/         数据库、仓库、codec、同步引擎：照 OpenTodoData 移植，不引用 MyGo
+  internal/alarms/       Android 的提醒：Kotlin 插件（AlarmManager、开机重排、通知上的按钮）和它的 data.ReminderBackend
   internal/app/          把数据接到界面上：库的快照、派生出侧栏和各页、所有写操作（Live）
     account.go           同步控制器的状态接到侧栏底部和“设置 › 账号”（登录、注册、立即同步、退出登录）
+    board.go             视图的样子（列表 / 看板 / 时间线，按视图存）、看板的列和卡片、往列里放卡片、加卡片、分组改名 / 移动 / 删除
     calendar.go          日历：看的那天、存起来的选项，算出每种视图要画的东西，拖动和新建写库
     efficiency*.go       效率模块：开关和路由、侧栏的字（efficiency.go），四象限（_matrix）、专注（_focus）、习惯（_habits）、倒数日（_countdowns）
+    desktop.go           Windows、Linux：托盘、关窗口留在托盘、开机时启动、快速添加的全局快捷键（“设置 › 通用”）
+    drag.go              列表里拖动（哪些分组收、哪些按位置排、≡ 怎么把视图切成自定义）、拖到侧栏
+    reminders.go         提醒：ReminderController 加各平台的后端，点通知打开任务，“设置 › 通知”
     settings.go          LocalSettings 接到显示选项和“设置”；外观（KeyAppearance）
+    timeline.go          时间线：泳道和任务条（PackRows）、顶上的日子、时间线选项，拖动、拖边、无日期、点空白处新建写库
     tokens.go            令牌存储：系统的凭据库（mygo.Secrets），没有时放库里
   internal/ui/           界面（MyGo 的原生 UI），只认 viewmodel.go 里的普通结构体和 Model 上的函数
     account.go           账号页（登录表单、登录后的摘要）、重新登录的对话框
+    board*.go            看板（board.go）、按样子分派和“显示为”（_layout）、看板 / 时间线 / 拖动用的结构体和 LayoutsModel（_model）
     calendar*.go         日历：工具栏和面板（calendar.go）、月和多周（_board）、日 / 3 天 / 周（_grid）、日程 / 年 / 手机的月（_lists）、要画的东西（_model）
     efficiency.go        效率模块共用的：EfficiencyModel、手机的“效率”标签和标题菜单、工具栏、面板、统计块、圆环、编辑面板的行
     matrix.go            四象限：四块、一个象限的页、编辑象限
     focus*.go            专注：圆环和按钮、选任务、专注记录、补记、专注设置（focus.go），专注统计（_stats），要显示的东西（_model）
     habits*.go           习惯：一周的条和当天的习惯、习惯的页（月历、热力图）、编辑、全部习惯
     countdowns*.go       倒数日：卡片、详情页、编辑
+    drag*.go             列表里的拖动（_list：行、≡、插入线、分组收放）、侧栏收任务（_sidebar）
     settings.go          设置：桌面是窗口上的一张表（通用、任务、通知、账号、关于五个标签），手机是推进来的页面；外观
+    settings_system.go   设置里和系统有关的行：系统通知、后台运行、快速添加的快捷键
+    actions.go           外面叫外壳做的事（Model.Actions）：点通知打开任务、托盘和快捷键的快速添加
+    timeline*.go         时间线：工具栏、顶上的日子、底下的格子和现在的红线（timeline.go），泳道、任务条、无日期、新建面板（_lanes）
     icons/               Lucide 图标（SVG）、`sf:<名字>` 到 Lucide 的对照、清单图标选择器的分类
 ```
 
@@ -53,6 +64,18 @@ mygo/
 - 测试：账号相关的测试在 `server_test.go` 里编一个本地的 `server/`（临时库、随机端口，和 `data` 的集成测试一样），连不上线上服务器；令牌用 `data.NewMemoryTokenStore`。
 - 测试：`data.InMemory()` 加 `mui.NewTesterWith`，每次操作以后 `Live.Wait()` 再 `Frame()`（`live_test.go` 的 `settle`）。
 
+### 提醒、托盘、全局快捷键（`internal/app/reminders.go`、`desktop.go`、`internal/alarms/`）
+
+- `main.go` 在开窗口前做 `app.SystemReminders(db, repo, settings)`：Android 是 `alarms` 插件（`internal/alarms`），别的平台是数据层的 `TimerReminderBackend`，`Post` 用 MyGo 的通知（Windows 是通知区域的气泡，Linux 是桌面的通知服务）。`WhenReady` 里开完窗口在另一个协程上 `reminders.Start`；`App.Run` 返回后先 `reminders.Stop()`（先控制器、再后端，等它们的协程都结束），再停同步、关库。
+- **点通知**：`App.OnNotificationClick`（在 `Run` 之前登记，启动应用的那一下也收得到）→ 另起协程 `Reminders.Click(id)` → 控制器的 `OpenRequest`。窗口里 `reminderView` 订阅控制器，回调只排一次 `Post`；回到界面线程读 `State()`，取走请求并 `ClearOpenRequest`，等第一份快照到了再经 `Model.Actions.Open("task:<id>")` 打开（和点搜索结果一样：任务在当前视图里就留在当前视图，不在就去它的清单；先关掉“设置”；手机推一页）。
+- **回到前台**：桌面看 `WindowActive`（和同步一样），调 `AppDidBecomeActive`，再在工作协程上 `Check()`；电脑醒来是 `Power.OnResume` → `go reminders.Check()`。Android 用 `App.OnDidBecomeActive`。设置改了（`LocalSettings.Subscribe`）调 `SettingsChanged`，Android 还把稍后提醒的分钟数再交给 Kotlin。
+- **设置 › 通知**：系统通知一行照 Swift 版的 `NotificationStatus`（提醒到点时由系统弹出通知 / 已关闭，提醒不会弹出 / 第一次有提醒要排时会请你允许通知）；按钮“系统设置”/“去开启”只在能打开系统设置的平台有（Windows 的 `ms-settings:notifications`，Android 的应用通知设置；Linux 没有统一的地方，不画按钮）。计时器后端的通知没有按钮，所以 Windows、Linux 不显示“稍后提醒”，改说“OpenTodo 开着时（包括留在托盘里）才会弹出提醒……”。Swift 版没有“发一条测试通知”，这里也没有。
+- **托盘**（`desktop.go`，只在桌面）：“设置 › 通用 › 后台运行”的“关闭窗口后留在托盘”（默认开）打开时有托盘图标，菜单是“打开 OpenTodo”“快速添加”“退出”；关窗口变成隐藏窗口（`OnClose` 里 `PreventDefault`，`OnBeforeQuit` 之后的关闭照常关）。“开机时启动”就是 `App.SetOpenAtLogin`，状态读系统的；开机启动时如果留在托盘就不显示窗口。单实例：`RequestSingleInstanceLock`，第二次启动把第一个的窗口叫出来。
+- **全局快捷键**：“设置 › 通用 › 快速添加”，默认关（Windows、Linux 上全局快捷键会从所有应用手里拿走这组键），默认键 Ctrl+Shift+A（Swift 版的 ⌃⇧A）。按下时窗口回到最前、光标停在添加任务的输入框（当前视图不能添加时去收集箱）；没有 Mac 那样的浮动输入条（第二个窗口要自己的 Live 和库协程，不值得）。录新键时先注销（不然系统先吃掉按键）。注册失败、Wayland 桌面拒绝或改了键，都在下面用 Swift 版 `HotKeyProblem` 的样子说出来。
+- 选项存在 `key_values`：`desktop.closeToTray`（关时是 "0"）、`desktop.quickAddShortcutOn`、`desktop.quickAddShortcut`；和外观一样，退出登录时随 `key_values` 清掉。
+- Linux：托盘要有 StatusNotifierWatcher（KDE、大部分面板有；GNOME 要装 AppIndicator 扩展）。MyGo 没有 watcher 时照样“建好”托盘，所以关窗口前用 `gdbus`（没有就 `dbus-send`）问一次会话总线；没有 watcher 时关窗口就退出，设置里开关变灰并说明。Wayland 的全局快捷键走桌面门户（GNOME 48、KDE Plasma 6 以上，要装好应用）；没有门户时 `Register` 报 `ErrUnsupported`，设置里说明。
+- 测试：`reminders_test.go` 用假时钟和假 `Post`（到点只弹一次、点击打开任务、设置改动到控制器、`Stop` 后没有剩下的协程），`desktop_test.go` 用假的系统和窗口；`go test -race ./internal/app/` 要干净。
+
 ### 日历（`internal/app/calendar.go`、`internal/ui/calendar*.go`）
 
 - 侧栏的“日历”和手机的“日历”标签（日历模块总是开着）。七种视图：日、3天、周、多周、月、年、日程；手机上没有周和多周（存的是周就显示 3 天，多周显示月），月是小月历加选中那天的任务。
@@ -68,6 +91,16 @@ mygo/
 - **专注的计时器**是 `data.FocusTimerStore`：`Options.Focus` 给的，或者 `Live` 在工作协程上自己建一个（存在 `LocalSettings` 里，重开应用接着走）。它自己每秒看一次表、把跑完的番茄记下来；变了就经 `Subscribe` 排一次 `Post`，在界面线程上换掉 `efficiency.timer` 信号。界面上的操作（开始、暂停、放弃……）在工作协程上 `store.Change`，产生的记录用 `SaveFocusSession` 存。结束时的系统通知走 `data.NewTimerFocusEndNotifier`，它的 `post` 是 `Options.PostFocusEnd`；没给就不发（`main.go` 现在没给，MyGo 的通知还没接）。
 - **每秒走的只有圆环**：计时器信号只在有事时变。圆环自己有一个 `now` 信号，只有圆环上的数字和画弧读它；计时器在走时，`After` 定到下一个整秒去改它再定下一次，停了或圆环不在了就不定。所以一秒只重画圆环，不重做整页（`ui/focus.go` 开头有说明）。
 - 四象限的移到别的象限：电脑上能拖到别的块，也有右键菜单“移到”（两样都有：`Tester.Drag` 测过拖动）；手机上只有菜单。快速添加和移入都按象限的规则给优先级、清单、标签、日期（`domain.MovedIntoQuadrant`、`QuickAddHints`）。编辑象限只改优先级（Swift 版也是），别的条件原样留着、显示“自定义条件”；象限存进 `LocalSettings`。
+### 看板、时间线、拖动（`internal/app/board.go`、`drag.go`、`timeline.go`，`internal/ui/board*.go`、`drag*.go`、`timeline*.go`）
+
+- **显示为**：显示选项最上面，清单（收集箱也算）有列表 / 看板 / 时间线，能分组的视图有列表 / 时间线，别的只有列表（Swift 的 `layouts(for:)`）。按视图存（`LocalSettings.SetLayout`），选了马上换（先改 `settingsState.views` 再在工作协程上存），重开还在。手机一样能选。`ui.TaskArea` 按 `TaskPage.Layout` 分派；看板和时间线不算分组（`page()` 早退），显示选项里看板去掉分组和“显示已完成”，时间线换成时间线的分组、去掉“显示已完成”。
+- **看板**：列是 `domain.BoardColumns`（一个分组一列，“未分组”有任务才有），排序用视图的排序（没有就自定义）。卡片：复选框（优先级的颜色）、标题（三行）、置顶、日期（过期红、提醒、重复）、子任务进度、标签。列头的 + 打开列底下的输入框（回车加一条、框留着，Esc 关），加的任务进这一列的分组；分组的列有 ⋯：重命名、左移 / 右移、删除分组（对话框文字照 Swift）。每列的已完成折起来（“已完成 N”）。最右边“添加分组”。整条横着滚，每列自己竖着滚。拖卡片：自定义排序时在卡片之间画线、按位置写 `SortOrder`；别的排序只能拖到别的列，整列亮起来。写库都是一次 `DropInto`（计划照 Swift 的 `GroupDrop.plan`：置顶的和没置顶的分开排）。手机上一列占 82% 宽、按列吸附，不能拖。
+- **列表里拖**（电脑）：行可以拖到别的分组（拿到那个分组代表的东西：分组、日子（保留时间）、清单、标签、优先级），自定义排序的分组画插入线，否则整组亮。指针在能排序的分组的行上时右端出现 ≡，按 ≡ 拖只在本组里排；视图还不是自定义排序时（今天、按时间排的清单……），第一次用 ≡ 放下就切成自定义，保持看到的顺序（`OrdersFollowing`），和这次移动在一次写里做完。整行都是拖动源（按在 ≡ 那 24 点上就算按 ≡），跟着指针的是整行（拖的时候那行显示成卡片）。Esc 取消。
+- **拖到侧栏**（电脑，列表和看板都行）：照 Swift 的 `sidebarDropAction`：清单 / 收集箱移过去，今天 / 明天改日子（保留时间），标签加上，已完成完成（可撤销），垃圾桶删除（可撤销）；最近 7 天和过滤器不收。只在放下会有变化时那一行才亮。提示照 Swift（“已移到“生活””“已把 N 个任务……”）。
+- **时间线**：泳道和任务条来自 `domain.BuildViewTimeline` 和 `PackRows`；日 / 周 / 月三种比例（一天 96 / 36 / 14 点），顶上是星期和日期（今天红底，1 号写月份，休息日灰；月比例是月份和每个周一的日期），休息日底色、日线或周线和月线、现在的红线。工具栏：左边那天的月份、“无日期 N”、日 / 周 / 月、‹ 今天 ›、“时间线选项”（按日 / 按周 / 按月、显示已完成）；窄了（< 640）只留今天，无日期放到下面。比例、显示已完成、无日期开没开存进 `TimelinePrefs`。
+- 时间线不用横向滚动容器：自己记左边缘的内容坐标（今天从 0 起），只建屏幕附近一段的日子和任务条（屏宽加两边各一块，块的大小随比例变），所以范围没有头。滚轮横着走、Shift 加滚轮、在顶上日期那一条按住拖、手机上手指横着划都能走。打开时今天在左数第 1 / 3 / 7 天，按日子排的视图要往前看得到最早的过期任务。
+- 时间线上拖（电脑）：任务条拖到别的日子、别的泳道（`PlaceOnTimeline`，拿到泳道代表的东西；没有代表的泳道只能在本道里挪），左右边拖改开始 / 结束（`RestartedSchedule` / `ResizedDuration`，拖的时候头上显示“从12月8日”“到12月10日”），无日期里的任务拖到某天，任务条拖回无日期就去掉日期。点任务条打开，点空白处在那天新建（面板标题“在周四添加任务”，下面一行是会带上的东西：“12月10日 · 工作 · 进行中”；泳道没定清单时可以选清单）。
+- 2,000 个任务一个清单（时间线 1,720 条，只建 206 条）：打开时间线约 50 毫秒，往后 / 滚 10 下 / 换比例 / 回今天都在 40 毫秒以内，勾一个任务约 11 毫秒；看板没做虚拟化，打开约 240 毫秒（列表约 130 毫秒）。
 
 ## 2. 命令
 
@@ -120,14 +153,34 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 
 | 功能 | 现状 | 打算 |
 |---|---|---|
-| 定时提醒（Android） | MyGo 的通知只能立即弹 | Kotlin 写的插件，用 AlarmManager，见下面“Android 上应用没运行时的提醒” |
-| 通知上的“完成”“稍后提醒” | 没有 | Android 在插件里做；Windows / Linux 先不做 |
-| 定时提醒（Windows / Linux） | 同上 | 数据层的 `TimerReminderBackend`（`reminder_timer_backend.go`）：应用开着时计时器到点弹（常驻托盘）；待发的存在 `key_values`，应用没开、电脑睡着时到期的，下次启动或醒来时补弹一次（只补 12 小时以内的）。应用层还没接 |
+| 定时提醒（Android） | MyGo 的通知只能立即弹 | 已做、没在真机上验证：`internal/alarms` 的 Kotlin 插件，用 AlarmManager，见下面“Android 上应用没运行时的提醒” |
+| 通知上的“完成”“稍后提醒” | MyGo 的通知没有按钮 | Android 在插件里做（同上）；Windows / Linux 不做，设置里也不显示“稍后提醒” |
+| 定时提醒（Windows / Linux） | 同上 | 已接：数据层的 `TimerReminderBackend`（`reminder_timer_backend.go`）：应用开着时计时器到点弹（关窗口留在托盘）；待发的存在 `key_values`，应用没开、电脑睡着时到期的，下次启动或醒来时补弹一次（只补 12 小时以内的） |
 | 专注结束的通知 | 同上 | `TimerFocusEndNotifier`（`focus_end_notifier.go`），同样靠计时器 |
 | Android 桌面小组件 | 没有 | 原生模块，后做 |
 | 系统符号图标（`sf:<名字>`） | SF Symbols 只能在苹果平台用 | 已做：Swift 版图标选择器里的每个符号都对应到 Lucide（`icons/icons.go`），对应不上的画通用的清单图标 |
 
-### Android 上应用没运行时的提醒（打算，还没做）
+### Android 上应用没运行时的提醒（已做，只验证到能编）
+
+**现状**：照下面的做法写好了（`internal/alarms/`：`mygo-plugin.json`、`android/Alarms.kt`、`alarms.go`），`go tool mygo build -platform android/arm64` 编得过，APK 的清单里有两个 receiver 和 `SCHEDULE_EXACT_ALARM`、`RECEIVE_BOOT_COMPLETED`，`PluginRegistry.kt` 登记了 `AlarmsPlugin`。Go 一侧交接的 JSON 有单元测试（`alarms_test.go`）。**没有在模拟器或真机上跑过**。
+
+文档没写的两件事，看 MyGo v1.0.0-beta.9 的源码有了答案：
+
+- 插件的 `application` 能放 `<receiver>`：`cmd/mygo/android.go` 的 `androidManifest` 把 `manifestApplication()` 的每一段原样写进 `<application>`，不管是什么元素。
+- Kotlin 自己弹的通知，点击也能到 `App.OnNotificationClick`：`MyGoActivity.openIntent` 读打开它的 Intent 上的 `mygo.notification`，不管通知是谁弹的。所以插件的通知点开 `MyGoActivity` 并带上这个 extra（值是 `ReminderNotificationID`），点击不用经队列。
+
+手工验证步骤（模拟器 API 34，或真机）：
+
+1. `go tool mygo build -platform android/arm64`，`adb install -r build/android/opentodo-*.apk`，打开应用，允许通知。
+2. 建一个两分钟后有提醒的任务，切到后台，再从最近任务里划掉应用：到点应当弹出通知，带“完成”“稍后提醒”。`adb shell dumpsys alarm | grep -A3 com.liaoxingyi.opentodo` 能看到闹钟。
+3. 点通知本身：应用打开并选中那个任务。
+4. 再建一个，到点后点“完成”：通知收起；打开应用，任务已完成。
+5. 再建一个，到点后点“稍后提醒”：设置里的分钟数以后再弹一次；其间打开应用，`dumpsys alarm` 里只剩一个那个时刻的闹钟（应用的替换了 Kotlin 自己排的）。
+6. 排一个十分钟后的，`adb reboot`，开机后不打开应用：到点照样弹。关机跨过提醒时间再开机：开机时补弹（12 小时以内的）。
+7. 设置 › 应用 › 闹钟和提醒里关掉精确闹钟：提醒仍会弹，可能晚几分钟。
+8. 系统设置里关掉应用通知，回到应用：“设置 › 通知”显示“已关闭，提醒不会弹出”和“去开启”，按钮打开应用的通知设置。
+
+原来的打算（照 MyGo v1.0.0-beta.9 自带的文档核对过）：
 
 照 MyGo v1.0.0-beta.9 自带的文档（`docs/native-modules.md`、`docs/mobile/plugins.md`、`docs/mobile/README.md`、`docs/native.md`、`docs/configuration.md`）核对过的：
 
@@ -144,7 +197,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 4. 开机：清单里登记 `BOOT_COMPLETED` 的 receiver（`android.permissions` 加 `RECEIVE_BOOT_COMPLETED`，精确闹钟再加 `SCHEDULE_EXACT_ALARM`），从表里把闹钟全部重排；开机时已经过点的，和桌面一样只补弹 12 小时以内的、每条一次，更早的丢掉。时区变了要等应用下次运行重排（和 Swift 版一样，`at` 是时刻）。
 5. 已知限制和 Swift 版、Flutter 版一样：任务在别的设备上完成后，这台要等应用运行、同步之后才取消它的提醒。
 
-动手前先在模拟器上试两件文档没写的事：插件的 `application` 能不能放 `<receiver>`（文档的例子是 `<service>`），以及 MyGo 的 `App.OnNotificationClick` 收不收得到 Kotlin 自己弹的通知的点击（收得到就不用经队列）。
+和打算不同的几处：点击不经队列（见上）；“稍后提醒”时 Kotlin 用另一个 id（原 id 异或 `0x40000000`）排闹钟，Go 取走队列时按 Kotlin 记下的时刻写 `Snoozes.Put`，再叫控制器重排，控制器取消 Kotlin 那个、排自己的；队列在后端的 `Start` 里取（控制器第一遍排之前），应用开着时 Kotlin 发 `actions` 事件让 Go 马上取。
 
 ## 6. 做到哪了
 
@@ -162,12 +215,12 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 数据：设置、同步调度 | 完成 | `settings.go`（`LocalSettings`，含功能模块开关、四象限、专注的设置和计时器）、`sync_controller.go`（时钟可注入）、`observation.go` |
 | 界面：外壳 | 完成 | 主题、Lucide 图标、侧栏、任务列表、任务详情、宽屏三栏 / 中屏两栏 / 手机单栏 |
 | 界面：任务接真数据 | 完成 | 打开本地库；侧栏数字、清单（图标和颜色）、过滤器、标签、已完成、垃圾桶；打勾（重复任务顺延并留一条完成的副本，可撤销）、快速添加（视图的默认值、识别出的部分标色）、任务详情的各项修改、日期弹窗（日历、时间、提醒、重复）、右键菜单、垃圾桶（删除、恢复、永久删除、清空）、清单增改删（符号 / Emoji / 自定义图标、颜色）、搜索（拼音、标黄）、显示选项。没做：时间段、自定义重复和提醒、过滤器编辑器、拖动排序、分组的改名删除、多选、今日计划卡片 |
-| 界面：日历、看板、时间线 | 进行中 | 日历完成：七种视图、农历和节假日、重复任务以后的日期、跨天的任务条、“+N”、现在的红线、点空白处新建、打勾、右键菜单、拖动改日期和时间、拖底边改时长、安排任务、显示选项和过滤器（存进 `LocalSettings`）；2,000 个任务时打开月视图约 30 毫秒。没做：多选、点任务时显示卡片。看板、时间线未开始 |
-| 界面：设置、账号 | 完成 | 登录、注册（服务器地址在“服务器”里）、错误提示、立即同步、退出登录（确认、清本机数据）、重新登录；侧栏底部的同步状态和菜单；设置：外观、新任务的默认提醒、稍后提醒、关于，手机上是推进来的页面；显示选项存进 `LocalSettings`；令牌放系统凭据库。功能模块的开关；没做：时间段默认时长（还没有时间段）、系统通知（提醒还没做） |
+| 界面：日历、看板、时间线 | 完成 | 日历完成：七种视图、农历和节假日、重复任务以后的日期、跨天的任务条、“+N”、现在的红线、点空白处新建、打勾、右键菜单、拖动改日期和时间、拖底边改时长、安排任务、显示选项和过滤器（存进 `LocalSettings`）；2,000 个任务时打开月视图约 30 毫秒。看板、时间线、显示为、列表里拖动排序和拖到别的分组、拖到侧栏完成（见第 1 节“看板、时间线、拖动”）。没做：多选一起拖、拖列头调整分组顺序（用 ⋯ 里的左移 / 右移）、看板的虚拟化、点任务时显示卡片；手机上不能拖（有“移到清单”和日期菜单） |
+| 界面：设置、账号 | 完成 | 登录、注册（服务器地址在“服务器”里）、错误提示、立即同步、退出登录（确认、清本机数据）、重新登录；侧栏底部的同步状态和菜单；设置：外观、新任务的默认提醒、稍后提醒、关于，手机上是推进来的页面；显示选项存进 `LocalSettings`；令牌放系统凭据库。功能模块的开关；没做：时间段默认时长（还没有时间段）。系统通知、后台运行、快速添加的快捷键见“提醒（应用层）” |
 | 界面：效率模块 | 完成 | 四个模块都有页面，电脑和手机都有。习惯：一周的条、按时段分组、打卡 / 加数量 / 输入数量 / 放弃 / 取消（可撤销）、习惯的页（统计、月历补打卡、热力图）、编辑（目标、频率、时段、开始日期、提醒）、归档、删除。倒数日：卡片（点数字换天数 / 年月天 / 周天）、置顶、详情页（下一个生日几岁、接下来几次）、编辑（农历、重复、显示在“今天”、提醒）、删除可撤销。四象限：四块、拖动或“移到”、块里快速添加、点任务跳到它所在的视图打开、一个象限的页、编辑象限。专注：番茄和正计时、选任务（能新建）、暂停 / 继续 / 放弃 / 结束 / 休息、任务菜单里的“开始专注”、今天的专注、专注记录（补记、删除可撤销）、专注统计（柱状图、分布、时间轴）、专注设置。没做：四象限的手动排序（≡）、象限的完整过滤器编辑器、专注记录的修改、专注关联习惯、结束提示音（MyGo 没有放声音的接口，开关照样存）、系统通知（见上）、“今天”列表里的倒数日行 |
 | AI 助手 | 未开始 | |
 | 提醒：数据层 | 完成 | `ReminderBackend`（加测试用的 `MemoryReminderBackend`）、`ReminderScheduler`、`ReminderController`、`ReminderActions`（稍后提醒、完成、`RunReminderAction`）；没有定时能力的平台用 `TimerReminderBackend`，专注结束用 `TimerFocusEndNotifier`。`ReminderTests.swift` 18 条全移植，计时器另有测试（假时钟，不睡） |
-| 提醒（应用层）、托盘、全局快捷键 | 未开始 | |
+| 提醒（应用层）、托盘、全局快捷键 | 完成（Android 未上机验证） | 提醒接进应用（各平台）：到点弹通知、点通知打开任务、醒来补弹、“设置 › 通知”的系统通知一行；Windows、Linux：关窗口留在托盘（托盘菜单）、开机时启动、单实例、快速添加的全局快捷键（默认关）；Android：AlarmManager 插件（应用没开也弹、开机重排、“完成”“稍后提醒”），只验证到能编；侧栏搜索的快捷键提示按平台写（⌘F / Ctrl+F / 手机不写）。没做：专注结束的通知（专注还没有页面）、Windows / Linux 通知上的按钮 |
 | 打包发布 | 未开始 | |
 
 ## 7. 踩过的坑
@@ -194,3 +247,14 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - `Draw` 里读信号不会让它重画：要在外面 `Watch`（切片用 `WatchFunc`）再 `Repaint()`；`Draw` 里读的东西包在 `Untrack` 里。
 - 柱状图左边的刻度：每个字放在一个高 0 的列里居中，列用 `Justify(SpaceBetween)` 排满图的高度，字的中线正好对着网格线。负的 `Margin` 不管用。
 - 没有公开的 `Batch`：连着改几个信号就依次改，界面在下一帧才画。
+- MyGo 的 `KeyShortcut.Accelerator()` 把字母写成小写（“Ctrl+Shift+a”），和存的“Ctrl+Shift+A”直接比会以为变了；比快捷键要 `ParseKeyShortcut` 以后比 `KeyShortcut`。
+- Linux 上没有 StatusNotifierWatcher（GNOME 没装扩展）时 `mygo.NewTray` 也不报错，图标只是不出现：靠它判断托盘在不在会把窗口藏到找不回来的地方。
+- 测试里的假时钟 `Advance` 先把时间拨到终点再一个个触发计时器，于是控制器的一遍排程可能在提醒时刻之后、计时器后端到点之前跑，把它当“不再是以后的”取消掉。真机上电脑醒来时也会这样，所以 `TimerReminderBackend.Cancel` 改成：时刻已到的不取消，当到期处理。
+- 提醒和界面要用同一个 `LocalSettings`（`main.go` 里只建一个）；测试里各建一个的话，界面改了设置，提醒那边收不到。
+- 叠在上面的元素（哪怕没有任何事件，比如时间线上那条现在的红线）会先被命中，按在它下面的任务条上就拖不起来（找拖动源是从最上面命中的元素往上找）。只是画上去的东西用 `DrawOver` 画，不要建元素。
+- 跟着指针走的那份拷贝是照拖动源现在的样子画的：给源设了半透明，拷贝也半透明；源没有底色（列表的行），拷贝就只有字。所以不要淡化源，拖列表的行时给行一个卡片的底。
+- `Draw` 画的东西不会被裁到元素里（时间线的休息日底色画到了左边的无日期上），自己夹在 `r` 里。
+- 只有 `OnPointer` 和 `OnClick` 的元素，按下、移动一段再松开照样算点了一下（时间线手机上横着划完会弹出新建）：自己记有没有移动过。
+- 在事件处理里调用那些给 memo 用、里面 `Get` 信号的函数（`TimelineDays`），`Tester.Untracked` 会报；在处理函数里用 `mui.Untrack` 包起来。
+- 测试里点一个被裁掉一半的元素，点的是看得见那部分的正中：看板上露出一截的卡片，正中可能是复选框。
+- 列表分组的 ID 是 `section-<分组 ID>`、`section-none`，不是分组本身的 ID。

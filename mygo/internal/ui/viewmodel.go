@@ -152,6 +152,10 @@ type Section struct {
 	// Collapsed folds it until the header is clicked (已完成 in a list).
 	Collapsed bool
 	Tasks     []TaskRow
+	// Drop: tasks dragged into it take on what it stands for (drag_list.go);
+	// Ordered: where they land counts (自定义 order), a line shows where;
+	// Sortable: its rows show the ≡ that puts them in order by hand.
+	Drop, Ordered, Sortable bool
 }
 
 // Plan is the 今日计划 card at the top of 今天.
@@ -190,6 +194,9 @@ type TaskPage struct {
 	Trash bool
 	// Options are what 显示选项 offers; nil hides the button.
 	Options *ViewOptions
+	// Layout is how the view shows its tasks: LayoutList ("" too),
+	// LayoutBoard or LayoutTimeline (board_model.go).
+	Layout string
 }
 
 // Choice is an item of a menu choosing one of a few: its ID, its words,
@@ -213,6 +220,9 @@ type ViewOptions struct {
 	ShowsDone   bool
 	// AddSection: 添加分组 is offered (a list's view, the inbox's).
 	AddSection bool
+	// Layouts are 显示为's: 列表, 看板, 时间线 (IDs Layout*), when more than
+	// one is offered.
+	Layouts []Choice
 }
 
 // EmptyState is what a view without tasks shows (EmptyState.swift): an

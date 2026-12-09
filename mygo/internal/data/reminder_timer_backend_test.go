@@ -265,6 +265,26 @@ func TestTimerBackendFarFuture(t *testing.T) {
 	expectSlice(t, clock.waiting(), nil)
 }
 
+// A cancel that comes after the reminder's moment, before the timer's call
+// (the controller's pass on waking, which no longer finds it upcoming),
+// posts it rather than dropping it. (MyGo only.)
+func TestTimerBackendCancelOfADueReminderPostsIt(t *testing.T) {
+	clock := newTimerClock()
+	b, p := newTimerBackend(t, newDB(t), clock)
+	b.Start(ctx, noResponse)
+	must(t, b.Schedule(ctx, at(1, "a", 10*time.Minute)))
+	must(t, b.Schedule(ctx, at(2, "b", 30*time.Minute)))
+	clock.jump(10 * time.Minute)
+	b.Cancel(ctx, 1)
+	b.Cancel(ctx, 2)
+	expectSlice(t, p.titles(), nil)
+	clock.Advance(0)
+	expectSlice(t, p.titles(), []string{"a"})
+	expectSlice(t, b.Pending(ctx), nil)
+	clock.Advance(time.Hour)
+	expectSlice(t, p.titles(), []string{"a"})
+}
+
 func TestTimerBackendClockJumpsForwardAfterSleep(t *testing.T) {
 	clock := newTimerClock()
 	b, p := newTimerBackend(t, newDB(t), clock)

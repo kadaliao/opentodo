@@ -6,12 +6,12 @@ package ui
 // the iPhone's (the account on top, pushing 账号). Ctrl+, (⌘, on a Mac)
 // opens it, as do the sidebar's foot (on 账号) and the phone's gear.
 //
-// What this client has no part for yet stays out: 系统通知 (reminders
-// aren't scheduled yet), 时间段默认时长 (no spans yet), 日历 and 专注 (their
-// screens are being made), AI 助手, and the Apple-only items (Siri,
-// widgets, the global hotkey, the Mac's 界面大小). 功能模块 lists only the
-// modules that have a screen: none yet, so it doesn't show. 外观 is this
-// client's own: the Swift version always follows the system.
+// What this client has no part for yet stays out: 时间段默认时长 (no spans
+// yet), 日历 and 专注 (their screens are being made), AI 助手, and the
+// Apple-only items (Siri, widgets, the Mac's 界面大小). 功能模块 lists only
+// the modules that have a screen. 外观 is this client's own: the Swift
+// version always follows the system. 系统通知, and on Windows and Linux
+// 后台运行 and 快速添加's global shortcut, are in settings_system.go.
 
 import (
 	"slices"
@@ -38,6 +38,17 @@ type SettingsModel struct {
 	SetAppearance func(id string)
 	// Version is the app's version (关于).
 	Version string
+
+	// Notifications is 系统通知's line in 提醒与通知; nil leaves the row
+	// out (no reminders).
+	Notifications func() NotificationStatus
+	// OpenNotificationSettings opens the system's notification settings;
+	// nil: there are none to open, no button.
+	OpenNotificationSettings func()
+	// NotificationsNote is said under 提醒与通知, "" for nothing.
+	NotificationsNote string
+	// Desktop is 通用's 后台运行 and 快速添加 (Windows, Linux); nil for none.
+	Desktop *DesktopSettings
 }
 
 // SettingsValues are what 设置 shows; each list's Checked choice is the one
@@ -283,6 +294,7 @@ func (h *settingsHost) pane(t int) {
 	switch t {
 	case settingsGeneral:
 		appearanceSection(sm, m)
+		desktopSections(sm, m)
 		modulesSection(sm, m)
 	case settingsTasks:
 		defaultsSection(sm, m)
@@ -429,11 +441,25 @@ func modulesSection(sm *SettingsModel, m *Metrics) {
 	})
 }
 
-// notificationsSection is 提醒与通知: 稍后提醒 (NotificationSettingsSection;
-// 系统通知 comes with reminders).
+// notificationsSection is 提醒与通知: 系统通知 (with reminders) and 稍后提醒
+// (NotificationSettingsSection), which shows only where notifications have
+// the button (SetSnooze not nil).
 func notificationsSection(sm *SettingsModel, m *Metrics, phone bool) {
+	snooze := sm.SetSnooze != nil
+	if sm.Notifications == nil && !snooze {
+		return
+	}
 	sectionHeader("提醒与通知", m)
 	formCard(m, func() {
+		if sm.Notifications != nil {
+			systemNotificationsRow(sm, m)
+			if snooze {
+				formSep(m)
+			}
+		}
+		if !snooze {
+			return
+		}
 		formRow(m, func() {
 			formIcon("alarm-clock", Accent, m)
 			mui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1), s.Padding(6, 0)).Children(func() {
@@ -445,9 +471,19 @@ func notificationsSection(sm *SettingsModel, m *Metrics, phone bool) {
 			choiceSelect("稍后提醒", func() []Choice { return sm.Values().Snooze }, sm.SetSnooze)
 		})
 	})
-	if phone {
-		formFooter(m, func() { formNote(snoozeHint+"。", m) })
-	} else {
+	switch {
+	case phone && (snooze || sm.NotificationsNote != ""):
+		formFooter(m, func() {
+			if snooze {
+				formNote(snoozeHint+"。", m)
+			}
+			if sm.NotificationsNote != "" {
+				formNote(sm.NotificationsNote, m)
+			}
+		})
+	case sm.NotificationsNote != "":
+		formFooter(m, func() { formNote(sm.NotificationsNote, m) })
+	default:
 		formSpace(m)
 	}
 }

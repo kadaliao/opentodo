@@ -73,6 +73,9 @@ type shellState struct {
 	// lastView is the view of tasks shown last: where a module turned off
 	// while it shows goes back to (efficiency.go).
 	lastView string
+	// focusAdd puts the cursor in the quick-add field of the list showing
+	// (TaskListProps.FocusAdd).
+	focusAdd func()
 }
 
 // Shell is the main window's content, showing m.
@@ -93,6 +96,10 @@ func Shell(m *Model) mui.Element {
 	st.set = newSettingsHost(m, func() bool { return mode.Peek() == layoutPhone })
 	mui.Shortcut(0, mui.KeyEscape, func() { st.back(mode.Peek()) })
 	st.followRoute()
+	if a := m.Actions; a != nil {
+		a.Open, a.AddTask = st.reveal, st.addTask
+		mui.OnCleanup(func() { a.Open, a.AddTask = nil, nil })
+	}
 
 	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(WindowBackground), s.TextColor(TextPrimary))
 	root.Children(func() {
@@ -192,6 +199,7 @@ func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
 		OnAccount:      st.set.onAccount(m == Phone, st.m.OpenAccount),
 		AccountMenu:    st.set.accountMenu(),
 		Metrics:        m,
+		Drops:          st.sidebarDrops(m),
 	}
 }
 
@@ -200,7 +208,7 @@ func (st *shellState) sidebar(m *Metrics) {
 }
 
 func (st *shellState) list(m *Metrics, phone bool, onOpen, onBack func()) mui.Element {
-	return TaskList(TaskListProps{
+	return TaskArea(TaskListProps{
 		Page:       st.m.Page,
 		Selected:   st.m.Selected,
 		OnOpen:     func(string) { call0(onOpen) },
@@ -211,6 +219,7 @@ func (st *shellState) list(m *Metrics, phone bool, onOpen, onBack func()) mui.El
 		Phone:      phone,
 		Model:      st.m,
 		Dialogs:    st.d,
+		FocusAdd:   &st.focusAdd,
 	})
 }
 

@@ -39,6 +39,9 @@ type SidebarProps struct {
 	// account (立即同步, 账号设置…, 退出登录…).
 	AccountMenu func(*mui.Menu)
 	Metrics     *Metrics
+	// Drops, when given, makes the rows take tasks dragged onto them
+	// (drag_sidebar.go).
+	Drops *SidebarDrops
 }
 
 var (
@@ -75,12 +78,14 @@ func Sidebar(p SidebarProps) mui.Element {
 	var search mui.Element
 	panel := mui.Column().Style(sidebarPanel).Label("侧栏")
 	panel.Children(func() {
-		// 搜索 (⌘F).
+		// 搜索, with its shortcut where there are keys to press it on.
 		mui.Box().Style(s.Padding(10, 10, 8, 10), s.NoShrink(true)).Children(func() {
 			mui.Row().Style(searchBox).Children(func() {
 				Icon("search", 14, TextSecondary)
 				mui.TextInputBase(p.Search).Placeholder("搜索").Label("搜索").Style(searchInput).Ref(&search)
-				mui.Text(shortcutLabel("F")).Style(s.FontSize(m.Sub+1), s.TextColor(TextTertiary), s.NoWrap(true))
+				if hint := shortcutHint("F"); hint != "" {
+					mui.Text(hint).Style(s.FontSize(m.Sub+1), s.TextColor(TextTertiary), s.NoWrap(true))
+				}
 			})
 		})
 		mui.Shortcut(mui.Cmd, mui.KeyF, func() { search.Focus() })
@@ -114,6 +119,7 @@ func Sidebar(p SidebarProps) mui.Element {
 					if menu := itemMenu(it.ID, p); menu != nil {
 						row.ContextMenu(menu)
 					}
+					p.Drops.target(row, it.ID)
 				})
 			}
 			group(func() []NavItem { return p.Data().Smart })

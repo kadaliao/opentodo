@@ -56,6 +56,11 @@ type fixtureOptions struct {
 	// options changes the shell's options (efficiency_test.go: the focus
 	// timer).
 	options func(*Options)
+	// reminders and desktop are Options', nil for none; settings the
+	// LocalSettings they share with the shell, nil for new ones.
+	reminders *Reminders
+	desktop   *Desktop
+	settings  *data.LocalSettings
 }
 
 // newFixtureWith opens the shell as main.go does: the settings read from
@@ -71,7 +76,10 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 		}
 		t.Cleanup(func() { db.Close() })
 	}
-	settings := data.NewLocalSettings(context.Background(), db)
+	settings := o.settings
+	if settings == nil {
+		settings = data.NewLocalSettings(context.Background(), db)
+	}
 	repo := data.NewTaskRepo(db, data.TaskRepoOptions{Now: clock, Location: func() *time.Location { return testZone },
 		Defaults: settings.DefaultsProvider()})
 	if err := AdoptModules(context.Background(), db, settings); err != nil {
@@ -84,7 +92,8 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 	appearance := LoadAppearance(context.Background(), db)
 	f.tt = mui.NewTesterWith(func() {
 		f.c = mui.Current()
-		opts := Options{Now: clock, Location: testZone, Settings: settings, Appearance: appearance, Sync: o.sync, Version: "0.1.0"}
+		opts := Options{Now: clock, Location: testZone, Settings: settings, Appearance: appearance, Sync: o.sync,
+			Version: "0.1.0", Reminders: o.reminders, Desktop: o.desktop}
 		if o.options != nil {
 			o.options(&opts)
 		}

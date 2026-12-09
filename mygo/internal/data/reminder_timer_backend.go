@@ -349,10 +349,21 @@ func (b *TimerReminderBackend) Schedule(ctx context.Context, reminder ScheduledR
 }
 
 // Cancel takes the reminder off the pending ones (one already posted stays
-// shown).
+// shown). One whose moment has come is due, not cancelled: the system
+// would have shown it by then, and the controller's pass that cancels it
+// (it is no longer upcoming) can come just before the timer's call, as on
+// waking from sleep.
 func (b *TimerReminderBackend) Cancel(ctx context.Context, id int) {
 	b.ensureLoaded(ctx)
 	b.mu.Lock()
+	now := b.nowMs()
+	if r, ok := b.pending[id]; ok && r.At <= now {
+		b.evaluateLocked(now)
+		b.armLocked(now)
+		b.mu.Unlock()
+		b.save(ctx)
+		return
+	}
 	if _, ok := b.pending[id]; !ok {
 		b.mu.Unlock()
 		return
