@@ -211,7 +211,7 @@ const MaxScheduledReminders = 48
 func UpcomingReminders(tasks []Task, now LocalDateTime, limit int, snoozed map[string]LocalDateTime) []ReminderEvent {
 	var out []ReminderEvent
 	event := func(t Task, at LocalDateTime) ReminderEvent {
-		title := strings.TrimSpace(t.Title)
+		title := foundationTrimmed(t.Title)
 		if title == "" {
 			title = "无标题"
 		}
@@ -256,7 +256,7 @@ func UpcomingReminders(tasks []Task, now LocalDateTime, limit int, snoozed map[s
 // reminder shows up.
 func reminderBody(t Task, onDay Day) string {
 	when := FullDueLabel(t.DueDate.V, t.DueTime, onDay, t.Duration)
-	note := strings.TrimSpace(reminderFirstLine(strings.TrimSpace(t.Content)))
+	note := foundationTrimmed(reminderFirstLine(foundationTrimmed(t.Content)))
 	if note == "" {
 		return when
 	}

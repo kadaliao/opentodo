@@ -13,7 +13,11 @@
 
 package domain
 
-import "unicode"
+import (
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
 
 // characterPrefix returns the first n characters of s (all of s if it has
 // fewer). Swift's `String(s.prefix(n))`.
@@ -44,6 +48,54 @@ func characterCount(s string) int {
 		}
 	}
 	return count
+}
+
+// isFoundationWhitespace reports whether r is in Foundation's
+// `CharacterSet.whitespacesAndNewlines`: Unicode White_Space (what
+// unicode.IsSpace and Swift's `isWhitespace` take) and U+200B ZERO WIDTH
+// SPACE, which Foundation's set still has. Checked against Swift (6.4,
+// macOS 26) code point by code point.
+func isFoundationWhitespace(r rune) bool { return unicode.IsSpace(r) || r == 0x200B }
+
+// foundationTrimmed is Swift's `s.trimmingCharacters(in:
+// .whitespacesAndNewlines)`: code points (not characters) in that set taken
+// off both ends, so a space with an accent on it loses the space.
+func foundationTrimmed(s string) string { return strings.TrimFunc(s, isFoundationWhitespace) }
+
+// foundationReplaceAll is Swift's `s.replacingOccurrences(of: old, with:
+// new)`. Foundation matches at its own composed-character boundaries, not
+// at Swift's characters: a match doesn't count when the code point after
+// it is a combining one (Grapheme_Cluster_Break Extend), so a # with
+// U+0301 on it stays, but it does count before a spacing mark or U+200D
+// ZERO WIDTH JOINER, which a Swift Character would take in. Checked
+// against Swift (6.4, macOS 26) for every code point after a match. old
+// must not start with a combining code point, and its text must have no
+// other canonical spelling (true of the punctuation and words the ports
+// replace).
+func foundationReplaceAll(s, old, new string) string {
+	if old == "" {
+		return s
+	}
+	var b strings.Builder
+	i := 0
+	for {
+		k := strings.Index(s[i:], old)
+		if k < 0 {
+			break
+		}
+		at, end := i+k, i+k+len(old)
+		if next, _ := utf8.DecodeRuneInString(s[end:]); end < len(s) && graphemeClassOf(next) == gcExtend {
+			_, size := utf8.DecodeRuneInString(s[at:])
+			b.WriteString(s[i : at+size])
+			i = at + size
+			continue
+		}
+		b.WriteString(s[i:at])
+		b.WriteString(new)
+		i = end
+	}
+	b.WriteString(s[i:])
+	return b.String()
 }
 
 // graphemeSegmenter finds the boundaries between characters, fed one rune

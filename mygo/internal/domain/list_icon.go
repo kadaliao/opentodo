@@ -18,8 +18,6 @@
 
 package domain
 
-import "strings"
-
 // ListIconKind is which kind of icon a ListIcon is.
 type ListIconKind int
 
@@ -81,8 +79,8 @@ func (i ListIcon) Stored() string {
 // (grapheme clusters, as Swift counts them: 👨‍👩‍👧 is one), spaces trimmed;
 // None when nothing's left (Swift's `ListIcon.custom`).
 func CustomListIcon(text string) Opt[ListIcon] {
-	trimmed := strings.TrimSpace(text)
-	kept := strings.TrimSpace(characterPrefix(trimmed, ListIconMaxCharacters))
+	trimmed := foundationTrimmed(text)
+	kept := foundationTrimmed(characterPrefix(trimmed, ListIconMaxCharacters))
 	if kept == "" {
 		return None[ListIcon]()
 	}
