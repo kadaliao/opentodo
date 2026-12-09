@@ -2,16 +2,16 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 )
 
-// Root is the content of the main window.
+// Root is the content of the main window: the shell, showing the demo's
+// tasks until internal/data is wired in.
 func Root() mygo.Content {
 	return mui.View(func() {
-		mui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			mui.Text("OpenTodo").Style(s.FontSize(26), s.FontWeight(s.Bold))
-		})
+		Shell(NewDemo(time.Now()).Model())
 	})
 }

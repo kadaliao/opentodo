@@ -1,0 +1,172 @@
+package ui
+
+// The sidebar (ViewsList.swift and MacShell.swift's sidebar): 搜索 on top;
+// 今天 / 明天 / 最近7天 / 收集箱 with their counts; the modules (日历, 四象限,
+// 专注, 习惯, 倒数日) with a word of news; 清单 with a +; 过滤器 with a +;
+// 标签; the account at the foot. It is a panel standing off the window's
+// edges, as macOS 26 draws its sidebars (flat here, without the glass).
+
+import (
+	s "github.com/egoist/mygo/style"
+	mui "github.com/egoist/mygo/ui"
+)
+
+// SidebarProps are what the sidebar shows and does.
+type SidebarProps struct {
+	// Data is what it lists; it follows what the function reads.
+	Data func() SidebarData
+	// Current is the chosen item's ID: a click sets it, as do Up and Down
+	// while the sidebar has the keyboard focus.
+	Current *mui.Signal[string]
+	// Search is what is typed in the search field.
+	Search *mui.Signal[string]
+	// OnChoose runs after an item was chosen (the phone pushes its list).
+	OnChoose    func(id string)
+	OnAddList   func()
+	OnAddFilter func()
+	OnAccount   func()
+	Metrics     *Metrics
+}
+
+var (
+	sidebarPanel = s.Of(
+		s.Width(SidebarWidth), s.NoShrink(true), s.Margin(SidebarMargin, 0, SidebarMargin, SidebarMargin), s.Radius(16), s.Overflow(s.Clip),
+		s.Background(SidebarPanel), s.BorderWidth(1), s.BorderColor(SidebarBorder),
+		s.Shadow(s.BoxShadow{Y: 1, Blur: 10, Color: s.LightDark(s.RGBA(0, 0, 0, 0.07), s.RGBA(0, 0, 0, 0.3))}),
+	)
+	searchBox = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(28), s.Padding(0, 9), s.Gap(6),
+		s.Radius(8), s.Background(FieldFill), s.NoShrink(true))
+	searchInput = s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(TextPrimary), s.PlaceholderColor(TextSecondary))
+	navRow      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Padding(0, 11, 0, 10), s.Radius(8),
+		s.NoShrink(true), s.Cursor(s.CursorDefault), s.Hover(s.Background(SidebarHover)))
+	navChosen   = s.Of(s.Background(SidebarChosen), s.Hover(s.Background(SidebarChosen)))
+	navTitle    = s.Of(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextColor(TextPrimary))
+	navBadge    = s.Of(s.NoShrink(true), s.TextColor(TextSecondary), s.NoWrap(true))
+	navHeader   = s.Of(s.Direction(s.Horizontal), s.Align(s.End), s.Height(26), s.Padding(0, 0, 3, 4), s.NoShrink(true))
+	headerTitle = s.Of(s.Grow(1), s.FontWeight(s.Semibold), s.TextColor(TextTertiary))
+)
+
+// Sidebar is the sidebar's panel.
+func Sidebar(p SidebarProps) mui.Element {
+	m := p.Metrics
+	if m == nil {
+		m = Desktop
+	}
+	isChosen := mui.NewSelector(p.Current)
+	choose := func(id string) {
+		p.Current.Set(id)
+		if p.OnChoose != nil {
+			p.OnChoose(id)
+		}
+	}
+	var search mui.Element
+	panel := mui.Column().Style(sidebarPanel).Label("侧栏")
+	panel.Children(func() {
+		// 搜索 (⌘F).
+		mui.Box().Style(s.Padding(10, 10, 8, 10), s.NoShrink(true)).Children(func() {
+			mui.Row().Style(searchBox).Children(func() {
+				Icon("search", 14, TextSecondary)
+				mui.TextInputBase(p.Search).Placeholder("搜索").Label("搜索").Style(searchInput).Ref(&search)
+				mui.Text(shortcutLabel("F")).Style(s.FontSize(m.Sub+1), s.TextColor(TextTertiary), s.NoWrap(true))
+			})
+		})
+		mui.Shortcut(mui.Cmd, mui.KeyF, func() { search.Focus() })
+
+		list := mui.ScrollView().Style(s.Grow(1), s.Padding(0, 10, 8, 10), s.Gap(0)).Focusable().Label("视图")
+		list.OnKey(func(k mui.KeyEvent) bool {
+			if k.Mods != 0 || (k.Key != mui.KeyUp && k.Key != mui.KeyDown) {
+				return false
+			}
+			ids := mui.Untrack(p.Data).IDs()
+			at := -1
+			for i, id := range ids {
+				if id == p.Current.Peek() {
+					at = i
+				}
+			}
+			if k.Key == mui.KeyUp {
+				at--
+			} else {
+				at++
+			}
+			if at >= 0 && at < len(ids) {
+				choose(ids[at])
+			}
+			return true
+		})
+		list.Children(func() {
+			group := func(items func() []NavItem) {
+				mui.For(items, func(it NavItem) string { return it.ID }, func(it NavItem) {
+					navItemRow(it, m, func() bool { return isChosen.Is(it.ID) }, func() { choose(it.ID) })
+				})
+			}
+			group(func() []NavItem { return p.Data().Smart })
+			mui.Show(func() bool { return len(p.Data().Modules) > 0 }, func() {
+				mui.Box().Style(s.Height(14), s.NoShrink(true))
+				group(func() []NavItem { return p.Data().Modules })
+			})
+			navSection("清单", "添加清单", m, p.OnAddList)
+			group(func() []NavItem { return p.Data().Lists })
+			navSection("过滤器", "添加过滤器", m, p.OnAddFilter)
+			group(func() []NavItem { return p.Data().Filters })
+			mui.Show(func() bool { return len(p.Data().Tags) > 0 }, func() {
+				navSection("标签", "", m, nil)
+				group(func() []NavItem { return p.Data().Tags })
+			})
+			mui.Show(func() bool { return len(p.Data().Archive) > 0 }, func() {
+				mui.Box().Style(s.Height(14), s.NoShrink(true))
+				group(func() []NavItem { return p.Data().Archive })
+			})
+		})
+		accountFooter(func() Account { return p.Data().Account }, m, p.OnAccount)
+	})
+	return panel
+}
+
+// navItemRow is a row of the sidebar: the icon, the title and the badge.
+func navItemRow(it NavItem, m *Metrics, chosen func() bool, onClick func()) mui.Element {
+	return mui.Row().Style(navRow, s.Height(m.SidebarRow), s.When(chosen, navChosen)).
+		Role(mui.RoleTreeItem).Checked(chosen).Label(it.Title).
+		OnClick(onClick).
+		Children(func() {
+			NavIcon(it.Icon, it.Emoji, it.Tint, m.Icon)
+			mui.Text(it.Title).Style(navTitle, s.FontSize(m.Body))
+			if it.Badge != "" {
+				mui.Text(it.Badge).Style(navBadge, s.FontSize(m.Sub))
+			}
+		})
+}
+
+// navSection is the title of a group of the sidebar (清单, 过滤器, 标签), with
+// a + at its end when add is given.
+func navSection(title, addLabel string, m *Metrics, add func()) {
+	mui.Row().Style(navHeader, s.Margin(5, 0, 0, 0)).Role(mui.RoleHeading).Children(func() {
+		mui.Text(title).Style(headerTitle, s.FontSize(m.Sub))
+		if addLabel != "" {
+			PlainButton(addLabel, add, func() {
+				Icon("plus", 14, TextSecondary)
+			}).Tooltip(addLabel).Style(s.Width(20), s.Height(20), s.Margin(0, -6, -3, 0))
+		}
+	})
+}
+
+// accountFooter is the foot of the sidebar: the account, or 登录以同步.
+func accountFooter(a func() Account, m *Metrics, onClick func()) {
+	row := mui.Row().Style(s.Gap(10), s.Padding(8, 12, 12, 14), s.NoShrink(true), s.Cursor(s.CursorDefault),
+		s.Hover(s.Background(SidebarHover))).Role(mui.RoleButton).Label(func() string { return a().Title })
+	if onClick != nil {
+		row.OnClick(onClick)
+	}
+	row.Children(func() {
+		mui.Icon(func() *mui.SVG {
+			if a().SignedIn {
+				return iconSVG("cloud")
+			}
+			return iconSVG("cloud-off")
+		}).Style(s.Width(18), s.Height(18), s.NoShrink(true), s.TextColor(TextSecondary))
+		mui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			mui.Text(func() string { return a().Title }).Style(s.FontSize(m.Body), s.FontWeight(s.Medium), s.TextColor(TextPrimary), s.SingleLine(true))
+			mui.Text(func() string { return a().Subtitle }).Style(s.FontSize(m.Caption), s.TextColor(TextSecondary), s.SingleLine(true))
+		})
+	})
+}

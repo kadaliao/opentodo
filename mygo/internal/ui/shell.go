@@ -1,0 +1,307 @@
+package ui
+
+// The main window's content, laid out for its width:
+//
+//   - From WideWidth (1000): three columns, as the Swift version's Mac
+//     window: the sidebar, the list, and the chosen task's detail beside
+//     it (DetailWidth wide, the list taking the rest).
+//   - From PhoneWidth (640): two columns, the sidebar and the list. A task
+//     clicked takes the list's place, with a back button (and Escape) to
+//     return to the list, which keeps its place. Beside a 230-wide sidebar
+//     there is no room for both readable: an overlay of the detail would
+//     cover most of the list anyway, and pushing is what the phone does.
+//   - Below: a phone's single column with a bar of tabs at the bottom
+//     (任务, 日历, 效率, 搜索), as the Swift version's iPhone screens. The
+//     任务 tab is a stack: the views (the sidebar's content, as the first
+//     screen), a view's tasks, a task's detail; it opens on the chosen view,
+//     as the iPhone keeps its path.
+//
+// The modules of the sidebar (日历, 四象限, …) show a placeholder for now.
+
+import (
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	mui "github.com/egoist/mygo/ui"
+)
+
+// layout is how the window is laid out at its width.
+type layout int
+
+const (
+	layoutWide layout = iota
+	layoutTwo
+	layoutPhone
+)
+
+func layoutFor(width float32) layout {
+	switch {
+	case width >= WideWidth:
+		return layoutWide
+	case width >= PhoneWidth:
+		return layoutTwo
+	}
+	return layoutPhone
+}
+
+// Phone tabs.
+const (
+	tabTasks = iota
+	tabCalendar
+	tabEfficiency
+	tabSearch
+)
+
+// shellState is the shell's own state, which outlives a change of layout.
+type shellState struct {
+	m *Model
+	// pushed: in two columns, the detail shows in the list's place.
+	pushed *mui.Signal[bool]
+	// depth of the phone's 任务 stack: 0 the views, 1 a view's tasks, 2 a
+	// task.
+	depth *mui.Signal[int]
+	tab   *mui.Signal[int]
+}
+
+// Shell is the main window's content, showing m.
+func Shell(m *Model) mui.Element {
+	UseTheme()
+	st := &shellState{m: m, pushed: mui.NewSignal(false), depth: mui.NewSignal(1), tab: mui.NewSignal(tabTasks)}
+	// Another view: back to its list, nothing chosen in it.
+	mui.Watch(m.Current.Get, func(_, prev string) {
+		if prev != "" {
+			st.pushed.Set(false)
+			m.Selected.Set("")
+		}
+	})
+	size := mui.Current().Size()
+	mode := mui.NewMemo(func() layout { return layoutFor(size.Get().Width) })
+	mui.Shortcut(0, mui.KeyEscape, func() { st.back(mode.Peek()) })
+
+	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(WindowBackground), s.TextColor(TextPrimary))
+	root.Children(func() {
+		mui.DynamicOn(mode.Get, func(l layout) {
+			switch l {
+			case layoutWide:
+				st.wide()
+			case layoutTwo:
+				st.two()
+			default:
+				st.phone()
+			}
+		})
+	})
+	return root
+}
+
+// back goes back a step: from the detail to the list.
+func (st *shellState) back(l layout) {
+	switch l {
+	case layoutTwo:
+		st.pushed.Set(false)
+	case layoutPhone:
+		if d := st.depth.Peek(); d > 0 && st.tab.Peek() == tabTasks {
+			st.depth.Set(d - 1)
+		}
+	}
+}
+
+// module is the module chosen in the sidebar ("calendar"), "" for a view
+// of tasks.
+func (st *shellState) module() string {
+	id, ok := strings.CutPrefix(st.m.Current.Get(), "module:")
+	if !ok {
+		return ""
+	}
+	return id
+}
+
+func (st *shellState) sidebar(m *Metrics) {
+	Sidebar(SidebarProps{
+		Data:    st.m.Sidebar,
+		Current: st.m.Current,
+		Search:  st.m.Search,
+		Metrics: m,
+	})
+}
+
+func (st *shellState) list(m *Metrics, phone bool, onOpen, onBack func()) mui.Element {
+	return TaskList(TaskListProps{
+		Page:       st.m.Page,
+		Selected:   st.m.Selected,
+		OnOpen:     func(string) { call0(onOpen) },
+		OnToggle:   st.m.Toggle,
+		OnQuickAdd: st.m.QuickAdd,
+		OnBack:     onBack,
+		Metrics:    m,
+		Phone:      phone,
+	})
+}
+
+func (st *shellState) detail(m *Metrics, phone bool, onBack func()) mui.Element {
+	return TaskDetailView(DetailProps{
+		Detail:          st.m.Detail,
+		Lists:           st.m.Lists,
+		OnToggle:        st.m.Toggle,
+		OnRename:        st.m.Rename,
+		OnNotes:         st.m.SetNotes,
+		OnToggleSubtask: st.m.ToggleSubtask,
+		OnAddSubtask:    st.m.AddSubtask,
+		OnPin:           st.m.SetPinned,
+		OnPriority:      st.m.SetPriority,
+		OnList:          st.m.SetList,
+		OnRemoveTag:     st.m.RemoveTag,
+		OnBack:          onBack,
+		Metrics:         m,
+		Phone:           phone,
+	})
+}
+
+// wide is the three columns.
+func (st *shellState) wide() {
+	mui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+		st.sidebar(Desktop)
+		mui.Show(func() bool { return st.module() != "" }, func() {
+			ModulePlaceholder(st.module, Desktop)
+		}, func() {
+			st.list(Desktop, false, nil, nil)
+			// The line between the list and the detail.
+			mui.Box().Style(s.Width(HandleWidth), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+				mui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(ColumnDivider))
+			})
+			st.detail(Desktop, false, nil).Style(s.Width(DetailWidth), s.Grow(0), s.NoShrink(true))
+		})
+	})
+}
+
+// two is the sidebar and the list, the detail taking the list's place.
+func (st *shellState) two() {
+	mui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+		st.sidebar(Desktop)
+		mui.Show(func() bool { return st.module() != "" }, func() {
+			ModulePlaceholder(st.module, Desktop)
+		}, func() {
+			// The list stays while the detail shows, keeping its place. It
+			// ends at the window's edge: a little room for its buttons.
+			st.list(Desktop, false, func() { st.pushed.Set(true) }, nil).Hidden(st.pushed).Style(s.Padding(0, 6, 0, 0))
+			mui.Show(st.pushed, func() {
+				st.detail(Desktop, false, func() { st.pushed.Set(false) })
+			})
+		})
+	})
+}
+
+// phone is the single column and its tabs.
+func (st *shellState) phone() {
+	mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(PhoneBackground)).Children(func() {
+		mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			mui.DynamicOn(st.tab.Get, func(tab int) {
+				switch tab {
+				case tabTasks:
+					st.phoneTasks()
+				case tabCalendar:
+					ModulePlaceholder(func() string { return "calendar" }, Phone)
+				case tabEfficiency:
+					ModulePlaceholder(func() string { return "efficiency" }, Phone)
+				default:
+					ModulePlaceholder(func() string { return "search" }, Phone)
+				}
+			})
+		})
+		TabBar(st.tab, []TabItem{
+			{Title: "任务", Icon: "list-todo"},
+			{Title: "日历", Icon: "calendar-days"},
+			{Title: "效率", Icon: "zap"},
+			{Title: "搜索", Icon: "search"},
+		})
+	})
+}
+
+// phoneTasks is the 任务 tab's stack. The screens under the top one stay,
+// hidden, keeping where they were scrolled.
+func (st *shellState) phoneTasks() {
+	mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		PhoneHome(SidebarProps{
+			Data:     st.m.Sidebar,
+			Current:  st.m.Current,
+			Search:   st.m.Search,
+			OnChoose: func(string) { st.depth.Set(1) },
+			Metrics:  Phone,
+		}).Hidden(func() bool { return st.depth.Get() != 0 })
+		mui.Show(func() bool { return st.depth.Get() >= 1 }, func() {
+			st.list(Phone, true, func() { st.depth.Set(2) }, func() { st.depth.Set(0) }).
+				Hidden(func() bool { return st.depth.Get() != 1 })
+		})
+		mui.Show(func() bool { return st.depth.Get() >= 2 }, func() {
+			st.phoneDetail()
+		})
+	})
+}
+
+func (st *shellState) phoneDetail() {
+	mui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		mui.Row().Style(s.Height(60), s.Padding(8, 16, 8, 16), s.NoShrink(true)).Children(func() {
+			RoundButton("返回", func() { st.depth.Set(1) }, func() { Icon("chevron-left", 22, s.Color{}) }).
+				Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0))
+		})
+		st.detail(Phone, true, nil)
+	})
+}
+
+// ModulePlaceholder stands for a module not made yet: its icon and name.
+func ModulePlaceholder(module func() string, m *Metrics) mui.Element {
+	col := mui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(10))
+	col.Children(func() {
+		mui.Icon(func() *mui.SVG { return iconSVG(moduleIcon(module())) }).
+			Style(s.Width(40), s.Height(40), s.TextColor(TextTertiary))
+		mui.Text(func() string { return moduleTitle(module()) }).Style(s.FontSize(m.Title), s.FontWeight(s.Semibold), s.TextColor(TextSecondary)).Role(mui.RoleHeading)
+		mui.Text("这部分还在做").Style(s.FontSize(m.Sub), s.TextColor(TextTertiary))
+	})
+	return col
+}
+
+func moduleTitle(id string) string {
+	switch id {
+	case "calendar":
+		return "日历"
+	case "matrix":
+		return "四象限"
+	case "focus":
+		return "专注"
+	case "habits":
+		return "习惯"
+	case "countdowns":
+		return "倒数日"
+	case "efficiency":
+		return "效率"
+	case "search":
+		return "搜索"
+	}
+	return id
+}
+
+func moduleIcon(id string) string {
+	switch id {
+	case "calendar":
+		return "calendar-days"
+	case "matrix":
+		return "layout-grid"
+	case "focus":
+		return "timer"
+	case "habits":
+		return "leaf"
+	case "countdowns":
+		return "hourglass"
+	case "efficiency":
+		return "zap"
+	case "search":
+		return "search"
+	}
+	return "list"
+}
+
+func call0(fn func()) {
+	if fn != nil {
+		fn()
+	}
+}
