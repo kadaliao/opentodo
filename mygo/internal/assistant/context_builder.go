@@ -32,9 +32,8 @@ type AssistantContext struct {
 	// Now is the app's now.
 	Now domain.LocalDateTime
 	// Location is the time zone; nil is time.Local. The context names it
-	// (Location.String()), so pass one loaded by name
-	// (time.LoadLocation("Asia/Shanghai")): time.Local calls itself
-	// "Local".
+	// (ZoneName: a location loaded by name keeps its name; time.Local gets
+	// the system's IANA name where it can be found, else GMT+0800).
 	Location *time.Location
 	// ViewName is what the window shows, in words (`今天`, `日历 · 12月`);
 	// None: nothing in particular (a shortcut, a notification).
@@ -81,7 +80,7 @@ func ContextText(c AssistantContext, refs *RefTable) string {
 	out := []string{"【当前情况】"}
 
 	out = append(out, "现在："+today.Key()+" "+domain.WeekdayName(today)+" "+contextClock(c.Now.MinuteOfDay())+
-		"，时区 "+c.location().String())
+		"，时区 "+ZoneName(c.location(), c.Now.Time(c.location())))
 	if holidays := HolidayRuns(today, ContextHolidayDays); len(holidays) > 0 {
 		out = append(out, "接下来 "+strconv.Itoa(ContextHolidayDays)+" 天的节假日："+strings.Join(holidays, "；"))
 	}

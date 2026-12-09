@@ -186,9 +186,10 @@ func TaskList(p TaskListProps) mui.Element {
 				return Plan{}
 			}, func(pl Plan) {
 				if pl != (Plan{}) {
-					PlanCard(pl, m, func() { planClosed.Set(true) })
+					PlanCard(pl, m, p.Model, func() { planClosed.Set(true) })
 				}
 			})
+			reviewEntry(p.Model, page, m)
 			mui.Show(func() bool { return len(page.Get().Countdowns) > 0 }, func() {
 				mui.Row().Style(s.Gap(8), s.Margin(9, 0, 4, 0), s.NoShrink(true), s.Overflow(s.ClipX)).Children(func() {
 					mui.For(func() []Countdown { return page.Get().Countdowns }, func(c Countdown) string { return c.ID }, func(c Countdown) {
@@ -311,6 +312,7 @@ func listHeaderBar(page *mui.Memo[TaskPage], onBack, newTask func(), model *Mode
 				}).Style(s.Padding(0, 9, 0, 11)).Menu(func(menu *mui.Menu) { optionsMenu(menu, mui.Untrack(page.Get), model, d) })
 			})
 		}
+		assistantButton(model, false)
 		mui.Show(func() bool { return page.Get().QuickAdd != "" }, func() {
 			RoundButton("新建任务", newTask, func() { Icon("plus", 20, s.Color{}) }).Style(s.Width(36), s.Padding(0))
 		})
@@ -366,6 +368,7 @@ func phoneListHeader(page *mui.Memo[TaskPage], onBack, newTask func(), model *Mo
 					}).Style(s.Height(44), s.Padding(0, 8))
 				})
 			}
+			assistantButton(model, true)
 			options := func() bool { return model != nil && model.SetGrouping != nil && page.Get().Options != nil }
 			adds := func() bool { return page.Get().QuickAdd != "" }
 			empties := func() bool { return d.AskEmptyTrash() != nil && page.Get().Trash && len(page.Get().Sections) > 0 }
@@ -541,34 +544,6 @@ func GroupHeader(p GroupHeaderProps, m *Metrics) mui.Element {
 		})
 	})
 	return wrap
-}
-
-// PlanCard is the 今日计划 card on 今天 (TodayPlanCard.swift): what today
-// holds, and the two ways to sort it.
-// onClose, when set, is the × at its corner.
-func PlanCard(pl Plan, m *Metrics, onClose func()) mui.Element {
-	return mui.Column().Style(s.Margin(4, 0, 0, 0), s.Padding(10, 12, 9, 12), s.Gap(8), s.Radius(10), s.NoShrink(true),
-		s.Background(AccentFaint), s.BorderWidth(1), s.BorderColor(AccentBorder)).Label("今日计划").Children(func() {
-		mui.Row().Style(s.Gap(6), s.Height(20)).Children(func() {
-			FilledIcon("sparkles", 14, Accent)
-			mui.Text("今日计划").Style(s.FontSize(m.Sub+1), s.FontWeight(s.Semibold), s.TextColor(TextPrimary), s.Grow(1))
-			PlainButton("关闭", onClose, func() { Icon("x", 14, TextSecondary) })
-		})
-		mui.Text(pl.Summary).Style(s.FontSize(m.Sub+1), s.TextColor(TextSecondary))
-		mui.Row().Style(s.Gap(8), s.Margin(2, 0, 0, 0)).Children(func() {
-			mui.ButtonBase().Label(pl.Arrange).Style(s.Height(25), s.Padding(0, 12), s.Gap(6), s.Radius(13),
-				s.Background(Accent), s.TextColor(TextOnAccent), s.Hover(s.Opacity(0.9)), s.Cursor(s.CursorPointer)).Children(func() {
-				Icon("wand-sparkles", 12, s.Color{})
-				mui.Text(pl.Arrange).Style(s.FontSize(m.Sub+1), s.FontWeight(s.Semibold), s.NoWrap(true))
-			})
-			if pl.Overdue != "" {
-				mui.ButtonBase().Label(pl.Overdue).Style(s.Height(25), s.Padding(0, 10), s.Radius(6),
-					s.Background(OverdueSoft), s.TextColor(Overdue), s.Hover(s.Opacity(0.85)), s.Cursor(s.CursorPointer)).Children(func() {
-					mui.Text(pl.Overdue).Style(s.FontSize(m.Sub), s.FontWeight(s.Medium), s.NoWrap(true))
-				})
-			}
-		})
-	})
 }
 
 // CountdownChip is a countdown due today, under the plan: its emoji in a

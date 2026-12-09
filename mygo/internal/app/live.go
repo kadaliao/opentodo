@@ -65,6 +65,9 @@ type Options struct {
 	// Desktop is the tray, the global shortcut and starting at login
 	// (desktop.go), for 设置 › 通用; nil on phones and in most tests.
 	Desktop *Desktop
+	// AI is the assistant's (assistant.go): where its settings and key are
+	// kept, the model's client.
+	AI AIOptions
 }
 
 // Live is the task screens' state over a database. Make it in a view.
@@ -112,6 +115,8 @@ type Live struct {
 	// nil without them (reminders.go).
 	actions *ui.ShellActions
 	rem     *reminderView
+	// ai is the assistant, 今日计划 and 回顾 (assistant.go).
+	ai *assistantState
 }
 
 // viewPrefs are a view's 显示选项.
@@ -168,6 +173,7 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	l.cal = newCalendar(l)
 	l.eff = newEfficiency(l)
 	l.lay = newLayouts(l)
+	l.ai = newAssistant(l, opts.AI)
 	l.actions = &ui.ShellActions{}
 	if opts.Reminders != nil {
 		l.rem = newReminderView(l, opts.Reminders)
@@ -378,6 +384,7 @@ func (l *Live) Model() *ui.Model {
 		Efficiency: l.eff.model(),
 		Batch:      l.batchModel(),
 		Actions:    l.actions,
+		Assistant:  l.ai.model(),
 	}
 }
 

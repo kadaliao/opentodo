@@ -330,8 +330,7 @@ func (v *reminderView) take() {
 }
 
 // reveal shows what a notification opened: its task, in the view it lives
-// in; a habit's or a countdown's module while it has a screen. 回顾 has
-// none in this client yet.
+// in; a habit's or a countdown's module while it has a screen; 回顾.
 func (v *reminderView) reveal(req data.ReminderOpenRequest) {
 	l := v.l
 	var id string
@@ -344,6 +343,9 @@ func (v *reminderView) reveal(req data.ReminderOpenRequest) {
 		id = l.moduleItem("habits")
 	case domain.ReminderKindCountdown:
 		id = l.moduleItem("countdowns")
+	case domain.ReminderKindReview:
+		l.ai.review.open()
+		return
 	}
 	if id == "" {
 		return

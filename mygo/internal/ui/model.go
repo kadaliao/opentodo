@@ -139,6 +139,9 @@ type Model struct {
 	// Layouts are the board, the timeline and dragging tasks
 	// (board_model.go); nil: views show as lists, nothing drags.
 	Layouts *LayoutsModel
+	// Assistant is the AI assistant, 今日计划, 回顾 and 设置 › AI 助手
+	// (assistant_model.go); nil leaves them out.
+	Assistant *AssistantModel
 
 	// Actions, when given, are filled in by the shell as it is made: what
 	// it does when asked from outside its controls (a notification

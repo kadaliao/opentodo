@@ -37,6 +37,7 @@ var usedDirectly = strings.Fields(`
 	square-check-big star sun sunrise tag timer trash-2 triangle-alert undo-2
 	user wand-sparkles x zap circle-minus history party-popper pause play
 	sliders-horizontal
+	arrow-up-left circle-arrow-up circle-stop corner-down-right hand message-square square-pen wifi-off
 `)
 
 var (
