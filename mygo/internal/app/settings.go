@@ -249,7 +249,8 @@ func (st *settingsState) values() ui.SettingsValues {
 		}
 		return out
 	}
-	out := ui.SettingsValues{TimedReminders: reminders(false), AllDayReminders: reminders(true)}
+	out := ui.SettingsValues{TimedReminders: reminders(false), AllDayReminders: reminders(true),
+		SpanMinutes: spanValues(app.Defaults.SpanMinutes)}
 	for _, m := range including(snoozes, app.SnoozeMinutes, func(a, b int) bool { return a == b }) {
 		out.Snooze = append(out.Snooze, ui.Choice{ID: strconv.Itoa(m), Title: minutesText(m) + "后", Checked: m == app.SnoozeMinutes})
 	}
@@ -304,6 +305,7 @@ func (st *settingsState) model(version string) *ui.SettingsModel {
 		Values:             st.values,
 		SetTimedReminders:  func(id string) { st.setReminders(false, id) },
 		SetAllDayReminders: func(id string) { st.setReminders(true, id) },
+		SetSpanMinutes:     st.setSpanMinutes, // settings_spans.go
 		SetSnooze: func(id string) {
 			if n, err := strconv.Atoi(id); err == nil && n > 0 {
 				st.change(func(s *data.LocalSettings) { s.SetSnoozeMinutes(n) })

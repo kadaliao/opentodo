@@ -6,10 +6,9 @@ package ui
 // the iPhone's (the account on top, pushing 账号). Ctrl+, (⌘, on a Mac)
 // opens it, as do the sidebar's foot (on 账号) and the phone's gear.
 //
-// What this client has no part for yet stays out: 时间段默认时长 (no spans
-// yet), 日历 and 专注 (their screens are being made), AI 助手, and the
-// Apple-only items (Siri, widgets, the Mac's 界面大小). 功能模块 lists only
-// the modules that have a screen. 外观 is this client's own: the Swift
+// What this client has no part for stays out: the Apple-only items (Siri,
+// widgets, the Mac's 界面大小). 功能模块 lists only the modules that have a
+// screen. 外观 is this client's own: the Swift
 // version always follows the system. 系统通知, and on Windows and Linux
 // 后台运行 and 快速添加's global shortcut, are in settings_system.go.
 
@@ -29,6 +28,8 @@ type SettingsModel struct {
 	// SetTimedReminders and SetAllDayReminders are 新任务的默认提醒's.
 	SetTimedReminders  func(id string)
 	SetAllDayReminders func(id string)
+	// SetSpanMinutes is 时间段默认时长 (settings_spans.go); nil leaves it out.
+	SetSpanMinutes func(id string)
 	// SetSnooze is 稍后提醒.
 	SetSnooze func(id string)
 	// SetModule turns a module of 功能模块 on or off.
@@ -61,6 +62,7 @@ type SettingsModel struct {
 type SettingsValues struct {
 	TimedReminders, AllDayReminders []Choice
 	Snooze                          []Choice
+	SpanMinutes                     []Choice
 	// Modules are the switches of 功能模块: only modules with a screen.
 	Modules    []ModuleSwitch
 	Appearance []Choice
@@ -308,6 +310,7 @@ func (h *settingsHost) pane(t int) {
 		modulesSection(sm, m)
 	case settingsTasks:
 		defaultsSection(sm, m)
+		spansSection(sm, m)
 	case settingsNotifications:
 		notificationsSection(sm, m, false)
 	case settingsAccount:
@@ -374,6 +377,7 @@ func (h *settingsHost) phoneSettingsList() {
 	modulesSection(sm, m)
 	notificationsSection(sm, m, true)
 	defaultsSection(sm, m)
+	spansSection(sm, m)
 	formSpace(m)
 	appearanceSection(sm, m)
 	aboutSection(sm, m, true)

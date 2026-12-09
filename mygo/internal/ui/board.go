@@ -63,6 +63,8 @@ type boardView struct {
 	cards map[string]map[string]mui.Element
 	// pager turns a phone's board a column at a time (board_pager.go).
 	pager *boardPager
+	// cols drags columns by their tops (board_columns.go).
+	cols *boardColumns
 }
 
 // BoardView is the view's list as a board, under the list's header.
@@ -179,6 +181,7 @@ func (bv *boardView) column(key string) {
 		el.Style(s.Width(boardColumnWidth))
 	}
 	el.Children(func() {
+		bv.columnLines(key)
 		bv.columnHeader(col)
 		mui.Show(func() bool { return bv.adding.Get() == key && bv.lay.AddCard != nil }, func() {
 			bv.addField(col)
@@ -229,6 +232,7 @@ func (bv *boardView) column(key string) {
 	if bv.drags() {
 		bv.drops(el, key, refs)
 	}
+	bv.columnDrops(el, key)
 }
 
 // line is the insertion line over the top of its parent, while on.
@@ -289,7 +293,9 @@ func indexAt(rows []TaskRow, refs map[string]mui.Element, at mui.Point) int {
 // and a section's ⋯.
 func (bv *boardView) columnHeader(col *mui.Memo[BoardColumn]) {
 	m := bv.met
-	mui.Row().Style(s.Padding(10, 8, 10, 14), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+	head := mui.Row().Style(s.Padding(10, 8, 10, 14), s.Gap(6), s.Align(s.Center), s.NoShrink(true))
+	bv.columnSource(head, col)
+	head.Children(func() {
 		mui.Text(func() string { return col.Get().Title }).
 			Style(s.FontSize(m.Body+1), s.FontWeight(s.Semibold), s.TextColor(TextPrimary), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)).
 			Role(mui.RoleHeading)

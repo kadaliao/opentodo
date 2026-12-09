@@ -174,7 +174,7 @@ func TaskList(p TaskListProps) mui.Element {
 		if p.Phone {
 			foot = TabBarSpace + 8
 		}
-		mui.ScrollView().Style(s.Grow(1), s.Padding(4, m.ListInset, foot, m.ListInset)).Children(func() {
+		ld.scrollView(mui.ScrollView()).Style(s.Grow(1), s.Padding(4, m.ListInset, foot, m.ListInset)).Children(func() {
 			mui.Show(func() bool { return page.Get().QuickAdd != "" && (!p.Phone || adding.Get()) }, func() {
 				quickAdd(func() string { return page.Get().QuickAdd }, p.OnQuickAdd, preview, m, &focusAdd)
 			})
@@ -218,7 +218,7 @@ func TaskList(p TaskListProps) mui.Element {
 							props := TaskRowProps{
 								Chosen:  func() bool { return chosen(t.ID) },
 								Picked:  func() bool { return picked().Has(t.ID) },
-								OnOpen:  func() { open(t.ID) },
+								OnOpen:  ld.guard(func() { open(t.ID) }), // drag_phone.go
 								Metrics: m,
 								Phone:   p.Phone,
 							}
