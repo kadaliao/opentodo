@@ -86,6 +86,9 @@
 //                              (Review/ReviewScreen.swift, Assistant/AssistantDebug.swift)
 //     selftest:<name>          runs a check on the real services and quits
 //                              (Settings/ServicesSelfTest.swift)
+//     notify:<kind>[:<s>]      books a task's (habit's, countdown's, the
+//                              review's) notification a few seconds ahead,
+//                              for a UI test to tap (Settings/NotifyDebug.swift)
 //
 // To add a screen: add a case, parse it in `init?(_:)`, print it in
 // `text`, and handle it where the root view applies `DebugLaunch.open`.
@@ -230,6 +233,8 @@ public enum DebugRoute: Sendable, Hashable {
     /// Quick add in a state: `guess`.
     case quickAdd(String)
     case selftest(String)
+    /// A real notification a few seconds ahead: `task`, `habit:10` …
+    case notify(String)
 
     /// The Settings window's tab a `settings:<tab>` route asks for.
     public var settingsTab: SettingsTab? {
@@ -286,6 +291,7 @@ public enum DebugRoute: Sendable, Hashable {
         case ("review", "ai"): self = .review("ai")
         case ("quickadd", "guess"): self = .quickAdd("guess")
         case ("selftest", let a?) where !a.isEmpty: self = .selftest(a)
+        case ("notify", let a?) where !a.isEmpty: self = .notify(a)
         default: return nil
         }
     }
@@ -319,6 +325,7 @@ public enum DebugRoute: Sendable, Hashable {
         case .review(let s): s.map { "review:\($0)" } ?? "review"
         case .quickAdd(let s): "quickadd:\(s)"
         case .selftest(let s): "selftest:\(s)"
+        case .notify(let s): "notify:\(s)"
         }
     }
 }
