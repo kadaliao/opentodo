@@ -28,6 +28,7 @@ func (l *Live) task(id string) (domain.Task, bool) {
 // button that runs it, for longer (Notices.show).
 func (l *Live) notice(text string, undo func()) {
 	t := mui.Toast{ID: "notice", Title: text, Timeout: 3 * time.Second}
+	undo = l.offerUndo(undo)
 	if undo != nil {
 		t.Action, t.OnAction, t.Timeout = "撤销", undo, 5*time.Second
 	}

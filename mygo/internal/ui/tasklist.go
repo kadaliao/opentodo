@@ -65,11 +65,49 @@ func TaskList(p TaskListProps) mui.Element {
 		}
 		return ids
 	}, slices.Equal)
+	// The tasks as shown, top to bottom, leaving out folded groups: the
+	// order Shift-clicks and 全选 go by.
+	shownOrder := func() []string {
+		var out []string
+		for _, sec := range mui.Untrack(page.Get).Sections {
+			if sec.Title != "" && folded.Has(mui.Untrack(page.Get).ID+"/"+sec.ID) != sec.Collapsed {
+				continue
+			}
+			for _, t := range sec.Tasks {
+				out = append(out, t.ID)
+			}
+		}
+		return out
+	}
+	batch := batchOf(p.Model)
 	open := func(id string) {
+		// Ctrl / Shift pick (多选); a plain click opens, and stops picking.
+		if batch != nil && batch.Tap != nil {
+			mods := mui.Current().Modifiers()
+			if id = batch.Tap(id, shownOrder(), mods&mui.Cmd != 0, mods&mui.Shift != 0, p.Phone); id == "" {
+				return
+			}
+		}
 		p.Selected.Set(id)
 		if p.OnOpen != nil {
 			p.OnOpen(id)
 		}
+	}
+	// Picked rows show as chosen instead of the open one.
+	picked := func() BatchState { return BatchState{} }
+	if batch != nil && batch.State != nil {
+		picked = batch.State
+	}
+	chosen := func(id string) bool {
+		if st := picked(); st.Active {
+			return st.Has(id)
+		}
+		return isChosen.Is(id)
+	}
+	if batch != nil && batch.SelectAll != nil && !p.Phone {
+		// Ctrl+A picks every task shown (a text field with the cursor takes
+		// it first).
+		mui.Shortcut(mui.Cmd, mui.KeyA, func() { batch.SelectAll(shownOrder()) })
 	}
 
 	// The plan's ×: hidden until the column is made again.
@@ -156,7 +194,8 @@ func TaskList(p TaskListProps) mui.Element {
 					mui.Show(func() bool { return folded.Has(page.Get().ID+"/"+id) == sec.Get().Collapsed }, func() {
 						mui.For(func() []TaskRow { return sec.Get().Tasks }, func(t TaskRow) string { return t.ID }, func(t TaskRow) {
 							props := TaskRowProps{
-								Chosen:  func() bool { return isChosen.Is(t.ID) },
+								Chosen:  func() bool { return chosen(t.ID) },
+								Picked:  func() bool { return picked().Has(t.ID) },
 								OnOpen:  func() { open(t.ID) },
 								Metrics: m,
 								Phone:   p.Phone,
@@ -180,8 +219,27 @@ func TaskList(p TaskListProps) mui.Element {
 				emptyState(func() EmptyState { return page.Get().Empty }, m)
 			})
 		})
+		// The batch bar, where the panel has no room (narrower than the
+		// three columns, a phone).
+		if batch != nil && batch.State != nil {
+			size := mui.Current().Size()
+			mui.Show(func() bool { return picked().Active && (p.Phone || size.Get().Width < WideWidth) }, func() {
+				bar := BatchBar(p.Model, shownOrder, m)
+				if p.Phone {
+					bar.Style(s.Margin(0, 0, TabBarSpace, 0))
+				}
+			})
+		}
 	})
 	return col
+}
+
+// batchOf is the model's multi-select, nil without one.
+func batchOf(m *Model) *BatchModel {
+	if m == nil {
+		return nil
+	}
+	return m.Batch
 }
 
 // listHeaderBar is the top of the column on a desktop: the title, the
@@ -272,6 +330,14 @@ func phoneListHeader(page *mui.Memo[TaskPage], onBack, newTask func(), model *Mo
 				RoundButton("返回", onBack, func() { Icon("chevron-left", 22, s.Color{}) }).Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0))
 			}
 			mui.Spacer()
+			// 完成 ends 多选.
+			if b := batchOf(model); b != nil && b.State != nil && b.Clear != nil {
+				mui.Show(func() bool { st := b.State(); return st.Active || st.Picking }, func() {
+					PlainButton("完成", b.Clear, func() {
+						mui.Text("完成").Style(s.FontSize(m.Body), s.FontWeight(s.Semibold), s.TextColor(Accent))
+					}).Style(s.Height(44), s.Padding(0, 8))
+				})
+			}
 			options := func() bool { return model != nil && model.SetGrouping != nil && page.Get().Options != nil }
 			adds := func() bool { return page.Get().QuickAdd != "" }
 			empties := func() bool { return d.AskEmptyTrash() != nil && page.Get().Trash && len(page.Get().Sections) > 0 }

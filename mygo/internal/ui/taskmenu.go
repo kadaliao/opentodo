@@ -116,6 +116,9 @@ func taskMenu(menu *mui.Menu, t MenuTask, m *Model, d *Dialogs) {
 		item(label).OnClick(func() { m.SetPinned(id, !t.Pinned) })
 	}
 	sep()
+	if b := m.Batch; b != nil && b.Start != nil {
+		item("多选").OnClick(func() { b.Start(id) })
+	}
 	if m.Duplicate != nil {
 		item("创建副本").OnClick(func() { m.Duplicate(id) })
 	}

@@ -67,7 +67,11 @@ type Live struct {
 	// now is the wall clock, a minute at a time.
 	now *mui.Signal[domain.LocalDateTime]
 
-	current  *mui.Signal[string]
+	current *mui.Signal[string]
+	// picks are the tasks picked together (batch.go).
+	picks *mui.Signal[picking]
+	// undo is what Ctrl+Z undoes (undo.go).
+	undo     func()
 	selected *mui.Signal[string]
 	search   *mui.Signal[string]
 	// st are the settings (settings.go); acct the account, nil without a
@@ -308,6 +312,7 @@ func (l *Live) Model() *ui.Model {
 		DeleteSection: l.deleteSection,
 
 		Calendar: l.cal.model(),
+		Batch:    l.batchModel(),
 	}
 }
 

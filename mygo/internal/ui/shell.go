@@ -106,6 +106,11 @@ func Shell(m *Model) mui.Element {
 	return root
 }
 
+// batchActive reports whether tasks are picked (the batch panel shows).
+func (st *shellState) batchActive() bool {
+	return st.m.Batch != nil && st.m.Batch.State != nil && st.m.Batch.State().Active
+}
+
 // searching reports whether search results take the list's place.
 func (st *shellState) searching() bool {
 	return st.m.Results != nil && strings.TrimSpace(st.m.Search.Get()) != ""
@@ -147,6 +152,13 @@ func (st *shellState) search(m *Metrics, phone bool) mui.Element {
 func (st *shellState) back(l layout) {
 	if st.set.back() {
 		return
+	}
+	// Esc stops picking first.
+	if b := st.m.Batch; b != nil && b.State != nil && b.Clear != nil {
+		if p := mui.Untrack(b.State); p.Active || p.Picking {
+			b.Clear()
+			return
+		}
 	}
 	switch l {
 	case layoutTwo:
@@ -247,7 +259,12 @@ func (st *shellState) wide() {
 			mui.Box().Style(s.Width(HandleWidth), s.NoShrink(true), s.Align(s.Center)).Children(func() {
 				mui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(ColumnDivider))
 			})
-			st.detail(Desktop, false, nil).Style(s.Width(DetailWidth), s.Grow(0), s.NoShrink(true))
+			// While tasks are picked, the batch panel takes the detail's place.
+			mui.Show(st.batchActive, func() {
+				BatchPanel(BatchPanelProps{Model: st.m, Metrics: Desktop}).Style(s.Width(DetailWidth), s.Grow(0), s.NoShrink(true))
+			}, func() {
+				st.detail(Desktop, false, nil).Style(s.Width(DetailWidth), s.Grow(0), s.NoShrink(true))
+			})
 		})
 	})
 }
