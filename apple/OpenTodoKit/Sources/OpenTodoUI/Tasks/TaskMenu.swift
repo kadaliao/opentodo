@@ -3,6 +3,9 @@
 // (the AI assistant), the date shortcuts (今天 / 明天 / 下周一 / 选择日期… /
 // 清除日期 / 跳过此次), the priorities, 置顶, 移到清单, 标签, 创建副本, 删除. A trashed task offers
 // 恢复 and 永久删除 only. The same menu is the detail's “更多”.
+//
+// On a task that is one of several picked (多选), the menu is
+// `PickedTasksMenu`: what it sets, it sets for all of them.
 
 import OpenTodoAssistant
 import OpenTodoDomain
@@ -11,9 +14,13 @@ import SwiftUI
 struct TaskMenu: View {
     @Environment(AppModel.self) private var model
     var task: TodoTask
+    /// The detail's 更多: this task's own menu, whatever is picked.
+    var alone = false
 
     var body: some View {
-        if task.trashedAt != nil {
+        if !alone, let picked = model.picked(with: task) {
+            PickedTasksMenu(picked: picked)
+        } else if task.trashedAt != nil {
             Button("恢复", systemImage: "arrow.uturn.backward") { model.run { await model.restore(task) } }
             Button("永久删除", systemImage: "trash.slash", role: .destructive) { model.run { await model.purge(task) } }
         } else {
@@ -80,6 +87,85 @@ struct TaskMenu: View {
                 Button("删除", systemImage: "trash", role: .destructive) { model.run { await model.trash(task) } }
             }
         }
+    }
+}
+
+/// The menu of a picked task while several are picked: each item does to
+/// all of them what the batch panel's does (`BatchSelection`, run by
+/// `performBatch`) — a date keeps each task's own time, a tick is shown
+/// only for what they all share, tags show a dash when only some have
+/// them. What is one task's own business (开始专注, 拆成子任务, 跳过此次,
+/// 创建副本) isn't here.
+struct PickedTasksMenu: View {
+    @Environment(AppModel.self) private var model
+    var picked: BatchSelection
+
+    private func perform(_ action: BatchAction) {
+        model.run { await model.performBatch(action) }
+    }
+
+    var body: some View {
+        Section("已选择 \(picked.count) 项") {
+            Button("完成", systemImage: "checkmark.circle") { perform(picked.complete) }
+                .disabled(picked.open.isEmpty)
+        }
+        Section {
+            ControlGroup {
+                Button("今天", systemImage: "sun.max") { perform(picked.setDue(.today, today: model.today)) }
+                Button("明天", systemImage: "sunrise") { perform(picked.setDue(.tomorrow, today: model.today)) }
+                Button("下周一", systemImage: "calendar.badge.plus") { perform(picked.setDue(.nextWeek, today: model.today)) }
+            }
+            Button("选择日期…", systemImage: "calendar") {
+                model.present.batchDay = BatchDayRequest(taskIds: Set(picked.ids))
+            }
+            if picked.hasDue {
+                Button("清除日期", systemImage: "calendar.badge.minus") { perform(picked.setDue(.none, today: model.today)) }
+            }
+        }
+        Section {
+            Menu("优先级", systemImage: "flag") {
+                ForEach(Priority.allCases.reversed(), id: \.self) { p in
+                    Toggle(priorityName(p), isOn: Binding(get: { picked.priority == p }, set: { _ in
+                        perform(picked.setPriority(p))
+                    }))
+                }
+            }
+            Menu("移到清单", systemImage: "folder") {
+                Toggle("📥 收集箱", isOn: inList(inboxListId))
+                ForEach(model.lists) { l in
+                    Toggle(isOn: inList(l.id)) { listMenuLabel(l) }
+                }
+            }
+            Menu("标签", systemImage: "number") {
+                ForEach(Array(Set(model.tags + picked.tags)).sorted(), id: \.self) { tag in
+                    // One switch per task: ticked when all have the tag, a
+                    // dash when some do; a click puts it on all, or takes
+                    // it off all when all had it.
+                    Toggle(tag, sources: picked.tasks.map { has(tag, $0) }, isOn: \.self)
+                }
+                Divider()
+                Button("新标签…", systemImage: "plus") { model.askNewTag(picked.tasks) }
+            }
+            if !picked.open.isEmpty {
+                Button(picked.allPinned ? "取消置顶" : "置顶", systemImage: picked.allPinned ? "pin.slash" : "pin") {
+                    perform(picked.togglePin)
+                }
+            }
+        }
+        Section {
+            Button("取消选择", systemImage: "xmark") { model.selection.clear() }
+            Button("删除", systemImage: "trash", role: .destructive) { perform(picked.trash) }
+        }
+    }
+
+    private func inList(_ id: String) -> Binding<Bool> {
+        Binding(get: { picked.listId == id }, set: { _ in perform(picked.move(to: id)) })
+    }
+
+    private func has(_ tag: String, _ task: TodoTask) -> Binding<Bool> {
+        Binding(get: { task.tags.contains(tag) }, set: { on in
+            if on != task.tags.contains(tag) { model.run { await model.toggleTag(task, tag) } }
+        })
     }
 }
 

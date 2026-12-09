@@ -429,6 +429,8 @@ public final class AppModel {
             present.settings = true
         case .review:
             openReview()
+        case .notify(let arg):
+            if let services { Task { await NotifyDebug.schedule(arg, services: services) } }
         case .listEditor(let arg):
             let parts = arg.split(separator: ":").map(String.init)
             present.listEditor = ListEditorRequest(list: lists.first { $0.id == parts.first },

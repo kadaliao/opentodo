@@ -739,6 +739,55 @@ private func settle(_ model: AppModel) async throws {
         #expect(m.task("milk")?.trashedAt == nil && m.task("battery")?.trashedAt == nil)
     }
 
+    @Test func aPickedTasksMenuIsForAllThePickedOnes() async throws {
+        let m = try await makeModel()
+        m.select(.list("work"))
+        let report = m.task("report")!, okr = m.task("okr")!
+        #expect(m.picked(with: report) == nil)                        // nothing picked: its own menu
+        m.selection.replace(with: ["report"])
+        #expect(m.picked(with: report) == nil)                        // only it
+        m.selection.replace(with: ["report", "invoice"])
+        #expect(m.picked(with: okr) == nil)                           // a task outside the picked ones
+        let picked = try #require(m.picked(with: report))
+        #expect(Set(picked.ids) == ["report", "invoice"])
+        await m.performBatch(picked.setDue(.tomorrow, today: m.today)) // 明天: both, each keeping its time
+        try await settle(m)
+        #expect(m.task("report")?.dueDate == today + 1 && m.task("invoice")?.dueDate == today + 1)
+        #expect(m.task("report")?.dueTime == 15 * 60 && m.task("invoice")?.dueTime == 18 * 60)
+        #expect(m.task("okr")?.dueDate == okr.dueDate)
+        #expect(m.picked(with: m.task("report")!)?.hasDue == true)
+        await m.performBatch(picked.setDue(.none, today: m.today))    // 清除日期
+        try await settle(m)
+        #expect(m.task("report")?.dueDate == nil && m.task("invoice")?.dueDate == nil)
+        #expect(m.picked(with: m.task("report")!)?.hasDue == false)
+    }
+
+    @Test func aNewTagFromThePickedTasksMenuGoesOnAll() async throws {
+        let m = try await makeModel()
+        m.selection.replace(with: ["report", "invoice", "okr"])
+        let picked = try #require(m.picked(with: m.task("report")!))
+        let some = picked.tasks.filter { $0.tags.contains("财务") }.count
+        #expect(some > 0 && some < 3)                                  // some have it
+        m.askNewTag(picked.tasks)
+        let prompt = try #require(m.present.textPrompt)
+        #expect(prompt.suggestions.contains("财务"))                    // not on all of them yet: offered
+        prompt.onSubmit("#财务")
+        try await waitUntil { ["report", "invoice", "okr"].allSatisfy { m.task($0)?.tags.contains("财务") == true } }
+        #expect(m.task("invoice")?.tags.filter { $0 == "财务" }.count == 1) // not twice on the one that had it
+    }
+
+    @Test func theDayPickedFromAMenuIsForAllThePickedOnes() async throws {
+        let m = try await makeModel()
+        m.selection.replace(with: ["report", "invoice"])
+        let picked = try #require(m.picked(with: m.task("invoice")!))
+        m.present.batchDay = BatchDayRequest(taskIds: Set(picked.ids))
+        let request = try #require(m.present.batchDay)
+        await m.performBatch(BatchSelection(ids: request.taskIds, tasks: m.data.tasks).setDue(today + 9))
+        try await settle(m)
+        #expect(m.task("report")?.dueDate == today + 9 && m.task("invoice")?.dueDate == today + 9)
+        #expect(m.task("report")?.dueTime == 15 * 60)
+    }
+
     @Test func selectAllClearAndCopiedTitles() async throws {
         let m = try await makeModel()
         m.select(.list("work"))

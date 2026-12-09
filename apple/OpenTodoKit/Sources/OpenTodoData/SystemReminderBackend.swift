@@ -62,6 +62,21 @@ public final class SystemReminderBackend: NSObject, ReminderBackend, UNUserNotif
     }
 
     public func start(onResponse handler: @escaping @Sendable (ReminderResponse) async -> Void) async {
+        listen(handler)
+        let done = UNNotificationAction(identifier: ReminderIdentifiers.done, title: "完成", options: [])
+        let snooze = UNNotificationAction(identifier: ReminderIdentifiers.snooze, title: "稍后提醒", options: [])
+        let category = UNNotificationCategory(
+            identifier: ReminderIdentifiers.category, actions: [done, snooze], intentIdentifiers: [], options: []
+        )
+        let habit = UNNotificationCategory(identifier: ReminderIdentifiers.habitCategory, actions: [], intentIdentifiers: [], options: [])
+        let countdown = UNNotificationCategory(identifier: ReminderIdentifiers.countdownCategory, actions: [], intentIdentifiers: [], options: [])
+        center.setNotificationCategories([category, habit, countdown])
+        center.delegate = self
+    }
+
+    /// Registers the handler and hands it the responses that came before.
+    /// (`start` without the notification centre, for tests.)
+    func listen(_ handler: @escaping @Sendable (ReminderResponse) async -> Void) {
         let queued: [Early] = onResponse.withLock { h in
             h = handler
             return early.withLock { q in defer { q.removeAll() }; return q }
@@ -74,15 +89,6 @@ public final class SystemReminderBackend: NSObject, ReminderBackend, UNUserNotif
                 }
             }
         }
-        let done = UNNotificationAction(identifier: ReminderIdentifiers.done, title: "完成", options: [])
-        let snooze = UNNotificationAction(identifier: ReminderIdentifiers.snooze, title: "稍后提醒", options: [])
-        let category = UNNotificationCategory(
-            identifier: ReminderIdentifiers.category, actions: [done, snooze], intentIdentifiers: [], options: []
-        )
-        let habit = UNNotificationCategory(identifier: ReminderIdentifiers.habitCategory, actions: [], intentIdentifiers: [], options: [])
-        let countdown = UNNotificationCategory(identifier: ReminderIdentifiers.countdownCategory, actions: [], intentIdentifiers: [], options: [])
-        center.setNotificationCategories([category, habit, countdown])
-        center.delegate = self
     }
 
     public func requestPermission() async -> Bool {
@@ -119,7 +125,9 @@ public final class SystemReminderBackend: NSObject, ReminderBackend, UNUserNotif
         }
     }
 
-    public func schedule(_ reminder: ScheduledReminder) async throws {
+    /// What a reminder's notification shows and carries (the debug route
+    /// `notify:` books the same one a few seconds ahead).
+    public static func content(_ reminder: ScheduledReminder) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = reminder.title
         content.body = reminder.body
@@ -127,6 +135,11 @@ public final class SystemReminderBackend: NSObject, ReminderBackend, UNUserNotif
         content.categoryIdentifier = ReminderIdentifiers.category(for: reminder.kind)
         content.threadIdentifier = ReminderIdentifiers.thread + (reminder.kind == .task ? "" : "." + reminder.kind.rawValue)
         content.userInfo = [ReminderIdentifiers.taskId: reminder.taskId, ReminderIdentifiers.kind: reminder.kind.rawValue]
+        return content
+    }
+
+    public func schedule(_ reminder: ScheduledReminder) async throws {
+        let content = Self.content(reminder)
         // The moment, not the wall-clock time: with its time zone, the
         // components name one instant.
         var calendar = Calendar(identifier: .gregorian)
@@ -158,20 +171,53 @@ public final class SystemReminderBackend: NSObject, ReminderBackend, UNUserNotif
 
     // MARK: UNUserNotificationCenterDelegate
 
+    // The completion-handler forms, not the `async` ones. For an `async`
+    // delegate method Swift calls the system's completion handler on the
+    // thread the method finished on, a thread of the cooperative pool; on
+    // iOS the handler for a response updates the app's snapshot, which
+    // UIKit allows only on the main thread ("Call must be made on main
+    // thread"): every tap on a notification killed the app (0.7.4 and
+    // before). `respond(_:then:)` hands it back to the main thread.
+
     /// Shown while the app is in front too.
     public func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
         onPresent?(notification.request.content.title)
-        return [.banner, .list, .sound]
+        completionHandler([.banner, .list, .sound])
     }
 
-    /// Returns (the system's completion handler) only once the app has
-    /// handled the response: written to the database, reminders handed over
-    /// again. A response before `start` waits for it, up to `earlyWait`.
-    public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    /// Calls the system's completion handler (on the main thread) only once
+    /// the app has handled the response: written to the database, reminders
+    /// handed over again.
+    public func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let info = response.notification.request.content.userInfo
-        guard let r = reminderResponse(userInfo: info, actionIdentifier: response.actionIdentifier) else { return }
+        let r = reminderResponse(userInfo: info, actionIdentifier: response.actionIdentifier)
+        respond(r, then: CompletionHandler(completionHandler))
+    }
+
+    /// The system's completion handler, to be called on the main thread.
+    struct CompletionHandler: @unchecked Sendable {
+        let call: () -> Void
+        init(_ call: @escaping () -> Void) { self.call = call }
+    }
+
+    /// Handles `r` (nil: not a reminder, or dismissed), then calls `done`
+    /// on the main thread, whatever thread this was called on.
+    func respond(_ r: ReminderResponse?, then done: CompletionHandler) {
+        Task {
+            if let r { await deliver(r) }
+            DispatchQueue.main.async { done.call() }
+        }
+    }
+
+    /// Hands `r` to the handler and returns once it has handled it. A
+    /// response before `start` waits for it, up to `earlyWait`.
+    private func deliver(_ r: ReminderResponse) async {
         if let handler = onResponse.withLock({ $0 }) {
             await handler(r)
             return

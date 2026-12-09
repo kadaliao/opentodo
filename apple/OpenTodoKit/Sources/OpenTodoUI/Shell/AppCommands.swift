@@ -22,7 +22,7 @@
 //     清单   编辑清单… · 添加分组… · 删除清单…   (the list on screen)
 //
 // 任务 acts on the open task (the calendar's, in the calendar), or on the
-// picked ones (完成, 优先级, 删除) while several are picked.
+// picked ones (完成, 日期, 优先级, 置顶, 删除) while several are picked.
 
 #if os(macOS)
 import AppKit
@@ -191,12 +191,13 @@ public struct AppCommands: Commands {
             Button("明天") { quickDate(.tomorrow) }.keyboardShortcut("m", modifiers: [.command, .control])
             Button("下周一") { quickDate(.nextWeek) }
             Button("选择日期…") {
-                if let task { model?.present.schedule = ScheduleRequest(taskId: task.id) }
+                if let picked { model?.present.batchDay = BatchDayRequest(taskIds: Set(picked.ids)) }
+                else if let task { model?.present.schedule = ScheduleRequest(taskId: task.id) }
             }
             .keyboardShortcut("d")
-            Button("清除日期") { quickDate(.none) }.disabled(task?.dueDate == nil)
+            Button("清除日期") { quickDate(.none) }.disabled(picked.map { !$0.hasDue } ?? (task?.dueDate == nil))
         }
-        .disabled(!usable || picked != nil)
+        .disabled(picked == nil && !usable)
 
         Menu("优先级") {
             let keys: [Priority: KeyEquivalent] = [.high: "1", .medium: "2", .low: "3", .none: "0"]
@@ -211,11 +212,13 @@ public struct AppCommands: Commands {
         }
         .disabled(picked == nil && !usable)
 
-        Button(task?.pinnedAt == nil ? "置顶" : "取消置顶") {
-            if let task, let model { model.run { try await model.repo.setPinned(task.id, task.pinnedAt == nil) } }
+        Button(picked.map(\.allPinned) ?? (task?.pinnedAt != nil) ? "取消置顶" : "置顶") {
+            guard let model else { return }
+            if let picked { model.run { await model.performBatch(picked.togglePin) } }
+            else if let task { model.run { try await model.repo.setPinned(task.id, task.pinnedAt == nil) } }
         }
         .keyboardShortcut("p", modifiers: [.command, .shift])
-        .disabled(!usable || picked != nil || task?.status != .open)
+        .disabled(picked.map(\.open.isEmpty) ?? (!usable || task?.status != .open))
 
         Button("跳过此次") {
             if let task, let model { model.run { await model.skip(task) } }
@@ -254,8 +257,14 @@ public struct AppCommands: Commands {
         return id.flatMap(model.task)
     }
 
+    /// For the picked tasks when there are any (each keeps its own time).
     private func quickDate(_ d: DateShortcut) {
-        if let model, let task = commandTask { model.run { await model.setQuickDate(task, d) } }
+        guard let model else { return }
+        if let picked = model.batchSelection {
+            model.run { await model.performBatch(picked.setDue(d, today: model.today)) }
+        } else if let task = commandTask {
+            model.run { await model.setQuickDate(task, d) }
+        }
     }
 
     // MARK: 清单
