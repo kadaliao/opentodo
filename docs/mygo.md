@@ -10,13 +10,18 @@ Windows、Linux、Android 的客户端，用 [MyGo](https://github.com/egoist/my
 
 ```
 mygo/
-  main.go                入口：打开数据库、第一次启动放欢迎清单、开主窗口
+  main.go                入口：打开数据库、令牌存储、本机设置、同步控制器，第一次启动放欢迎清单，开主窗口；退出时先停同步再关库
   mygo.json              应用名、包名、版本（Android 包名 com.liaoxingyi.opentodo，其余平台 com.liaoxingyi.opentodo.mygo）
   resources/icon.png     图标（和 Swift 版同一张）
   internal/domain/       规则，纯函数：照 OpenTodoDomain 逐个文件移植，不引用 MyGo
   internal/data/         数据库、仓库、codec、同步引擎：照 OpenTodoData 移植，不引用 MyGo
   internal/app/          把数据接到界面上：库的快照、派生出侧栏和各页、所有写操作（Live）
+    account.go           同步控制器的状态接到侧栏底部和“设置 › 账号”（登录、注册、立即同步、退出登录）
+    settings.go          LocalSettings 接到显示选项和“设置”；外观（KeyAppearance）
+    tokens.go            令牌存储：系统的凭据库（mygo.Secrets），没有时放库里
   internal/ui/           界面（MyGo 的原生 UI），只认 viewmodel.go 里的普通结构体和 Model 上的函数
+    account.go           账号页（登录表单、登录后的摘要）、重新登录的对话框
+    settings.go          设置：桌面是窗口上的一张表（通用、任务、通知、账号、关于五个标签），手机是推进来的页面；外观
     icons/               Lucide 图标（SVG）、`sf:<名字>` 到 Lucide 的对照、清单图标选择器的分类
 ```
 
@@ -29,8 +34,15 @@ mygo/
 - **写**：界面上的操作（打勾、快速添加、改标题……）不在界面线程上碰库，交给 `Live` 的一个工作协程按顺序做（先进先出，读也排在同一条队里，所以读到的总是写完以后的样子）。写完不用自己刷新界面，库的通知会带来新的快照；要在写完以后做的界面上的事（提示条、选中新任务）用 `Post` 回到界面线程做。写失败弹一条“没有成功：……”。
 - **规矩**：界面线程上不调 `repo` 的任何方法，也不调 `DB.ReadTaskData`；工作协程里不碰信号，只 `Post`。同步、别的窗口、测试里直接写库，界面一样会跟着变。
 - “今天”取自 `Options.Now`（测试里给固定的时间），每分钟重算一次，过了零点日期会跟着变。
-- 视图的“显示选项”（分组、排序、显示已完成）现在只记在内存里，重开应用就回到默认；等设置仓库好了再存。
-- 同步的接口留在 `app.Options.Sync`（侧栏底下的账号行显示什么、点了做什么）；没给的时候账号行只显示“登录以同步”，不能点。
+- **设置**：`data.LocalSettings` 在 `main.go` 里开窗口之前读好（`NewLocalSettings` 同步读库），它的 `DefaultsProvider()` 同时给 `TaskRepo` 和快速添加。界面改设置时 setter 在工作协程上调（它会同步写库）；`LocalSettings.Subscribe` 的回调只 `Post` 一次（合并连着的几次），回到界面线程把设置和各视图的显示选项抄进信号。分组、排序按视图存（`data.ViewPrefsKey`），重开应用还在；“显示已完成”和 Swift 版一样只在这个窗口这次打开时有效，不存。
+- **外观**（跟随系统 / 浅色 / 深色）是这一版自己加的（Swift 版只跟随系统），存在 `key_values` 的 `appearance`（`app.KeyAppearance`，跟随系统时不存）。开窗口前读（`app.LoadAppearance`），窗口一开就是那个外观；`ui.UseAppearance` 用 `SetTheme` / `SetThemes` 换主题。
+- **同步**（`app/account.go`）：`app.Options.Sync` 给 `*data.SyncController`。控制器的回调可能在任何协程上，只排一次 `Post`，回到界面线程再读 `State()`；回调里绝不调控制器的方法。登录、退出要等网络和写库，各起一个协程（不占工作协程，不然 20 秒的登录会挡住别的写）；`SyncNow`、`AppDidBecomeActive` 只是排一次同步，在界面线程上直接调。`Live.Wait` 也等它们。
+- **启动和退出**：`main.go` 里 `WhenReady` 开完窗口以后在另一个协程上 `ctrl.Start`（读钥匙串可能要等用户解锁）；`App.Run` 返回以后、关库以前 `ctrl.Stop()`。
+- **回到前台就同步**：桌面看窗口的 `WindowActive` 从假变真（第一次是窗口刚打开，不算：`Start` 已经同步了）；Android（和 iOS）用 `App.OnDidBecomeActive`。MyGo 只在苹果平台和手机上发 `OnDidBecomeActive`，Windows、Linux 不发，所以桌面不能靠它；两样都接会在 Mac 上一次回来同步两次。
+- **令牌存储**（`app/tokens.go`）：`app.OpenTokenStore(db)` 先问一次 `mygo.Secrets.Get("sync.token")`：报 `errors.ErrUnsupported`（Linux 没有 libsecret、会话总线或 Secret Service，或这个平台没有凭据库）就退回 `data.NewKeyValueTokenStore(db)`（放库里，Flutter 版就放那儿）；别的错（比如用户没解锁钥匙环）照样用系统的，不会因为一次拒绝就把令牌写进库。之后照 Swift 版调一次 `data.MoveLegacyToken`（库里旧的令牌搬进凭据库；退回库里存时它什么也不做）。各平台：Windows 是凭据管理器，Linux 是 Secret Service（GNOME 钥匙环、KWallet），Android 是用 Android Keystore 的密钥加密后存在应用的 SharedPreferences，Mac 上开发时是登录钥匙串。服务名是应用标识，`mygo dev` 下加 `.dev`，开发版和正式版的登录分开。令牌不写日志、不显示。
+- **侧栏底部**：登录前“登录以同步 / 在手机和电脑之间同步任务”；登录后邮箱加 Swift 版 `SyncLine` 的那句（正在同步…（已收到 N 条）、N 分钟前同步、出错的原文标红、已登录），同步时图标换成转圈。点它打开“设置 › 账号”（手机上是齿轮打开设置）；登录后右边的“…”是 Swift 版的菜单：立即同步、（登录失效时）重新登录、账号设置…、退出登录…。和 Swift 版不同的一处：Swift 版登录后点这一行是立即同步，这里是打开账号页（立即同步在菜单里和账号页里）。
+- **退出登录**：确认框的标题、按钮和两种说明照 Swift 版（有没同步的改动时说“还有 N 条改动……”）；退出以后 `data.ClearLocalData` 清掉令牌、所有同步的表和 `key_values`，界面跟着变空。和 Swift 版一样，内存里的设置这次不重置，下次启动才回到默认。
+- 测试：账号相关的测试在 `server_test.go` 里编一个本地的 `server/`（临时库、随机端口，和 `data` 的集成测试一样），连不上线上服务器；令牌用 `data.NewMemoryTokenStore`。
 - 测试：`data.InMemory()` 加 `mui.NewTesterWith`，每次操作以后 `Live.Wait()` 再 `Frame()`（`live_test.go` 的 `settle`）。
 
 ## 2. 命令
@@ -107,7 +119,8 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 界面：外壳 | 完成 | 主题、Lucide 图标、侧栏、任务列表、任务详情、宽屏三栏 / 中屏两栏 / 手机单栏 |
 | 界面：任务接真数据 | 完成 | 打开本地库；侧栏数字、清单（图标和颜色）、过滤器、标签、已完成、垃圾桶；打勾（重复任务顺延并留一条完成的副本，可撤销）、快速添加（视图的默认值、识别出的部分标色）、任务详情的各项修改、日期弹窗（日历、时间、提醒、重复）、右键菜单、垃圾桶（删除、恢复、永久删除、清空）、清单增改删（符号 / Emoji / 自定义图标、颜色）、搜索（拼音、标黄）、显示选项。没做：时间段、自定义重复和提醒、过滤器编辑器、拖动排序、分组的改名删除、多选、今日计划卡片 |
 | 界面：日历、看板、时间线 | 未开始 | |
-| 界面：效率模块、设置、账号 | 未开始 | |
+| 界面：设置、账号 | 完成 | 登录、注册（服务器地址在“服务器”里）、错误提示、立即同步、退出登录（确认、清本机数据）、重新登录；侧栏底部的同步状态和菜单；设置：外观、新任务的默认提醒、稍后提醒、关于，手机上是推进来的页面；显示选项存进 `LocalSettings`；令牌放系统凭据库。没做：功能模块的开关（还没有哪个模块有页面，所以整节不显示）、时间段默认时长（还没有时间段）、系统通知（提醒还没做） |
+| 界面：效率模块 | 未开始 | |
 | AI 助手 | 未开始 | |
 | 提醒、托盘、全局快捷键 | 未开始 | |
 | 打包发布 | 未开始 | |
@@ -123,3 +136,6 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - 换视图时清掉选中的任务要在侧栏的 `OnChoose` 里做，不能放在 `Current` 的 `Watch` 里：搜索结果、新建后选中等“跳过去并打开”的操作是先改 `Current` 再改 `Selected`，放在 `Watch` 里会把刚选中的又清掉。
 - 视图的 body 里不能写信号（`mygo vet` 会报）：对话框之类要按传进来的值起头的，先算好初值再 `NewSignal(初值)`。
 - 界面上的 `ui.Priority` 和库里存的数一样（0 无、1 低、2 中、3 高，`domain.Priority`）；演示数据原来用的是别的数，接真数据时改过来了，`internal/app` 里直接换算类型，不再查表。
+- 测试里按名字找输入框时，桌面表单左边那几个字（“邮箱”“密码”）和输入框同名，`Tester.Focus` 会先找到字、再往上找不到能拿焦点的，报“does not take the focus”。用 `AccessByRole(mui.RoleTextField, 名字)` 点输入框（`account_test.go` 的 `fill`）。“登录”既是分段控件的一段又是按钮，按钮用 `AccessByRole(mui.RoleButton, …)` 找。
+- `Tester` 里没有系统外观：`SetThemes` 之后窗口保持当前主题的明暗，要看“跟随系统”有没有跟上，用 `Tester.SetDark` 模拟系统切换。
+- 带 `.Menu` 的按钮在无障碍树里是 `RoleMenuButton`，不是 `RoleButton`。

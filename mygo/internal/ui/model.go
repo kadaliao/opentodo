@@ -28,8 +28,16 @@ type Model struct {
 	// suggestions.
 	Tags func() []string
 	// OpenAccount runs on a click on the sidebar's foot (signing in, the
-	// account); nil: the foot only shows.
+	// account) when there is no Account or Settings to open; nil: the foot
+	// only shows.
 	OpenAccount func()
+	// Account is the account and its sync (设置 › 账号, the menu beside the
+	// sidebar's foot); nil for none.
+	Account *AccountModel
+	// Settings is 设置 (account.go, settings.go); nil for none. With either,
+	// the foot opens 设置 on 账号, the phone's gear opens 设置, and Ctrl+,
+	// opens it.
+	Settings *SettingsModel
 	// Search is what is typed in the search field.
 	Search *mui.Signal[string]
 	// Results is what search found for Search's text, shown in place of

@@ -76,8 +76,8 @@ func (l *Live) sidebar() ui.SidebarData {
 		out.Tags = append(out.Tags, ui.NavItem{ID: "tag:" + tag, Title: tag, Icon: "hash", Tint: ui.TintGray,
 			Badge: badge(counts.Count(domain.TagView(tag)))})
 	}
-	if l.opts.Sync.Account != nil {
-		out.Account = l.opts.Sync.Account()
+	if l.acct != nil {
+		out.Account = l.acct.foot()
 	}
 	return out
 }
@@ -143,7 +143,7 @@ func (l *Live) page() ui.TaskPage {
 	}
 	d := l.derived.Get()
 	now := l.now.Get()
-	p := l.prefs.Get()[id]
+	p := l.st.prefs(id)
 	out := ui.TaskPage{
 		ID:    id,
 		Title: domain.ViewTitle(v, d.lists, d.filters),
