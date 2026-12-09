@@ -209,6 +209,14 @@ func listHeaderBar(page *mui.Memo[TaskPage], onBack, newTask func(), model *Mode
 				b.Label("清空")
 			})
 		}
+		// 编辑过滤器, in a filter's view.
+		if edit := d.EditFilter(); edit != nil {
+			mui.Show(func() bool { return strings.HasPrefix(page.Get().ID, "filter:") }, func() {
+				RoundButton("编辑过滤器", func() { edit(strings.TrimPrefix(page.Peek().ID, "filter:")) }, func() {
+					Icon("sliders-horizontal", 17, s.Color{})
+				}).Style(s.Padding(0))
+			})
+		}
 		if model != nil && model.SetGrouping != nil {
 			mui.Show(func() bool { return page.Get().Options != nil }, func() {
 				RoundButton("显示选项", nil, func() {
@@ -266,8 +274,14 @@ func phoneListHeader(page *mui.Memo[TaskPage], onBack, newTask func(), model *Mo
 			options := func() bool { return model != nil && model.SetGrouping != nil && page.Get().Options != nil }
 			adds := func() bool { return page.Get().QuickAdd != "" }
 			empties := func() bool { return d.AskEmptyTrash() != nil && page.Get().Trash && len(page.Get().Sections) > 0 }
-			mui.Show(func() bool { return options() || adds() || empties() }, func() {
+			editsFilter := func() bool { return d.EditFilter() != nil && strings.HasPrefix(page.Get().ID, "filter:") }
+			mui.Show(func() bool { return options() || adds() || empties() || editsFilter() }, func() {
 				mui.Row().Style(roundButton, s.Height(44), s.Radius(22), s.Padding(0, 6), s.Gap(0)).Children(func() {
+					mui.Show(editsFilter, func() {
+						PlainButton("编辑过滤器", func() { d.EditFilter()(strings.TrimPrefix(page.Peek().ID, "filter:")) }, func() {
+							Icon("sliders-horizontal", 20, TextPrimary)
+						}).Style(s.Width(44), s.Height(44))
+					})
 					mui.Show(empties, func() {
 						PlainButton("清空", d.AskEmptyTrash(), func() { Icon("trash-2", 20, TextPrimary) }).Style(s.Width(44), s.Height(44))
 					})

@@ -293,6 +293,7 @@ func (l *Live) Model() *ui.Model {
 		DeleteList:     l.deleteList,
 		CustomListIcon: customListIcon,
 		DeleteFilter:   l.deleteFilter,
+		EditFilter:     l.editFilter,
 		Account:        account,
 		Settings:       l.st.model(l.opts.Version),
 		TagSuggestions: l.tagSuggestions,

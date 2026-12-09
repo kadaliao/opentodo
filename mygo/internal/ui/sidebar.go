@@ -32,6 +32,8 @@ type SidebarProps struct {
 	OnEditList     func(listID string)
 	OnDeleteList   func(listID string)
 	OnDeleteFilter func(filterID string)
+	// OnEditFilter is a filter's 编辑过滤器.
+	OnEditFilter func(filterID string)
 	// OnAccount runs on a click on the foot; without it the foot only
 	// shows.
 	OnAccount func()
@@ -180,9 +182,14 @@ func itemMenu(id string, p SidebarProps) func(*mui.Menu) {
 			}
 		}
 	}
-	if filterID, ok := strings.CutPrefix(id, "filter:"); ok && p.OnDeleteFilter != nil {
+	if filterID, ok := strings.CutPrefix(id, "filter:"); ok && (p.OnEditFilter != nil || p.OnDeleteFilter != nil) {
 		return func(menu *mui.Menu) {
-			menu.Item("删除过滤器").Danger().OnClick(func() { p.OnDeleteFilter(filterID) })
+			if p.OnEditFilter != nil {
+				menu.Item("编辑过滤器").OnClick(func() { p.OnEditFilter(filterID) })
+			}
+			if p.OnDeleteFilter != nil {
+				menu.Item("删除过滤器").Danger().OnClick(func() { p.OnDeleteFilter(filterID) })
+			}
 		}
 	}
 	return nil

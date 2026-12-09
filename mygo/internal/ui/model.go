@@ -109,6 +109,9 @@ type Model struct {
 	CustomListIcon func(typed string) string
 	// DeleteFilter is the sidebar's 删除过滤器.
 	DeleteFilter func(filterID string)
+	// EditFilter opens the filter editor on a filter, "" to add one
+	// (filter_model.go).
+	EditFilter func(filterID string) FilterSession
 
 	// SetGrouping, SetSort and SetShowsDone are 显示选项's, for the view
 	// with the ID.

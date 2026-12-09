@@ -183,6 +183,8 @@ func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
 		OnEditList:     st.d.EditList(),
 		OnDeleteList:   st.d.AskDeleteList(),
 		OnDeleteFilter: st.d.AskDeleteFilter(),
+		OnAddFilter:    st.d.AddFilter(),
+		OnEditFilter:   st.d.EditFilter(),
 		OnAccount:      st.set.onAccount(m == Phone, st.m.OpenAccount),
 		AccountMenu:    st.set.accountMenu(),
 		Metrics:        m,

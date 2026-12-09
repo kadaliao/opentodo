@@ -31,7 +31,13 @@ type Dialogs struct {
 	deleteList   *mui.Signal[string]
 	deleteFilter *mui.Signal[string]
 	emptyTrash   *mui.Signal[bool]
+	// filter is the filter editor: the filter it edits, newFilter to add
+	// one, "" shut.
+	filter *mui.Signal[string]
 }
+
+// newFilter is what Dialogs.filter holds while adding a filter.
+const newFilter = "\x00new"
 
 type listEdit struct {
 	open bool
@@ -49,6 +55,7 @@ func newDialogs(m *Model) *Dialogs {
 		deleteList:   mui.NewSignal(""),
 		deleteFilter: mui.NewSignal(""),
 		emptyTrash:   mui.NewSignal(false),
+		filter:       mui.NewSignal(""),
 	}
 	return d
 }
@@ -61,6 +68,21 @@ func (d *Dialogs) EditSchedule() func(taskID string) {
 		return nil
 	}
 	return d.schedule.Set
+}
+
+// AddFilter opens the filter editor on a new filter; EditFilter on one.
+func (d *Dialogs) AddFilter() func() {
+	if d == nil || d.m.EditFilter == nil {
+		return nil
+	}
+	return func() { d.filter.Set(newFilter) }
+}
+
+func (d *Dialogs) EditFilter() func(filterID string) {
+	if d == nil || d.m.EditFilter == nil {
+		return nil
+	}
+	return d.filter.Set
 }
 
 func (d *Dialogs) AskTag() func(taskID string) {
@@ -158,6 +180,15 @@ func (d *Dialogs) make() {
 		panel.Style(dialogPanel, s.Width(320))
 		mui.Text("日期").Style(dialogTitle, s.Padding(14, 16, 0, 16))
 		ScheduleEditor(props)
+	})
+
+	// The filter editor.
+	mui.DialogFor(d.filter, func(id string, panel mui.Element) {
+		if id == newFilter {
+			id = ""
+		}
+		sess := mui.Untrack(func() FilterSession { return m.EditFilter(id) })
+		filterEditor(panel, sess, func() { d.filter.Set("") }, mui.Untrack(size.Get).Width < PhoneWidth)
 	})
 
 	// 添加标签: the tags in use the task hasn't, narrowed as it's typed;
