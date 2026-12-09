@@ -1,11 +1,11 @@
 // Ported from apple/OpenTodoKit/Tests/OpenTodoDataTests/DataTests.swift:
 // rows, key_values, tokens and the account helpers. ObservationTests'
 // queries are checked against what this package has of them (the snapshot
-// and DirtyCount). Not ported: KeyValueTests "watching a key" and
-// ObservationTests "callbacks on the main actor, until cancelled" (GRDB
-// observations, Observation.swift, aren't part of this package), and
-// TokenStoreTests "the keychain store, or the database where the keychain
-// can't be used" (the system store belongs to the app layer).
+// and DirtyCount). KeyValueTests "watching a key" and ObservationTests
+// "callbacks on the main actor, until cancelled" are in observation_test.go,
+// with the observations (observation.go). Not ported: TokenStoreTests "the
+// keychain store, or the database where the keychain can't be used" (the
+// system store belongs to the app layer).
 
 package data
 
