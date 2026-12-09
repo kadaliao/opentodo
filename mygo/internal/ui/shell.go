@@ -91,6 +91,12 @@ func Shell(m *Model) mui.Element {
 	st.mode = mode
 	st.set = newSettingsHost(m, func() bool { return mode.Peek() == layoutPhone })
 	mui.Shortcut(0, mui.KeyEscape, func() { st.back(mode.Peek()) })
+	st.keyboard(func(id string) {
+		st.searchOpen.Set(false)
+		m.Selected.Set("")
+		st.pushed.Set(false)
+		m.Current.Set(id)
+	})
 
 	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(WindowBackground), s.TextColor(TextPrimary))
 	root.Children(func() {

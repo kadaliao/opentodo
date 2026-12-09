@@ -5,7 +5,8 @@ package ui
 // 优先级, 移到清单 and 标签; 置顶; 创建副本; 删除. A task in the trash offers
 // 恢复 and 永久删除 only. What the model can't do isn't offered.
 //
-// Not here: 开始专注 and 拆成子任务 (modules not made yet), 多选.
+// Not here: 开始专注 and 拆成子任务 (modules not made yet). The menu of the
+// open task shows the keys that act on it (keys.go).
 
 import (
 	"slices"
@@ -16,6 +17,8 @@ import (
 // taskMenu fills menu for t.
 func taskMenu(menu *mui.Menu, t MenuTask, m *Model, d *Dialogs) {
 	id := t.ID
+	// The keys act on the open task: its menu shows them.
+	keys := m.Selected != nil && m.Selected.Peek() == id
 	// A line between groups, only between ones that have items.
 	added, pending := false, false
 	item := func(label string) *mui.MenuItem {
@@ -50,16 +53,16 @@ func taskMenu(menu *mui.Menu, t MenuTask, m *Model, d *Dialogs) {
 		if t.Done {
 			label = "标记为未完成"
 		}
-		item(label).OnClick(func() { m.Toggle(id) })
+		keyComplete.hint(item(label), keys).OnClick(func() { m.Toggle(id) })
 	}
 	sep()
 	if m.QuickDate != nil {
-		item("今天").OnClick(func() { m.QuickDate(id, "today") })
-		item("明天").OnClick(func() { m.QuickDate(id, "tomorrow") })
+		keyToday.hint(item("今天"), keys).OnClick(func() { m.QuickDate(id, "today") })
+		keyTomorrow.hint(item("明天"), keys).OnClick(func() { m.QuickDate(id, "tomorrow") })
 		item("下周一").OnClick(func() { m.QuickDate(id, "nextweek") })
 	}
 	if edit := d.EditSchedule(); edit != nil {
-		item("选择日期…").OnClick(func() { edit(id) })
+		keyPickDate.hint(item("选择日期…"), keys).OnClick(func() { edit(id) })
 	}
 	if m.QuickDate != nil && t.HasDate {
 		item("清除日期").OnClick(func() { m.QuickDate(id, "none") })
@@ -71,7 +74,7 @@ func taskMenu(menu *mui.Menu, t MenuTask, m *Model, d *Dialogs) {
 	if m.SetPriority != nil {
 		submenu("优先级", func(sub *mui.Menu) {
 			for _, pr := range Priorities {
-				sub.Item(PriorityName(pr)).Checked(pr == t.Priority).OnClick(func() { m.SetPriority(id, pr) })
+				keyPriority[pr].hint(sub.Item(PriorityName(pr)), keys).Checked(pr == t.Priority).OnClick(func() { m.SetPriority(id, pr) })
 			}
 		})
 	}
@@ -113,7 +116,7 @@ func taskMenu(menu *mui.Menu, t MenuTask, m *Model, d *Dialogs) {
 		if t.Pinned {
 			label = "取消置顶"
 		}
-		item(label).OnClick(func() { m.SetPinned(id, !t.Pinned) })
+		keyPin.hint(item(label), keys).OnClick(func() { m.SetPinned(id, !t.Pinned) })
 	}
 	sep()
 	if b := m.Batch; b != nil && b.Start != nil {
@@ -123,7 +126,7 @@ func taskMenu(menu *mui.Menu, t MenuTask, m *Model, d *Dialogs) {
 		item("创建副本").OnClick(func() { m.Duplicate(id) })
 	}
 	if m.Trash != nil {
-		item("删除").Danger().OnClick(func() { m.Trash(id) })
+		keyDelete.hint(item("删除"), keys).Danger().OnClick(func() { m.Trash(id) })
 	}
 }
 

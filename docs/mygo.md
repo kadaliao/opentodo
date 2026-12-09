@@ -17,12 +17,26 @@ mygo/
   internal/data/         数据库、仓库、codec、同步引擎：照 OpenTodoData 移植，不引用 MyGo
   internal/app/          把数据接到界面上：库的快照、派生出侧栏和各页、所有写操作（Live）
     account.go           同步控制器的状态接到侧栏底部和“设置 › 账号”（登录、注册、立即同步、退出登录）
+    batch.go             多选和批量操作（SelectionModel、BatchModel）：选中的集合、批量改日期 / 优先级 / 清单 / 标签、完成、置顶、复制标题、删除
     calendar.go          日历：看的那天、存起来的选项，算出每种视图要画的东西，拖动和新建写库
+    filters.go           过滤器编辑器（FilterEditorModel）：普通 / 高级、条件、预览的数，保存和新建
+    recent.go            最近搜索：读写 key_values 的 search.recent
+    schedule_editor.go   日期编辑器（ScheduleEditorModel、CustomRepeatEditor、自定义提醒），不碰界面
+    schedule_session.go  日期编辑器接到界面（ui.ScheduleSession），确定时经 TaskRepo.SetSchedule 写
+    sections.go          清单里的分组：重命名、上移下移（planSectionShift）、删除
     settings.go          LocalSettings 接到显示选项和“设置”；外观（KeyAppearance）
+    undo.go              最近一条提示的撤销，Ctrl+Z
     tokens.go            令牌存储：系统的凭据库（mygo.Secrets），没有时放库里
   internal/ui/           界面（MyGo 的原生 UI），只认 viewmodel.go 里的普通结构体和 Model 上的函数
     account.go           账号页（登录表单、登录后的摘要）、重新登录的对话框
     calendar*.go         日历：工具栏和面板（calendar.go）、月和多周（_board）、日 / 3 天 / 周（_grid）、日程 / 年 / 手机的月（_lists）、要画的东西（_model）
+    batch*.go            批量面板（宽屏占详情的位置）、批量栏（窄窗口和手机在列表底下）、批量标签；接口在 batch_model.go
+    filter_*.go          过滤器编辑器（filter_editor.go）和它的接口（filter_model.go）
+    form_parts.go        编辑器共用的卡片、行、页头，和 bind（会话里的值和控件的信号互相跟着）
+    keys.go              键盘：所有窗口级的快捷键和菜单上的提示
+    schedule*.go         日期编辑器：桌面的弹出面板、手机的底部面板（schedule.go），接口（schedule_model.go）
+    search_recent.go     搜索页还没输入时的最近搜索
+    section_menu.go      分组标题上的 ⋯ 和它的对话框
     settings.go          设置：桌面是窗口上的一张表（通用、任务、通知、账号、关于五个标签），手机是推进来的页面；外观
     icons/               Lucide 图标（SVG）、`sf:<名字>` 到 Lucide 的对照、清单图标选择器的分类
 ```
@@ -53,6 +67,32 @@ mygo/
 - `app/calendar.go` 持有看的那天（`anchor`）和存起来的选项（`domain.CalendarPrefs`：起头从 `Live` 的 `LocalSettings` 读，改了经 `settingsState.change` 在工作协程上写进 `calendar.prefs`），算出每种视图要画的东西（`ui.CalendarModel` 上的 `Board`、`Grid`、`Agenda`、`Year`、`PhoneMonth`、`Tray`）。memo 分层：范围跟着视图和那天，条目跟着范围、快照、过滤的那几项选项和今天，各视图的页跟着条目（不是当前视图时给零值），`reflect.DeepEqual` 比较；界面按周、按天的列用 `For` 排，勾一个任务只重做它那一周（2,000 个任务的月份，约 300 个节点）。
 - `ui/calendar.go` 是工具栏、更多菜单、新建任务面板、“安排任务”和打开的任务（宽屏够放就在日历旁边，不够就占日历的位置，手机推一页）；`calendar_board.go` 月和多周；`calendar_grid.go` 日、3 天、周；`calendar_lists.go` 日程、年、手机的月。
 - 拖动只在电脑上有（鼠标）：任务条、时间块、“安排任务”里的任务能拖到别的日子、别的时间（15 分钟一格）、全天一栏；时间块底边拖动改结束时间。手机上手指在日历上移动是滚动，“安排任务”改成点一下排到选中的那天。
+
+### 编辑器、多选、键盘
+
+- 编辑器（日期、过滤器）的状态和规则在 `internal/app`（照 Swift 的 `*EditorModel` 移植，不碰界面，测试直接测它），界面拿到的是 `ui` 里的会话接口（`ScheduleSession`、`FilterSession`）：`View()` 给一份普通结构体，各个 setter 改了以后界面重读。控件的信号用 `form_parts.go` 的 `bind` 和会话里的值互相跟着，一个字段改了别的跟着变（比如结束时间跟着开始走）也能对上。
+- 分组折叠照 Swift 版只在这个窗口里记着，不存。分组的删除先问，上移下移不问（Swift 版也不问）。
+- 多选：Ctrl 点击加减、Shift 点击按列表显示的顺序选一段（折起来的分组不算），`domain.TapTask` 决定；换视图清空，垃圾桶里不能多选。手机上任务菜单里的“多选”进入选择模式，点一下加减。
+- 撤销：`Live.notice(文字, 撤销)` 的撤销记成“最近一条”，提示条上的“撤销”和 Ctrl+Z 是同一个，只能用一次；新的提示没有撤销时 Ctrl+Z 什么也不做。
+- 键盘（`ui/keys.go`，Mac 上是 ⌘，别处 Ctrl；手机上不绑）。任务的键先作用于选中的那几个（多选），没有就作用于打开的任务；打开的任务的菜单上显示这些键（`MenuItem.Shortcut` 按平台写成 ⌘ 或 Ctrl+）：
+
+  | 键 | 做什么 |
+  |---|---|
+  | Ctrl+N | 新建任务（光标放进快速添加） |
+  | Ctrl+Shift+N | 新建清单… |
+  | Ctrl+F | 搜索 |
+  | Ctrl+Shift+1 / 2 / 3 / 4 | 今天 / 明天 / 最近7天 / 收集箱 |
+  | Ctrl+Shift+H | 显示已完成 / 隐藏已完成 |
+  | Ctrl+Enter | 完成 / 标记为未完成（多选时完成所选任务） |
+  | Ctrl+Alt+T / Ctrl+Alt+M | 日期设为今天 / 明天 |
+  | Ctrl+D | 选择日期… |
+  | Ctrl+Alt+1 / 2 / 3 / 0 | 高 / 中 / 低 / 无优先级 |
+  | Ctrl+Shift+P | 置顶 / 取消置顶 |
+  | Ctrl+Backspace | 删除（多选时删除所选任务）；光标在输入框里时是输入框自己的 |
+  | Ctrl+A | 全选列表里显示的任务（输入框里是全选文字） |
+  | Ctrl+Z | 撤销最近一条提示的改动 |
+  | Esc | 收起最近搜索、取消多选、返回 |
+  | Ctrl+, | 设置 |
 
 ## 2. 命令
 
@@ -146,7 +186,8 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 数据：仓库（任务、效率） | 完成 | `task_repo.go`、`efficiency_repo.go`、`focus_timer_store.go`；同一个事务里做几件事用 `repo.In(ctx, tx)`；带撤销的写入（助手用）在 `task_repo_recorded.go`、`row_diff.go`、`efficiency_repo_recorded.go` |
 | 数据：设置、同步调度 | 完成 | `settings.go`（`LocalSettings`）、`sync_controller.go`（时钟可注入）、`observation.go`；四象限和专注的设置还没进 `LocalSettings` |
 | 界面：外壳 | 完成 | 主题、Lucide 图标、侧栏、任务列表、任务详情、宽屏三栏 / 中屏两栏 / 手机单栏 |
-| 界面：任务接真数据 | 完成 | 打开本地库；侧栏数字、清单（图标和颜色）、过滤器、标签、已完成、垃圾桶；打勾（重复任务顺延并留一条完成的副本，可撤销）、快速添加（视图的默认值、识别出的部分标色）、任务详情的各项修改、日期弹窗（日历、时间、提醒、重复）、右键菜单、垃圾桶（删除、恢复、永久删除、清空）、清单增改删（符号 / Emoji / 自定义图标、颜色）、搜索（拼音、标黄）、显示选项。没做：时间段、自定义重复和提醒、过滤器编辑器、拖动排序、分组的改名删除、多选、今日计划卡片 |
+| 界面：任务接真数据 | 完成 | 打开本地库；侧栏数字、清单（图标和颜色）、过滤器、标签、已完成、垃圾桶；打勾（重复任务顺延并留一条完成的副本，可撤销）、快速添加（视图的默认值、识别出的部分标色）、任务详情的各项修改、日期弹窗（日历、时间、提醒、重复）、右键菜单、垃圾桶（删除、恢复、永久删除、清空）、清单增改删（符号 / Emoji / 自定义图标、颜色）、搜索（拼音、标黄）、显示选项。没做：拖动排序、今日计划卡片 |
+| 界面：编辑器、多选、键盘 | 完成 | 日期编辑器（时间段、自定义重复、自定义提醒、手机的底部面板）、过滤器编辑器（普通 / 高级、相对日期范围、且 / 或、预览的数，在过滤器里快速添加带上它的条件）、分组的重命名 / 上移下移 / 删除、多选和批量操作（批量面板、批量栏、手机的选择模式）、最近搜索、键盘、撤销（提示条和 Ctrl+Z） |
 | 界面：日历、看板、时间线 | 进行中 | 日历完成：七种视图、农历和节假日、重复任务以后的日期、跨天的任务条、“+N”、现在的红线、点空白处新建、打勾、右键菜单、拖动改日期和时间、拖底边改时长、安排任务、显示选项和过滤器（存进 `LocalSettings`）；2,000 个任务时打开月视图约 30 毫秒。没做：多选、点任务时显示卡片。看板、时间线未开始 |
 | 界面：设置、账号 | 完成 | 登录、注册（服务器地址在“服务器”里）、错误提示、立即同步、退出登录（确认、清本机数据）、重新登录；侧栏底部的同步状态和菜单；设置：外观、新任务的默认提醒、稍后提醒、关于，手机上是推进来的页面；显示选项存进 `LocalSettings`；令牌放系统凭据库。没做：功能模块的开关（还没有哪个模块有页面，所以整节不显示）、时间段默认时长（还没有时间段）、系统通知（提醒还没做） |
 | 界面：效率模块 | 未开始 | |
@@ -173,3 +214,8 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - `OnClick` 不带坐标：点时间轴的空白处要知道点在几点，用 `OnPointer` 记下按下的位置，再 `DragAxis(s.Horizontal)`，手指上下移动照样滚动。
 - 手机上滚动区里的手指移动是滚动，MyGo 没有长按拖起，所以手机上的日历不能拖。
 - 测试里 `f.click("今天")` 会点到侧栏的“今天”而不是日历工具栏的按钮，同名的用 `AccessByRole` 按角色找；点月视图格子的正中可能点到任务条上，点空白处要点格子底部。
+- `.Group()` 的行把里面的元素从无障碍树里藏起来，`Tester.Click` 找不到行里的按钮。行上要有别的按钮（分组标题的 ⋯、最近搜索的 ×）就放在 `.Group()` 外面：外面套一个盒子，按钮绝对定位叠上去，或者行本身不 `.Group()`，两个按钮并排。
+- `Text` 上加了 `.Label(...)` 以后，`Tester.HasText` 读到的是标签，不是文字。
+- 元素建出来就在当前的父元素里，没有“先建好、以后再挂上”：要在别处用的一段界面写成函数（`build()`），在要放的地方调。
+- 菜单项的 `.Shortcut(...)` 只是显示，按键要另外用 `mui.Shortcut` 绑。`Tester.Menu()` 只给菜单项的文字，看不到提示的键。
+- Ctrl 点击、Shift 点击的修饰键在 `OnClick` 里用 `mui.Current().Modifiers()` 读，`mui.Cmd` 在 Mac 上是 ⌘、别处是 Ctrl；测试里用 `Tester.HoldModifiers`。

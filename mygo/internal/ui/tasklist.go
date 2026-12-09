@@ -126,6 +126,9 @@ func TaskList(p TaskListProps) mui.Element {
 			focusAdd()
 		}
 	}
+	if !p.Phone {
+		mui.Shortcut(mui.Cmd, mui.KeyN, newTask)
+	}
 	var preview func(string) QuickAddPreview
 	var rowMenu func(t TaskRow) func(*mui.Menu)
 	if p.Model != nil {
@@ -313,7 +316,7 @@ func optionsMenu(menu *mui.Menu, pg TaskPage, model *Model, d *Dialogs) {
 		})
 	}
 	if o.DoneOffered && model.SetShowsDone != nil {
-		menu.Item("显示已完成").Checked(o.ShowsDone).OnClick(func() { model.SetShowsDone(viewID, !o.ShowsDone) })
+		keyShowsDone.hint(menu.Item("显示已完成"), true).Checked(o.ShowsDone).OnClick(func() { model.SetShowsDone(viewID, !o.ShowsDone) })
 	}
 	if ask := d.AskSection(); ask != nil && o.AddSection {
 		menu.Separator()
