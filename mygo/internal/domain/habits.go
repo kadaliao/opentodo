@@ -950,7 +950,8 @@ func swiftSplit(s string, sep byte, maxSplits int) []string {
 }
 
 // trimSwiftWhitespaces is Swift's `trimmingCharacters(in: .whitespaces)`:
-// spaces (Unicode Zs) and tabs, not line breaks.
+// spaces (Unicode Zs), tabs and U+200B ZERO WIDTH SPACE (Foundation's set
+// still has it), not line breaks.
 func trimSwiftWhitespaces(s string) string {
-	return strings.TrimFunc(s, func(r rune) bool { return r == '\t' || unicode.Is(unicode.Zs, r) })
+	return strings.TrimFunc(s, func(r rune) bool { return r == '\t' || r == 0x200B || unicode.Is(unicode.Zs, r) })
 }

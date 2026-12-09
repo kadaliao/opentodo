@@ -34,28 +34,22 @@ type Options struct {
 	// Location is the time zone today's date is in; nil is time.Local.
 	Location *time.Location
 	// Defaults are the person's task defaults (reminders a new task gets);
-	// nil is domain.StandardTaskDefaults. The settings repository will
-	// give them.
+	// nil is Settings' (LocalSettings.DefaultsProvider).
 	Defaults func() domain.TaskDefaults
-	// Sync is where the sync controller plugs in; the zero value shows
-	// 登录以同步 at the sidebar's foot, doing nothing on a click.
-	Sync Sync
-	// Settings are the stored settings (the calendar's choices); nil reads
-	// them from the database on its goroutine.
+	// Settings are the settings kept on this device (显示选项, task
+	// defaults, 设置); nil reads them from the database as the view is made
+	// (main.go makes them before the window, for the repository too).
 	Settings *data.LocalSettings
-}
-
-// Sync is the seam for the sync controller (signing in, syncing, its
-// status). Its writes go through the repository and the database like any
-// other, so the screens follow them with nothing more; what it adds to the
-// screens is the sidebar's foot.
-type Sync struct {
-	// Account is what the sidebar's foot shows: who is signed in and when
-	// the last sync was, or how to sign in. It is read in a binding, so it
-	// follows the signals it reads.
-	Account func() ui.Account
-	// Open runs on a click on the foot: sign in, or the account's screen.
-	Open func()
+	// Appearance is 外观 as the window opens (LoadAppearance); "" is the
+	// system's.
+	Appearance string
+	// Sync is the sync controller (account.go): the sidebar's foot, 设置 ›
+	// 账号. Its writes go through the database like any other, so the
+	// screens follow them with nothing more. Nil: no account, the foot
+	// only shows 登录以同步.
+	Sync *data.SyncController
+	// Version is the app's version, for 关于.
+	Version string
 }
 
 // Live is the task screens' state over a database. Make it in a view.
@@ -76,9 +70,10 @@ type Live struct {
 	current  *mui.Signal[string]
 	selected *mui.Signal[string]
 	search   *mui.Signal[string]
-	// prefs are 显示选项's choices by view ID, for the session (the
-	// settings repository will keep them).
-	prefs *mui.Signal[map[string]viewPrefs]
+	// st are the settings (settings.go); acct the account, nil without a
+	// sync controller (account.go).
+	st   *settingsState
+	acct *account
 
 	derived *mui.Memo[*derived]
 	counts  *mui.Memo[domain.OpenCounts]
@@ -104,8 +99,11 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	if loc == nil {
 		loc = time.Local
 	}
+	if opts.Settings == nil {
+		opts.Settings = data.NewLocalSettings(context.Background(), db)
+	}
 	if opts.Defaults == nil {
-		opts.Defaults = domain.StandardTaskDefaults
+		opts.Defaults = opts.Settings.DefaultsProvider()
 	}
 	l := &Live{
 		db: db, repo: repo, opts: opts, loc: loc, c: mui.Current(),
@@ -115,7 +113,10 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 		current:  mui.NewSignal("smart:today"),
 		selected: mui.NewSignal(""),
 		search:   mui.NewSignal(""),
-		prefs:    mui.NewSignalFunc(map[string]viewPrefs{}, nil),
+	}
+	l.st = newSettingsState(l, opts.Settings, opts.Appearance)
+	if opts.Sync != nil {
+		l.acct = newAccount(l, opts.Sync)
 	}
 	l.derived = mui.NewMemoFunc(func() *derived { return derive(l.snap.Get()) }, nil)
 	l.counts = mui.NewMemoFunc(func() domain.OpenCounts {
@@ -138,7 +139,12 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 // Wait blocks until the database's goroutine has nothing left to do: what
 // it read or wrote is then posted to the main thread, for the next frame
 // to take in. For tests.
-func (l *Live) Wait() { l.w.wait() }
+func (l *Live) Wait() {
+	if l.acct != nil {
+		l.acct.wait()
+	}
+	l.w.wait()
+}
 
 // read reads the snapshot, on the database's goroutine, and hands it to the
 // main thread.
@@ -240,6 +246,10 @@ func (l *Live) Model() *ui.Model {
 	lists := mui.NewMemoFunc(l.listChoices, func(a, b []ui.ListChoice) bool { return reflect.DeepEqual(a, b) })
 	tags := mui.NewMemoFunc(func() []string { return l.derived.Get().tags }, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
 	results := mui.NewMemoFunc(l.results, func(a, b ui.SearchResults) bool { return reflect.DeepEqual(a, b) })
+	var account *ui.AccountModel
+	if l.acct != nil {
+		account = l.acct.model()
+	}
 	return &ui.Model{
 		Sidebar:    sidebar.Get,
 		Current:    l.current,
@@ -282,7 +292,8 @@ func (l *Live) Model() *ui.Model {
 		DeleteList:     l.deleteList,
 		CustomListIcon: customListIcon,
 		DeleteFilter:   l.deleteFilter,
-		OpenAccount:    l.opts.Sync.Open,
+		Account:        account,
+		Settings:       l.st.model(l.opts.Version),
 		TagSuggestions: l.tagSuggestions,
 
 		SetGrouping:  l.setGrouping,

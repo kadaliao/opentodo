@@ -27,30 +27,60 @@ func clock() time.Time { return testNow }
 
 // fixture is a shell over an in-memory database.
 type fixture struct {
-	t    *testing.T
-	tt   *mui.Tester
-	live *Live
-	db   *data.DB
-	repo *data.TaskRepo
+	t        *testing.T
+	tt       *mui.Tester
+	live     *Live
+	db       *data.DB
+	repo     *data.TaskRepo
+	settings *data.LocalSettings
+	// c is the window's.
+	c *mui.Context
 }
 
 // newFixture opens the shell w×h over a database seeded by seed (nil for
 // an empty one).
 func newFixture(t *testing.T, w, h float32, dark bool, seed func(*testing.T, *data.TaskRepo)) *fixture {
 	t.Helper()
-	db, err := data.InMemory()
-	if err != nil {
-		t.Fatal(err)
+	return newFixtureWith(t, fixtureOptions{w: w, h: h, dark: dark, seed: seed})
+}
+
+// fixtureOptions are newFixtureWith's.
+type fixtureOptions struct {
+	w, h float32
+	dark bool
+	seed func(*testing.T, *data.TaskRepo)
+	// db is the database, nil for a new in-memory one; sync the sync
+	// controller, nil for none.
+	db   *data.DB
+	sync *data.SyncController
+}
+
+// newFixtureWith opens the shell as main.go does: the settings read from
+// the database first, feeding the repository's defaults.
+func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
+	t.Helper()
+	db := o.db
+	if db == nil {
+		var err error
+		db, err = data.InMemory()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
 	}
-	t.Cleanup(func() { db.Close() })
-	repo := data.NewTaskRepo(db, data.TaskRepoOptions{Now: clock, Location: func() *time.Location { return testZone }})
-	if seed != nil {
-		seed(t, repo)
+	settings := data.NewLocalSettings(context.Background(), db)
+	repo := data.NewTaskRepo(db, data.TaskRepoOptions{Now: clock, Location: func() *time.Location { return testZone },
+		Defaults: settings.DefaultsProvider()})
+	if o.seed != nil {
+		o.seed(t, repo)
 	}
-	f := &fixture{t: t, db: db, repo: repo}
+	f := &fixture{t: t, db: db, repo: repo, settings: settings}
+	appearance := LoadAppearance(context.Background(), db)
 	f.tt = mui.NewTesterWith(func() {
-		f.live = Shell(db, repo, Options{Now: clock, Location: testZone})
-	}, w, h, mui.TesterOptions{Dark: dark, Now: testNow})
+		f.c = mui.Current()
+		f.live = Shell(db, repo, Options{Now: clock, Location: testZone, Settings: settings, Appearance: appearance, Sync: o.sync,
+			Version: "0.1.0"})
+	}, o.w, o.h, mui.TesterOptions{Dark: o.dark, Now: testNow})
 	t.Cleanup(f.tt.Close)
 	f.tt.SetLocale("zh-Hans")
 	f.tt.SetRegion(i18n.RegionFor("zh-CN"))

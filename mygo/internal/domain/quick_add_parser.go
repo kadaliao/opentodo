@@ -93,7 +93,8 @@ type QuickAddResult struct {
 // MARK: - Regex plumbing
 
 // icuSpaceClass is ICU's `\s`: the Unicode White_Space characters, the same set
-// as unicode.IsSpace (and Swift's `.whitespacesAndNewlines`).
+// as unicode.IsSpace (Foundation's `.whitespacesAndNewlines` also has
+// U+200B: foundationTrimmed).
 const icuSpaceClass = `[\t\n\v\f\r\x{85}\p{Z}]`
 
 // icuSpaceChars is icuSpaceClass's members, for building other classes.
@@ -267,7 +268,7 @@ var cnDigits = map[string]int{
 
 // ParseNumber reads 3 / 十一 / 二十三 / 两.
 func ParseNumber(s string) Opt[int] {
-	if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
+	if n, err := strconv.Atoi(foundationTrimmed(s)); err == nil {
 		return Some(n)
 	}
 	if s == "" {

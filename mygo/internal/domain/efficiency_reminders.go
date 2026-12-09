@@ -111,7 +111,7 @@ func HabitReminders(habits []Habit, checkins []HabitCheckin, now LocalDateTime, 
 }
 
 func habitEvent(h Habit, at LocalDateTime) ReminderEvent {
-	name := strings.TrimSpace(h.Name)
+	name := foundationTrimmed(h.Name)
 	if name == "" {
 		name = "习惯"
 	}
@@ -217,7 +217,7 @@ func CountdownReminders(countdowns []Countdown, now LocalDateTime) []ReminderEve
 }
 
 func countdownEvent(c Countdown, occurrence Day, at LocalDateTime) ReminderEvent {
-	name := strings.TrimSpace(c.Title)
+	name := foundationTrimmed(c.Title)
 	if name == "" {
 		name = c.Kind.Name()
 	}

@@ -30,13 +30,11 @@ import (
 
 type calendar struct {
 	l *Live
-	// prefs are the stored choices; anchor the day looked at; trayList
-	// the list 安排任务 shows ("" all).
+	// prefs are the stored choices (only this view changes them); anchor
+	// the day looked at; trayList the list 安排任务 shows ("" all).
 	prefs    *mui.Signal[domain.CalendarPrefs]
 	anchor   *mui.Signal[domain.Day]
 	trayList *mui.Signal[string]
-	// store keeps the prefs. Only the database's goroutine touches it.
-	store *data.LocalSettings
 
 	compact *mui.Memo[bool]
 	today   *mui.Memo[domain.Day]
@@ -49,24 +47,13 @@ type calendar struct {
 	entries  *mui.Memo[[]domain.CalendarEntry]
 }
 
-// newCalendar starts the calendar's state: the prefs from opts.Settings,
-// or, without one, read from the database on its goroutine.
+// newCalendar starts the calendar's state, its prefs as stored.
 func newCalendar(l *Live) *calendar {
 	c := &calendar{
 		l:        l,
-		prefs:    mui.NewSignalFunc(domain.StandardCalendarPrefs(), domain.CalendarPrefs.Equal),
+		prefs:    mui.NewSignalFunc(l.st.s.CalendarPrefs(), domain.CalendarPrefs.Equal),
 		anchor:   mui.NewSignal(l.now.Peek().Day()),
 		trayList: mui.NewSignal(""),
-		store:    l.opts.Settings,
-	}
-	if c.store != nil {
-		c.prefs.Set(c.store.CalendarPrefs())
-	} else {
-		l.w.do(func(ctx context.Context) {
-			c.store = data.NewLocalSettings(ctx, l.db)
-			prefs := c.store.CalendarPrefs()
-			l.c.Post(func() { c.prefs.Set(prefs) })
-		})
 	}
 	size := l.c.Size()
 	c.compact = mui.NewMemo(func() bool { return size.Get().Width < ui.PhoneWidth })
@@ -527,7 +514,8 @@ func (c *calendar) tray() ui.CalendarTray {
 // MARK: - Actions
 
 // update changes the prefs and stores them (CalendarModel.prefs didSet →
-// LocalSettings.setCalendarPrefs), on the database's goroutine.
+// LocalSettings.setCalendarPrefs), on the database's goroutine
+// (settingsState.change).
 func (c *calendar) update(fn func(*domain.CalendarPrefs)) {
 	p := c.prefs.Peek()
 	p.HiddenLists = cloneSet(p.HiddenLists)
@@ -536,11 +524,7 @@ func (c *calendar) update(fn func(*domain.CalendarPrefs)) {
 		return
 	}
 	c.prefs.Set(p)
-	c.l.w.do(func(context.Context) {
-		if c.store != nil {
-			c.store.SetCalendarPrefs(p)
-		}
-	})
+	c.l.st.change(func(s *data.LocalSettings) { s.SetCalendarPrefs(p) })
 }
 
 func cloneSet(m map[string]struct{}) map[string]struct{} {

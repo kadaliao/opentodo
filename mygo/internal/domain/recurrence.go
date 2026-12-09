@@ -209,7 +209,7 @@ func TryParseRepeatRule(text Opt[string]) Opt[RepeatRule] {
 // ParseRepeatRule reads RRULE text; None for empty or unusable text (an
 // unknown FREQ, say, from a newer app). Parts it doesn't know are ignored.
 func ParseRepeatRule(text string) Opt[RepeatRule] {
-	s := strings.TrimSpace(text)
+	s := foundationTrimmed(text)
 	// Only ASCII uppercases to "RRULE:", so its first 6 bytes are those
 	// 6 characters.
 	if len(s) >= 6 && strings.ToUpper(s[:6]) == "RRULE:" {
@@ -221,7 +221,7 @@ func ParseRepeatRule(text string) Opt[RepeatRule] {
 	parts := map[string]string{}
 	for _, p := range strings.Split(s, ";") {
 		if i := strings.IndexByte(p, '='); i > 0 {
-			parts[strings.ToUpper(strings.TrimSpace(p[:i]))] = strings.TrimSpace(p[i+1:])
+			parts[strings.ToUpper(foundationTrimmed(p[:i]))] = foundationTrimmed(p[i+1:])
 		}
 	}
 	var freq Freq
@@ -271,7 +271,7 @@ func ParseRepeatRule(text string) Opt[RepeatRule] {
 	weekdays := map[int]bool{}
 	nth := None[NthWeekday]()
 	for _, d := range strings.Split(parts["BYDAY"], ",") {
-		code := strings.ToUpper(strings.TrimSpace(d))
+		code := strings.ToUpper(foundationTrimmed(d))
 		if len(code) < 2 {
 			continue
 		}
@@ -477,7 +477,7 @@ func monthDayOrder(a, b int) int {
 // whitespace allowed; what `int.tryParse` accepts in RRULE text (Swift's
 // `parseInt`).
 func rruleInt(s string) Opt[int] {
-	n, err := strconv.Atoi(strings.TrimSpace(s))
+	n, err := strconv.Atoi(foundationTrimmed(s))
 	if err != nil {
 		return None[int]()
 	}

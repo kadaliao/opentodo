@@ -229,3 +229,59 @@ func spans(t *testing.T, text string, rs []TextRange) string {
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
 }
+
+// MARK: Insights/TaskStatsTests.swift (shared with the other Insights and
+// the assistant tests)
+
+// todo is Swift's `TodoTask(id:…)` with the fields set changes: NewTask's
+// defaults otherwise (收集箱, open, CreatedAt 0).
+func todo(id string, set ...func(*Task)) Task {
+	t := NewTask(id)
+	for _, f := range set {
+		f(&t)
+	}
+	return t
+}
+
+// insightsZone is the time zone of the Insights tests.
+var insightsZone = testZone
+
+// insightsNow is Thursday 2026-12-03, 10:00.
+var insightsNow = NewLocalDateTime(2026, 12, 3, 10, 0)
+
+// shanghaiMs returns the epoch milliseconds of a wall-clock time in
+// Shanghai (Swift's defaults are h 12, mi 0).
+func shanghaiMs(y, m, d, h, mi int) int64 {
+	return NewLocalDateTime(y, m, d, h, mi).Time(insightsZone).UnixMilli()
+}
+
+// finishedOpts are finished's defaulted arguments; the zero value is each
+// default (hour None is 12, list "" is 收集箱, created None is a week before
+// it was finished).
+type finishedOpts struct {
+	hour    Opt[int]
+	list    string
+	tags    []string
+	due     Opt[Day]
+	created Opt[int64]
+}
+
+// finished returns a task finished at that time, titled with its id.
+func finished(id string, y, m, d int, opts ...finishedOpts) Task {
+	var o finishedOpts
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	at := shanghaiMs(y, m, d, o.hour.Or(12), 0)
+	t := NewTask(id)
+	if o.list != "" {
+		t.ListID = o.list
+	}
+	t.Title = id
+	t.DueDate = o.due
+	t.Tags = o.tags
+	t.Status = TaskStatusDone
+	t.CompletedAt = Some(at)
+	t.CreatedAt = o.created.Or(at - 7*86_400_000)
+	return t
+}

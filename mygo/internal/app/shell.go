@@ -6,10 +6,11 @@ import (
 )
 
 // Shell is the main window's shell over the database, as the app shows
-// it; call it in the window's view. It returns the state behind it (for
-// tests: Live.Wait).
+// it, in the 外观 chosen; call it in the window's view. It returns the
+// state behind it (for tests: Live.Wait).
 func Shell(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	l := New(db, repo, opts)
 	ui.Shell(l.Model())
+	ui.UseAppearance(l.st.appearance.Get)
 	return l
 }

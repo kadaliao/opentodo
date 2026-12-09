@@ -10,13 +10,20 @@ Windows、Linux、Android 的客户端，用 [MyGo](https://github.com/egoist/my
 
 ```
 mygo/
-  main.go                入口：打开数据库、第一次启动放欢迎清单、开主窗口
+  main.go                入口：打开数据库、令牌存储、本机设置、同步控制器，第一次启动放欢迎清单，开主窗口；退出时先停同步再关库
   mygo.json              应用名、包名、版本（Android 包名 com.liaoxingyi.opentodo，其余平台 com.liaoxingyi.opentodo.mygo）
   resources/icon.png     图标（和 Swift 版同一张）
   internal/domain/       规则，纯函数：照 OpenTodoDomain 逐个文件移植，不引用 MyGo
   internal/data/         数据库、仓库、codec、同步引擎：照 OpenTodoData 移植，不引用 MyGo
   internal/app/          把数据接到界面上：库的快照、派生出侧栏和各页、所有写操作（Live）
+    account.go           同步控制器的状态接到侧栏底部和“设置 › 账号”（登录、注册、立即同步、退出登录）
+    calendar.go          日历：看的那天、存起来的选项，算出每种视图要画的东西，拖动和新建写库
+    settings.go          LocalSettings 接到显示选项和“设置”；外观（KeyAppearance）
+    tokens.go            令牌存储：系统的凭据库（mygo.Secrets），没有时放库里
   internal/ui/           界面（MyGo 的原生 UI），只认 viewmodel.go 里的普通结构体和 Model 上的函数
+    account.go           账号页（登录表单、登录后的摘要）、重新登录的对话框
+    calendar*.go         日历：工具栏和面板（calendar.go）、月和多周（_board）、日 / 3 天 / 周（_grid）、日程 / 年 / 手机的月（_lists）、要画的东西（_model）
+    settings.go          设置：桌面是窗口上的一张表（通用、任务、通知、账号、关于五个标签），手机是推进来的页面；外观
     icons/               Lucide 图标（SVG）、`sf:<名字>` 到 Lucide 的对照、清单图标选择器的分类
 ```
 
@@ -29,14 +36,21 @@ mygo/
 - **写**：界面上的操作（打勾、快速添加、改标题……）不在界面线程上碰库，交给 `Live` 的一个工作协程按顺序做（先进先出，读也排在同一条队里，所以读到的总是写完以后的样子）。写完不用自己刷新界面，库的通知会带来新的快照；要在写完以后做的界面上的事（提示条、选中新任务）用 `Post` 回到界面线程做。写失败弹一条“没有成功：……”。
 - **规矩**：界面线程上不调 `repo` 的任何方法，也不调 `DB.ReadTaskData`；工作协程里不碰信号，只 `Post`。同步、别的窗口、测试里直接写库，界面一样会跟着变。
 - “今天”取自 `Options.Now`（测试里给固定的时间），每分钟重算一次，过了零点日期会跟着变。
-- 视图的“显示选项”（分组、排序、显示已完成）现在只记在内存里，重开应用就回到默认；等设置仓库好了再存。
-- 同步的接口留在 `app.Options.Sync`（侧栏底下的账号行显示什么、点了做什么）；没给的时候账号行只显示“登录以同步”，不能点。
+- **设置**：`data.LocalSettings` 在 `main.go` 里开窗口之前读好（`NewLocalSettings` 同步读库），它的 `DefaultsProvider()` 同时给 `TaskRepo` 和快速添加。界面改设置时 setter 在工作协程上调（它会同步写库）；`LocalSettings.Subscribe` 的回调只 `Post` 一次（合并连着的几次），回到界面线程把设置和各视图的显示选项抄进信号。分组、排序按视图存（`data.ViewPrefsKey`），重开应用还在；“显示已完成”和 Swift 版一样只在这个窗口这次打开时有效，不存。
+- **外观**（跟随系统 / 浅色 / 深色）是这一版自己加的（Swift 版只跟随系统），存在 `key_values` 的 `appearance`（`app.KeyAppearance`，跟随系统时不存）。开窗口前读（`app.LoadAppearance`），窗口一开就是那个外观；`ui.UseAppearance` 用 `SetTheme` / `SetThemes` 换主题。
+- **同步**（`app/account.go`）：`app.Options.Sync` 给 `*data.SyncController`。控制器的回调可能在任何协程上，只排一次 `Post`，回到界面线程再读 `State()`；回调里绝不调控制器的方法。登录、退出要等网络和写库，各起一个协程（不占工作协程，不然 20 秒的登录会挡住别的写）；`SyncNow`、`AppDidBecomeActive` 只是排一次同步，在界面线程上直接调。`Live.Wait` 也等它们。
+- **启动和退出**：`main.go` 里 `WhenReady` 开完窗口以后在另一个协程上 `ctrl.Start`（读钥匙串可能要等用户解锁）；`App.Run` 返回以后、关库以前 `ctrl.Stop()`。
+- **回到前台就同步**：桌面看窗口的 `WindowActive` 从假变真（第一次是窗口刚打开，不算：`Start` 已经同步了）；Android（和 iOS）用 `App.OnDidBecomeActive`。MyGo 只在苹果平台和手机上发 `OnDidBecomeActive`，Windows、Linux 不发，所以桌面不能靠它；两样都接会在 Mac 上一次回来同步两次。
+- **令牌存储**（`app/tokens.go`）：`app.OpenTokenStore(db)` 先问一次 `mygo.Secrets.Get("sync.token")`：报 `errors.ErrUnsupported`（Linux 没有 libsecret、会话总线或 Secret Service，或这个平台没有凭据库）就退回 `data.NewKeyValueTokenStore(db)`（放库里，Flutter 版就放那儿）；别的错（比如用户没解锁钥匙环）照样用系统的，不会因为一次拒绝就把令牌写进库。之后照 Swift 版调一次 `data.MoveLegacyToken`（库里旧的令牌搬进凭据库；退回库里存时它什么也不做）。各平台：Windows 是凭据管理器，Linux 是 Secret Service（GNOME 钥匙环、KWallet），Android 是用 Android Keystore 的密钥加密后存在应用的 SharedPreferences，Mac 上开发时是登录钥匙串。服务名是应用标识，`mygo dev` 下加 `.dev`，开发版和正式版的登录分开。令牌不写日志、不显示。
+- **侧栏底部**：登录前“登录以同步 / 在手机和电脑之间同步任务”；登录后邮箱加 Swift 版 `SyncLine` 的那句（正在同步…（已收到 N 条）、N 分钟前同步、出错的原文标红、已登录），同步时图标换成转圈。点它打开“设置 › 账号”（手机上是齿轮打开设置）；登录后右边的“…”是 Swift 版的菜单：立即同步、（登录失效时）重新登录、账号设置…、退出登录…。和 Swift 版不同的一处：Swift 版登录后点这一行是立即同步，这里是打开账号页（立即同步在菜单里和账号页里）。
+- **退出登录**：确认框的标题、按钮和两种说明照 Swift 版（有没同步的改动时说“还有 N 条改动……”）；退出以后 `data.ClearLocalData` 清掉令牌、所有同步的表和 `key_values`，界面跟着变空。和 Swift 版一样，内存里的设置这次不重置，下次启动才回到默认。
+- 测试：账号相关的测试在 `server_test.go` 里编一个本地的 `server/`（临时库、随机端口，和 `data` 的集成测试一样），连不上线上服务器；令牌用 `data.NewMemoryTokenStore`。
 - 测试：`data.InMemory()` 加 `mui.NewTesterWith`，每次操作以后 `Live.Wait()` 再 `Frame()`（`live_test.go` 的 `settle`）。
 
 ### 日历（`internal/app/calendar.go`、`internal/ui/calendar*.go`）
 
 - 侧栏的“日历”和手机的“日历”标签（日历模块总是开着）。七种视图：日、3天、周、多周、月、年、日程；手机上没有周和多周（存的是周就显示 3 天，多周显示月），月是小月历加选中那天的任务。
-- `app/calendar.go` 持有看的那天（`anchor`）和存起来的选项（`domain.CalendarPrefs`，经 `data.LocalSettings` 的 `calendar.prefs` 存，写在工作协程里），算出每种视图要画的东西（`ui.CalendarModel` 上的 `Board`、`Grid`、`Agenda`、`Year`、`PhoneMonth`、`Tray`）。memo 分层：范围跟着视图和那天，条目跟着范围、快照、过滤的那几项选项和今天，各视图的页跟着条目（不是当前视图时给零值），`reflect.DeepEqual` 比较；界面按周、按天的列用 `For` 排，勾一个任务只重做它那一周（2,000 个任务的月份，约 300 个节点）。
+- `app/calendar.go` 持有看的那天（`anchor`）和存起来的选项（`domain.CalendarPrefs`：起头从 `Live` 的 `LocalSettings` 读，改了经 `settingsState.change` 在工作协程上写进 `calendar.prefs`），算出每种视图要画的东西（`ui.CalendarModel` 上的 `Board`、`Grid`、`Agenda`、`Year`、`PhoneMonth`、`Tray`）。memo 分层：范围跟着视图和那天，条目跟着范围、快照、过滤的那几项选项和今天，各视图的页跟着条目（不是当前视图时给零值），`reflect.DeepEqual` 比较；界面按周、按天的列用 `For` 排，勾一个任务只重做它那一周（2,000 个任务的月份，约 300 个节点）。
 - `ui/calendar.go` 是工具栏、更多菜单、新建任务面板、“安排任务”和打开的任务（宽屏够放就在日历旁边，不够就占日历的位置，手机推一页）；`calendar_board.go` 月和多周；`calendar_grid.go` 日、3 天、周；`calendar_lists.go` 日程、年、手机的月。
 - 拖动只在电脑上有（鼠标）：任务条、时间块、“安排任务”里的任务能拖到别的日子、别的时间（15 分钟一格）、全天一栏；时间块底边拖动改结束时间。手机上手指在日历上移动是滚动，“安排任务”改成点一下排到选中的那天。
 
@@ -91,11 +105,31 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 
 | 功能 | 现状 | 打算 |
 |---|---|---|
-| 定时提醒（Android） | MyGo 的通知只能立即弹 | Kotlin 原生模块，用 AlarmManager |
-| 通知上的“完成”“稍后提醒” | 没有 | Android 在原生模块里做；Windows / Linux 先不做 |
-| 定时提醒（Windows / Linux） | 同上 | 应用开着时用计时器到点弹（常驻托盘），和 Flutter 版一样 |
+| 定时提醒（Android） | MyGo 的通知只能立即弹 | Kotlin 写的插件，用 AlarmManager，见下面“Android 上应用没运行时的提醒” |
+| 通知上的“完成”“稍后提醒” | 没有 | Android 在插件里做；Windows / Linux 先不做 |
+| 定时提醒（Windows / Linux） | 同上 | 数据层的 `TimerReminderBackend`（`reminder_timer_backend.go`）：应用开着时计时器到点弹（常驻托盘）；待发的存在 `key_values`，应用没开、电脑睡着时到期的，下次启动或醒来时补弹一次（只补 12 小时以内的）。应用层还没接 |
+| 专注结束的通知 | 同上 | `TimerFocusEndNotifier`（`focus_end_notifier.go`），同样靠计时器 |
 | Android 桌面小组件 | 没有 | 原生模块，后做 |
 | 系统符号图标（`sf:<名字>`） | SF Symbols 只能在苹果平台用 | 已做：Swift 版图标选择器里的每个符号都对应到 Lucide（`icons/icons.go`），对应不上的画通用的清单图标 |
+
+### Android 上应用没运行时的提醒（打算，还没做）
+
+照 MyGo v1.0.0-beta.9 自带的文档（`docs/native-modules.md`、`docs/mobile/plugins.md`、`docs/mobile/README.md`、`docs/native.md`、`docs/configuration.md`）核对过的：
+
+- MyGo 的通知只能立即弹，没有定时、没有按钮；点击经 `App.OnNotificationClick(id)` 回来（在 `Run` 之前登记，启动应用的那一下也收得到）。
+- 原生代码有两种写法：类型化的原生模块（`//mygo:native` 的 Go 接口，`kotlin/` 下的 Android 库实现，`Native.context` 是应用的 Context），和 JSON 插件（`mygo-plugin.json` 的 `mobile.android`：`sources`、`class`、`permissions`、`dependencies`，还有 `application`：往清单的 `<application>` 里加元素；Go 用 `mygo.Native("<id>").Call(ctx, 方法, 参数, nil)` 调，Kotlin 用 `PluginHost.emit` 发事件、`requestPermissions` 申请权限）。**只有 JSON 插件的文档写了怎么往清单里加组件**，`BroadcastReceiver` 必须登记在清单里，所以用 JSON 插件。
+- `android.permissions`（`mygo.config`）在 INTERNET 和通知之外再声明清单权限。
+- 进后台是 `Power.OnSuspend`，回来是 `"resume"` 和 `App.OnActivate`；系统可能在后台把应用结束掉。官方 `background` 插件（WorkManager）能在应用没开时“由系统找时间”跑 Go 代码，不准时，不能代替闹钟。
+
+做法：
+
+1. Go 侧写一个 `ReminderBackend`，每个方法转成插件调用。`ReminderController` 交下来的 `ScheduledReminder` 就是 Kotlin 要的全部：`id`（31 位，直接当通知 id 和 PendingIntent 的 requestCode）、`at`（毫秒时刻，交给 `setExactAndAllowWhileIdle(RTC_WAKEUP, …)`，没有精确闹钟权限时用 `setAndAllowWhileIdle`，会晚几分钟）、`title`、`body`（文字已按 Swift 版定好，Kotlin 不拼）、`kind`、`taskId`。另外交：按钮标题 `ReminderDoneTitle`、`ReminderSnoozeTitle`，分组 `ReminderThreadFor(kind)`，稍后提醒的分钟数（`AppSettings.SnoozeMinutes`，改了要再交），宽限 `DefaultReminderGrace`。`Pending` 由 Kotlin 从自己存的表里读。
+2. Kotlin 把待发列表存进 SharedPreferences（闹钟在重启后全丢，要靠它重排）。到点的 receiver：从表里删掉这条，`NotificationManager.notify(id, …)` 弹出；任务的通知带“完成”“稍后提醒”两个按钮，习惯、倒数日、周回顾的不带。点通知本身打开应用，带上 `ReminderNotificationID` 格式的 id。
+3. receiver 里跑不了 Go（文档没说 receiver 被系统拉起时 Go 运行时会不会跟着起来），所以按钮和点击都先记进一个队列：“完成”记下并收起通知；“稍后提醒”记下，同时 Kotlin 自己按交下来的分钟数再排一个闹钟。应用下次运行时，**在 `ReminderController.Start` 之前**经插件取走队列：稍后提醒写进 `Snoozes.Put`（不写的话控制器会把那个闹钟当多余的取消），“完成”走 `ReminderController.Handle` 或 `RunReminderAction`，点击用 `ReminderResponseForNotification` 转成打开的响应。
+4. 开机：清单里登记 `BOOT_COMPLETED` 的 receiver（`android.permissions` 加 `RECEIVE_BOOT_COMPLETED`，精确闹钟再加 `SCHEDULE_EXACT_ALARM`），从表里把闹钟全部重排；开机时已经过点的，和桌面一样只补弹 12 小时以内的、每条一次，更早的丢掉。时区变了要等应用下次运行重排（和 Swift 版一样，`at` 是时刻）。
+5. 已知限制和 Swift 版、Flutter 版一样：任务在别的设备上完成后，这台要等应用运行、同步之后才取消它的提醒。
+
+动手前先在模拟器上试两件文档没写的事：插件的 `application` 能不能放 `<receiver>`（文档的例子是 `<service>`），以及 MyGo 的 `App.OnNotificationClick` 收不收得到 Kotlin 自己弹的通知的点击（收得到就不用经队列）。
 
 ## 6. 做到哪了
 
@@ -106,17 +140,19 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 领域：重复、提醒、快速添加 | 完成 | 农历、节假日、重复规则（含艾宾浩斯）、提醒、快速添加；和 Swift 版在 40 万行生成的用例上逐行比过，输出一样 |
 | 领域：拼音、搜索、过滤器、排序 | 完成 | 拼音表由 `pinyin_table_test.go` 从 Swift 源文件生成并每次核对 |
 | 领域：视图、日历、时间线 | 完成 | `views.go`、`timeline.go`、`calendar*.go`；各自和编译后的 Swift 代码在生成的用例上逐行比过（视图 478 万行、日历 157 万行），输出一样 |
-| 领域：效率模块、统计 | 进行中 | 习惯、专注、倒数日和它们的提醒完成（和 Swift 版比过 389 万行输出）；四象限、今日计划、统计、助手用的解析器在做 |
+| 领域：效率模块、统计 | 完成 | 习惯、专注、倒数日、四象限、今日计划、统计、收集箱猜清单、助手用的解析器；`OpenTodoDomain` 的每个 Swift 文件都有同名的 Go 文件。猜清单的置信度用 Go 的 `math.Log`，和 Swift 最多差 4 个最低位，选出的清单和顺序一样 |
 | 数据：库 | 完成 | 建表、迁移、读写事务、`key_values` |
 | 数据：codec、同步 | 完成 | 记录和表的映射、codec、账号、令牌存储（接口，系统钥匙串由应用层给）、同步引擎；集成测试对着本地编出来的服务端跑 |
-| 数据：仓库（任务、效率） | 完成 | `task_repo.go`、`efficiency_repo.go`、`focus_timer_store.go`；同一个事务里做几件事用 `repo.In(ctx, tx)`。带撤销的写入（助手用）在做 |
+| 数据：仓库（任务、效率） | 完成 | `task_repo.go`、`efficiency_repo.go`、`focus_timer_store.go`；同一个事务里做几件事用 `repo.In(ctx, tx)`；带撤销的写入（助手用）在 `task_repo_recorded.go`、`row_diff.go`、`efficiency_repo_recorded.go` |
 | 数据：设置、同步调度 | 完成 | `settings.go`（`LocalSettings`）、`sync_controller.go`（时钟可注入）、`observation.go`；四象限和专注的设置还没进 `LocalSettings` |
 | 界面：外壳 | 完成 | 主题、Lucide 图标、侧栏、任务列表、任务详情、宽屏三栏 / 中屏两栏 / 手机单栏 |
 | 界面：任务接真数据 | 完成 | 打开本地库；侧栏数字、清单（图标和颜色）、过滤器、标签、已完成、垃圾桶；打勾（重复任务顺延并留一条完成的副本，可撤销）、快速添加（视图的默认值、识别出的部分标色）、任务详情的各项修改、日期弹窗（日历、时间、提醒、重复）、右键菜单、垃圾桶（删除、恢复、永久删除、清空）、清单增改删（符号 / Emoji / 自定义图标、颜色）、搜索（拼音、标黄）、显示选项。没做：时间段、自定义重复和提醒、过滤器编辑器、拖动排序、分组的改名删除、多选、今日计划卡片 |
 | 界面：日历、看板、时间线 | 进行中 | 日历完成：七种视图、农历和节假日、重复任务以后的日期、跨天的任务条、“+N”、现在的红线、点空白处新建、打勾、右键菜单、拖动改日期和时间、拖底边改时长、安排任务、显示选项和过滤器（存进 `LocalSettings`）；2,000 个任务时打开月视图约 30 毫秒。没做：多选、点任务时显示卡片。看板、时间线未开始 |
-| 界面：效率模块、设置、账号 | 未开始 | |
+| 界面：设置、账号 | 完成 | 登录、注册（服务器地址在“服务器”里）、错误提示、立即同步、退出登录（确认、清本机数据）、重新登录；侧栏底部的同步状态和菜单；设置：外观、新任务的默认提醒、稍后提醒、关于，手机上是推进来的页面；显示选项存进 `LocalSettings`；令牌放系统凭据库。没做：功能模块的开关（还没有哪个模块有页面，所以整节不显示）、时间段默认时长（还没有时间段）、系统通知（提醒还没做） |
+| 界面：效率模块 | 未开始 | |
 | AI 助手 | 未开始 | |
-| 提醒、托盘、全局快捷键 | 未开始 | |
+| 提醒：数据层 | 完成 | `ReminderBackend`（加测试用的 `MemoryReminderBackend`）、`ReminderScheduler`、`ReminderController`、`ReminderActions`（稍后提醒、完成、`RunReminderAction`）；没有定时能力的平台用 `TimerReminderBackend`，专注结束用 `TimerFocusEndNotifier`。`ReminderTests.swift` 18 条全移植，计时器另有测试（假时钟，不睡） |
+| 提醒（应用层）、托盘、全局快捷键 | 未开始 | |
 | 打包发布 | 未开始 | |
 
 ## 7. 踩过的坑
@@ -130,6 +166,9 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - 换视图时清掉选中的任务要在侧栏的 `OnChoose` 里做，不能放在 `Current` 的 `Watch` 里：搜索结果、新建后选中等“跳过去并打开”的操作是先改 `Current` 再改 `Selected`，放在 `Watch` 里会把刚选中的又清掉。
 - 视图的 body 里不能写信号（`mygo vet` 会报）：对话框之类要按传进来的值起头的，先算好初值再 `NewSignal(初值)`。
 - 界面上的 `ui.Priority` 和库里存的数一样（0 无、1 低、2 中、3 高，`domain.Priority`）；演示数据原来用的是别的数，接真数据时改过来了，`internal/app` 里直接换算类型，不再查表。
+- 测试里按名字找输入框时，桌面表单左边那几个字（“邮箱”“密码”）和输入框同名，`Tester.Focus` 会先找到字、再往上找不到能拿焦点的，报“does not take the focus”。用 `AccessByRole(mui.RoleTextField, 名字)` 点输入框（`account_test.go` 的 `fill`）。“登录”既是分段控件的一段又是按钮，按钮用 `AccessByRole(mui.RoleButton, …)` 找。
+- `Tester` 里没有系统外观：`SetThemes` 之后窗口保持当前主题的明暗，要看“跟随系统”有没有跟上，用 `Tester.SetDark` 模拟系统切换。
+- 带 `.Menu` 的按钮在无障碍树里是 `RoleMenuButton`，不是 `RoleButton`。
 - 拖动的起点要在拖动源自己身上记：`OnDragMove` 第一次来的时候指针可能已经走远了（`Tester.Drag` 一步就到终点），拿它当起点会算错“拖了几天、几分钟”。给拖动源本身加 `OnPointer`（按下时记 `ev.Window` 和 `ev.Y`）不影响它拖：找拖动源时先认 `Drag`，再看 `OnPointer`；但祖先上的 `OnPointer` 会挡住里面的元素拖不起来。按在复选框上拖时源自己收不到按下，要有个后备（日历按“从任务的开头拖起”算）。
 - `OnClick` 不带坐标：点时间轴的空白处要知道点在几点，用 `OnPointer` 记下按下的位置，再 `DragAxis(s.Horizontal)`，手指上下移动照样滚动。
 - 手机上滚动区里的手指移动是滚动，MyGo 没有长按拖起，所以手机上的日历不能拖。

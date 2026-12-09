@@ -67,6 +67,8 @@ type shellState struct {
 	depth *mui.Signal[int]
 	tab   *mui.Signal[int]
 	mode  *mui.Memo[layout]
+	// set is 设置 (settings.go).
+	set *settingsHost
 }
 
 // Shell is the main window's content, showing m.
@@ -83,6 +85,7 @@ func Shell(m *Model) mui.Element {
 	size := mui.Current().Size()
 	mode := mui.NewMemo(func() layout { return layoutFor(size.Get().Width) })
 	st.mode = mode
+	st.set = newSettingsHost(m, func() bool { return mode.Peek() == layoutPhone })
 	mui.Shortcut(0, mui.KeyEscape, func() { st.back(mode.Peek()) })
 
 	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(WindowBackground), s.TextColor(TextPrimary))
@@ -98,6 +101,7 @@ func Shell(m *Model) mui.Element {
 			}
 		})
 		st.d.make()
+		st.set.make()
 	})
 	return root
 }
@@ -141,6 +145,9 @@ func (st *shellState) search(m *Metrics, phone bool) mui.Element {
 
 // back goes back a step: from the detail to the list.
 func (st *shellState) back(l layout) {
+	if st.set.back() {
+		return
+	}
 	switch l {
 	case layoutTwo:
 		st.pushed.Set(false)
@@ -176,7 +183,8 @@ func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
 		OnEditList:     st.d.EditList(),
 		OnDeleteList:   st.d.AskDeleteList(),
 		OnDeleteFilter: st.d.AskDeleteFilter(),
-		OnAccount:      st.m.OpenAccount,
+		OnAccount:      st.set.onAccount(m == Phone, st.m.OpenAccount),
+		AccountMenu:    st.set.accountMenu(),
 		Metrics:        m,
 	}
 }
@@ -301,6 +309,7 @@ func (st *shellState) phone() {
 			tabs = append(tabs, TabItem{ID: tabEfficiency, Title: "效率", Icon: "zap"})
 		}
 		TabBar(st.tab, append(tabs, TabItem{ID: tabSearch, Title: "搜索", Icon: "search"}))
+		st.set.phoneScreens()
 	})
 }
 
