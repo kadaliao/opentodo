@@ -362,7 +362,6 @@ func phoneListHeader(page *mui.Memo[TaskPage], onBack, newTask func(), model *Mo
 					}).Style(s.Height(44), s.Padding(0, 8))
 				})
 			}
-			assistantButton(model, true)
 			options := func() bool { return model != nil && model.SetGrouping != nil && page.Get().Options != nil }
 			adds := func() bool { return page.Get().QuickAdd != "" }
 			empties := func() bool { return d.AskEmptyTrash() != nil && page.Get().Trash && len(page.Get().Sections) > 0 }

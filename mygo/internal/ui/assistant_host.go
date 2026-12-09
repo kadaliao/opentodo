@@ -130,17 +130,13 @@ func (st *shellState) assistantRoute(id string) {
 }
 
 // assistantButton is the list header's ✦ (a computer): opens the panel.
+// A phone has the bar over its tabs instead (assistant_bar.go), as Swift.
 func assistantButton(model *Model, phone bool) {
-	if model == nil || model.Assistant == nil {
+	if model == nil || model.Assistant == nil || phone {
 		return
 	}
 	a := model.Assistant
 	mui.Show(func() bool { return a.Enabled == nil || a.Enabled() }, func() {
-		if phone {
-			RoundButton("AI 助手", func() { a.Shown.Set(true) }, func() { FilledIcon("sparkles", 20, Accent) }).
-				Tooltip("AI 助手").Style(s.Width(44), s.Height(44), s.Radius(22), s.Padding(0), s.NoShrink(true))
-			return
-		}
 		RoundButton("AI 助手", func() { a.Shown.Set(true) }, func() { FilledIcon("sparkles", 16, Accent) }).
 			Tooltip("AI 助手（Ctrl+K）").Style(s.Width(36), s.Padding(0))
 	})

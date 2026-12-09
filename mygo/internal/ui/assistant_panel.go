@@ -196,6 +196,11 @@ func (p *assistantPanel) inputLine(font float32) {
 	}).Label("给 AI 助手的话").Style(s.Grow(1), s.MinWidth(0), s.FontSize(font), s.Background(s.Transparent), s.BorderWidth(0),
 		s.Padding(0), s.TextColor(TextPrimary))
 	p.input.ReturnKey(mui.ReturnSend)
+	if a.typing {
+		// Opened from the phone's bar: to type (assistant_bar.go).
+		a.typing = false
+		p.input.AutoFocus()
+	}
 	if !p.phone {
 		mui.Show(func() bool { return p.view.Get().Context != "" }, p.contextChip)
 	}

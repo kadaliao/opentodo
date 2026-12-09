@@ -80,6 +80,10 @@ type AssistantModel struct {
 	Settings *AssistantSettingsModel
 	// Review is 回顾; nil leaves it out.
 	Review *ReviewModel
+
+	// typing: the panel opens to type, the cursor in its field (the
+	// phone's bar, assistant_bar.go).
+	typing bool
 }
 
 // AssistantView is the conversation: the last few commands, the current

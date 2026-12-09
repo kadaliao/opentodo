@@ -185,6 +185,7 @@ func TestDateAndPinKeysActOnThePicked(t *testing.T) {
 
 func TestPhonePickedTasksMenu(t *testing.T) {
 	f := newFixture(t, 390, 844, false, seedScreens)
+	f.scrollPhoneList(200) // 部门周会 from under the assistant's bar
 	f.rightClick("部门周会")
 	f.choose("多选")
 	f.click("官网改版上线")
@@ -201,4 +202,10 @@ func TestPhonePickedTasksMenu(t *testing.T) {
 	if f.task("t05").DueDate != domain.Some(today.AddDays(1)) || f.task("t07").DueDate != domain.Some(today.AddDays(1)) {
 		t.Errorf("%v %v", f.task("t05").DueDate, f.task("t07").DueDate)
 	}
+}
+
+// scrollPhoneList scrolls a phone's list down by dy.
+func (f *fixture) scrollPhoneList(dy float32) {
+	f.tt.Wheel(mui.Point{X: 195, Y: 420}, 0, dy, true, 0)
+	f.settle()
 }
