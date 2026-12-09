@@ -153,6 +153,19 @@ public struct BatchSelection: Hashable, Sendable {
         .setDue(tasks.map { BatchDueChange(id: $0.id, date: day, time: $0.dueTime) })
     }
 
+    /// 今天 / 明天 / 下周一 / 清除日期 from a menu.
+    public func setDue(_ shortcut: DateShortcut, today: Day) -> BatchAction {
+        switch shortcut {
+        case .today: setDue(today)
+        case .tomorrow: setDue(today + 1)
+        case .nextWeek: setDue(today.startOfWeek + 7)
+        case .none: setDue(nil)
+        }
+    }
+
+    /// Whether any of them has a date (清除日期 has something to clear).
+    public var hasDue: Bool { tasks.contains { $0.dueDate != nil } }
+
     public func setPriority(_ p: Priority) -> BatchAction { .setPriority(ids: ids, p) }
 
     public func move(to listId: String) -> BatchAction { .moveToList(ids: ids, listId: listId) }
@@ -165,6 +178,11 @@ public struct BatchSelection: Hashable, Sendable {
         let open = self.open
         let pin = open.contains { $0.pinnedAt == nil }
         return .setPinned(ids: open.filter { ($0.pinnedAt == nil) == pin }.map(\.id), pinned: pin)
+    }
+
+    /// 新标签… from a menu: `tag` for each one that hasn't got it.
+    public func addTag(_ tag: String) -> BatchAction {
+        .setTags(tasks.filter { !$0.tags.contains(tag) }.map { BatchTagChange(id: $0.id, tags: $0.tags + [tag]) })
     }
 
     /// One title per line, for the pasteboard.

@@ -1,6 +1,7 @@
 // Shows the dialogs `AppModel.present` asks for, once per window: 确定 /
 // 取消 questions, one-line prompts, the list editor, the date dialog
-// opened from a menu, the filter editor, the settings sheet (iOS) and the
+// opened from a menu (and the day picker for several picked tasks), the
+// filter editor, the settings sheet (iOS) and the
 // quick-add sheet (iPhone). Each request is one modifier here; a feature
 // that brings its own dialog replaces its line (the filter editor's is
 // `FilterEditorSheet`, Filters/FilterActions.swift).
@@ -40,6 +41,18 @@ struct DialogHost: ViewModifier {
                     // Deleted elsewhere while the sheet was opening.
                     Color.clear.onAppear { present.schedule = nil }
                 }
+            }
+            .sheet(item: $present.batchDay) { request in
+                DayPickerView(initial: model.today, today: model.today) { day in
+                    present.batchDay = nil
+                    let picked = BatchSelection(ids: request.taskIds, tasks: model.data.tasks)
+                    model.run { await model.performBatch(picked.setDue(day)) }
+                } onCancel: {
+                    present.batchDay = nil
+                }
+                #if os(iOS)
+                .presentationDetents([.medium, .large])
+                #endif
             }
             .sheet(item: $present.filterEditor) { FilterEditorSheet(request: $0) }
             .sheet(isPresented: $present.quickAdd) { QuickAddSheet() }

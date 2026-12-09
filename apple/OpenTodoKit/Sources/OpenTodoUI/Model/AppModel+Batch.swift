@@ -24,6 +24,15 @@ extension AppModel {
         return BatchSelection(ids: selection.ids, tasks: data.tasks.filter { selection.contains($0.id) })
     }
 
+    /// The tasks a menu opened on `task` acts on: all the picked ones when
+    /// `task` is one of several picked (its menu then changes them all, as
+    /// the batch panel does); nil when the menu is `task`'s own — nothing
+    /// picked, only it, or a task outside the picked ones.
+    public func picked(with task: TodoTask) -> BatchSelection? {
+        guard selection.contains(task.id), let picked = batchSelection, picked.tasks.count > 1 else { return nil }
+        return picked
+    }
+
     /// Runs what the batch panel or bar reported.
     public func performBatch(_ action: BatchAction) async {
         let repo = self.repo

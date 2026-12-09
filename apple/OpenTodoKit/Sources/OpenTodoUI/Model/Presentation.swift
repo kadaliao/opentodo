@@ -78,6 +78,16 @@ public struct ScheduleRequest: Identifiable {
     public init(taskId: String) { self.taskId = taskId }
 }
 
+/// 选择日期… for several picked tasks, from a menu (no button to anchor a
+/// popover to): only the day changes, each task keeps its own time. The
+/// batch panel and bar show their own picker.
+public struct BatchDayRequest: Identifiable {
+    public let id = UUID()
+    public var taskIds: Set<String>
+
+    public init(taskIds: Set<String>) { self.taskIds = taskIds }
+}
+
 /// The filter editor (the search engineer's): a new filter (nil) or this one.
 public struct FilterEditorRequest: Identifiable {
     public let id = UUID()
@@ -101,6 +111,7 @@ public final class Presentation {
     public var textPrompt: TextPromptRequest?
     public var listEditor: ListEditorRequest?
     public var schedule: ScheduleRequest?
+    public var batchDay: BatchDayRequest?
     public var filterEditor: FilterEditorRequest?
     /// iOS: the settings sheet (macOS has a Settings window).
     public var settings = false
