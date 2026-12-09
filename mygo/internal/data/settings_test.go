@@ -3,11 +3,6 @@
 // includes pin_sort_test's "view preferences read what earlier versions
 // stored" and the AppSettings half of task_defaults_test's round trip.)
 //
-// Not ported: SettingsTests "the quadrants, the focus settings and a
-// running timer are kept": MatrixPrefs, FocusSettings and FocusTimer
-// (OpenTodoDomain/Efficiency) aren't in internal/domain yet, so
-// LocalSettings doesn't hold them (see settings.go).
-//
 // Added: TestSettingsReadsTheSwiftVersion, the stored text as the Swift
 // version writes it (CalendarPrefs through JSONEncoder: keys in another
 // order, `/` as `\/`) read back field by field, and what this version
@@ -330,4 +325,54 @@ func TestSettingsCopies(t *testing.T) {
 	cancel()
 	s.SetPlanCard(true)
 	expectEqual(t, calls, 1)
+}
+
+// SettingsTests: "the quadrants, the focus settings and a running timer are
+// kept"
+func TestSettingsEfficiency(t *testing.T) {
+	db := newDB(t)
+	must(t, db.SetValue(ctx, domain.MatrixPrefsStorageKey, domain.Some("nonsense")))
+	s := NewLocalSettings(ctx, db)
+	expectTrue(t, s.MatrixPrefs().Equal(domain.StandardMatrixPrefs()), "the standard quadrants")
+	fs, _ := s.FocusSettings(ctx)
+	expectEqual(t, fs, domain.StandardFocusSettings())
+	timer, _ := s.FocusTimer(ctx)
+	expectEqual(t, timer.OK, false)
+
+	matrix := domain.StandardMatrixPrefs()
+	matrix.Quadrants[0].Name = "马上做"
+	s.SetMatrixPrefs(matrix)
+	fs = domain.StandardFocusSettings()
+	fs.PomodoroMinutes, fs.AutoStartNext = 30, true
+	must(t, s.SetFocusSettings(ctx, fs))
+	start := int64(1_000_000)
+	fs, _ = s.FocusSettings(ctx)
+	running := domain.NewFocusTimer(fs, domain.FocusPomodoro)
+	running.Start(start, domain.Some("t"), domain.None[string]())
+	must(t, s.SetFocusTimer(ctx, domain.Some(running)))
+	expectTrue(t, s.SaveError() == nil, "saved")
+	expectTrue(t, strings.Contains(mustValue(t, db, domain.MatrixPrefsStorageKey).V, "马上做"), "the quadrant's name stored")
+	expectEqual(t, domain.DecodeFocusSettings(mustValue(t, db, domain.FocusSettingsStorageKey)).PomodoroMinutes, 30)
+
+	// The app is killed and opened 31 minutes later: the pomodoro ran out
+	// at 30, and the break started then on its own.
+	again := NewLocalSettings(ctx, db)
+	expectEqual(t, again.MatrixPrefs().Quadrants[0].Name, "马上做")
+	fs, _ = again.FocusSettings(ctx)
+	expectTrue(t, fs.AutoStartNext, "auto start kept")
+	stored, _ := again.FocusTimer(ctx)
+	back, ok := stored.Get()
+	expectTrue(t, ok, "the timer kept")
+	expectEqual(t, back, running)
+	finished := back.Tick(start + 31*60_000)
+	expectEqual(t, len(finished), 1)
+	expectEqual(t, finished[0].Duration, 30*60)
+	expectEqual(t, finished[0].TaskID, domain.Some("t"))
+	expectTrue(t, back.IsRunning(), "the break runs")
+
+	must(t, again.SetFocusTimer(ctx, domain.None[domain.FocusTimer]()))
+	expectEqual(t, mustValue(t, db, KeyFocusTimer).OK, false)
+
+	// LocalSettings keeps the timer for the app's FocusTimerStore.
+	var _ FocusTimerSettings = again
 }

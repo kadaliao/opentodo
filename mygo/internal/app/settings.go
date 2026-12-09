@@ -221,11 +221,9 @@ func remindersOf(id string) []int {
 	return out
 }
 
-// modulesWithScreens are the modules 功能模块 offers: those this client
-// has a screen for. None yet (四象限, 专注, 习惯 and 倒数日 are to come);
-// until one is here the section doesn't show. Their choices are stored
-// all the same (LocalSettings.SetModule) once they are offered.
-var modulesWithScreens []domain.FeatureModule
+// modulesWithScreens are the modules 功能模块 offers, in the order they
+// show: those this client has a screen for (efficiency*.go).
+var modulesWithScreens = []domain.FeatureModule{domain.FeatureModuleMatrix, domain.FeatureModuleFocus, domain.FeatureModuleHabits, domain.FeatureModuleCountdowns}
 
 // moduleAbout is a module's line in 功能模块 (ModulesSection.about).
 func moduleAbout(m domain.FeatureModule) (title, about, icon string) {
@@ -257,7 +255,12 @@ func (st *settingsState) values() ui.SettingsValues {
 	}
 	for _, m := range modulesWithScreens {
 		title, about, icon := moduleAbout(m)
-		out.Modules = append(out.Modules, ui.ModuleSwitch{ID: string(m), Title: title, About: about, Icon: icon, Tint: ui.Accent, On: app.IsOn(m)})
+		sw := ui.ModuleSwitch{ID: string(m), Title: title, About: about, Icon: icon, Tint: moduleTint(m), On: app.IsOn(m)}
+		// 专注 stays on while a focus runs (its timer would be lost).
+		if m == domain.FeatureModuleFocus && sw.On && st.l.eff.timer.Get().Phase().Kind != domain.FocusIdle {
+			sw.Locked, sw.About = true, "专注进行中，结束后才能关闭"
+		}
+		out.Modules = append(out.Modules, sw)
 	}
 	a := st.appearance.Get()
 	for _, c := range []struct{ id, title string }{

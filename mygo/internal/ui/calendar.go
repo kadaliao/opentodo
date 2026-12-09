@@ -550,6 +550,9 @@ func (st *shellState) moduleView(l layout) {
 			st.calendarPane(l)
 			return
 		}
+		if st.efficiencyView(mod, l) {
+			return
+		}
 		ModulePlaceholder(func() string { return mod }, Desktop)
 	})
 }

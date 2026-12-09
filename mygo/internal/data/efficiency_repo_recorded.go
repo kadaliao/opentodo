@@ -13,8 +13,9 @@
 //	checkin, diff, err := eff.CheckInRecorded(ctx, habitID, today, domain.None[float64]())
 //	report, err := repo.Restore(ctx, diff)   // the check-in is gone again
 //
-// Also a one-shot read of the module's live rows (DB.ReadEfficiencyData),
-// for code that reads once instead of observing (the assistant's tools).
+// Also a one-shot read of the module's live rows (DB.ReadEfficiencyData,
+// or ReadEfficiencyData inside a transaction), for code that reads once
+// instead of observing (the assistant's tools, the app's snapshot).
 //
 // Arguments: Swift's addHabitRecorded and addCountdownRecorded take the
 // long argument lists of addHabit and addCountdown; here they take
@@ -43,22 +44,30 @@ type EfficiencyData struct {
 // ReadEfficiencyData reads the efficiency module's live rows in one read
 // transaction: habits and countdowns in their order, check-ins by day,
 // focus sessions by start.
-func (d *DB) ReadEfficiencyData(ctx context.Context) (EfficiencyData, error) {
-	var e EfficiencyData
-	err := d.Read(ctx, func(tx Tx) (err error) {
-		if e.Habits, err = HabitTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY sort_order, created_at"); err != nil {
-			return err
-		}
-		if e.Checkins, err = HabitCheckinTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY day"); err != nil {
-			return err
-		}
-		if e.FocusSessions, err = FocusSessionTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY started_at"); err != nil {
-			return err
-		}
-		e.Countdowns, err = CountdownTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY sort_order, created_at")
+func (d *DB) ReadEfficiencyData(ctx context.Context) (out EfficiencyData, err error) {
+	err = d.Read(ctx, func(tx Tx) error {
+		out, err = ReadEfficiencyData(ctx, tx)
 		return err
 	})
 	if err != nil {
+		return EfficiencyData{}, err
+	}
+	return out, nil
+}
+
+// ReadEfficiencyData is DB.ReadEfficiencyData inside tx, so the app can read
+// the tasks (ReadTaskData) and these in one transaction.
+func ReadEfficiencyData(ctx context.Context, tx Tx) (e EfficiencyData, err error) {
+	if e.Habits, err = HabitTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY sort_order, created_at"); err != nil {
+		return EfficiencyData{}, err
+	}
+	if e.Checkins, err = HabitCheckinTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY day"); err != nil {
+		return EfficiencyData{}, err
+	}
+	if e.FocusSessions, err = FocusSessionTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY started_at"); err != nil {
+		return EfficiencyData{}, err
+	}
+	if e.Countdowns, err = CountdownTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY sort_order, created_at"); err != nil {
 		return EfficiencyData{}, err
 	}
 	return e, nil

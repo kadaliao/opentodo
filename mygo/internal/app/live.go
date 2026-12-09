@@ -50,6 +50,13 @@ type Options struct {
 	Sync *data.SyncController
 	// Version is the app's version, for 关于.
 	Version string
+	// Focus is the focus timer (专注); nil: Live makes one over Settings
+	// (efficiency_focus.go). Tests pass their own, on a clock they move.
+	Focus *data.FocusTimerStore
+	// PostFocusEnd posts the system notification that a focus or a break
+	// is over (data.NewTimerFocusEndNotifier's post); nil posts none. Only
+	// used for the timer Live makes itself.
+	PostFocusEnd func(data.Notification) error
 }
 
 // Live is the task screens' state over a database. Make it in a view.
@@ -80,6 +87,10 @@ type Live struct {
 
 	// cal is the calendar module (calendar.go).
 	cal *calendar
+	// effData is the efficiency modules' rows, read with snap; eff the
+	// modules (efficiency*.go).
+	effData *mui.Signal[data.EfficiencyData]
+	eff     *efficiency
 }
 
 // viewPrefs are a view's 显示选项.
@@ -108,6 +119,7 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	l := &Live{
 		db: db, repo: repo, opts: opts, loc: loc, c: mui.Current(),
 		snap:     mui.NewSignalFunc(data.TaskData{}, nil),
+		effData:  mui.NewSignalFunc(data.EfficiencyData{}, nil),
 		loaded:   mui.NewSignal(false),
 		now:      mui.NewSignal(domain.LocalDateTimeIn(opts.Now(), loc)),
 		current:  mui.NewSignal("smart:today"),
@@ -133,6 +145,7 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	l.tick()
 	l.watchData()
 	l.cal = newCalendar(l)
+	l.eff = newEfficiency(l)
 	return l
 }
 
@@ -149,15 +162,27 @@ func (l *Live) Wait() {
 // read reads the snapshot, on the database's goroutine, and hands it to the
 // main thread.
 func (l *Live) read(ctx context.Context) {
-	d, err := l.db.ReadTaskData(ctx)
+	var d data.TaskData
+	var e data.EfficiencyData
+	err := l.db.Read(ctx, func(tx data.Tx) (err error) {
+		if d, err = data.ReadTaskData(ctx, tx); err != nil {
+			return err
+		}
+		e, err = data.ReadEfficiencyData(ctx, tx)
+		return err
+	})
 	if err != nil {
 		if ctx.Err() == nil {
 			l.c.Post(func() { l.fail("读取数据出错", err) })
 		}
 		return
 	}
+	// Modules in use that were never chosen come on (sync may have
+	// brought the first habit).
+	l.opts.Settings.AdoptModules(len(d.Tasks) > 0, len(e.Habits) > 0, len(e.Countdowns) > 0)
 	l.c.Post(func() {
 		l.snap.Set(d)
+		l.effData.Set(e)
 		l.loaded.Set(true)
 	})
 }
@@ -301,7 +326,8 @@ func (l *Live) Model() *ui.Model {
 		SetShowsDone: l.setShowsDone,
 		AddSection:   l.addSection,
 
-		Calendar: l.cal.model(),
+		Calendar:   l.cal.model(),
+		Efficiency: l.eff.model(),
 	}
 }
 

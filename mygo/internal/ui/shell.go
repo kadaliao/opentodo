@@ -19,8 +19,9 @@ package ui
 // While something is typed in the sidebar's search field, the results take
 // the list's place (when the model searches: Model.Results).
 //
-// The modules of the sidebar (日历, 四象限, …) show a placeholder for now;
-// a model without modules has no 日历 and 效率 tabs.
+// The modules of the sidebar show their screens (calendar*.go, and the
+// efficiency modules: efficiency.go); a model without modules has no 日历
+// and 效率 tabs.
 
 import (
 	"strings"
@@ -69,12 +70,16 @@ type shellState struct {
 	mode  *mui.Memo[layout]
 	// set is 设置 (settings.go).
 	set *settingsHost
+	// lastView is the view of tasks shown last: where a module turned off
+	// while it shows goes back to (efficiency.go).
+	lastView string
 }
 
 // Shell is the main window's content, showing m.
 func Shell(m *Model) mui.Element {
 	UseTheme()
-	st := &shellState{m: m, d: newDialogs(m), pushed: mui.NewSignal(false), depth: mui.NewSignal(1), tab: mui.NewSignal(tabTasks)}
+	st := &shellState{m: m, d: newDialogs(m), pushed: mui.NewSignal(false), depth: mui.NewSignal(1), tab: mui.NewSignal(tabTasks),
+		lastView: "smart:today"}
 	// Another view with nothing chosen in it (the sidebar clears the
 	// choice; a search result chooses a task there): back to its list.
 	mui.Watch(m.Current.Get, func(_, prev string) {
@@ -87,6 +92,7 @@ func Shell(m *Model) mui.Element {
 	st.mode = mode
 	st.set = newSettingsHost(m, func() bool { return mode.Peek() == layoutPhone })
 	mui.Shortcut(0, mui.KeyEscape, func() { st.back(mode.Peek()) })
+	st.followRoute()
 
 	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(WindowBackground), s.TextColor(TextPrimary))
 	root.Children(func() {
@@ -281,34 +287,18 @@ func (st *shellState) phone() {
 					st.phoneTasks()
 				case tabCalendar:
 					st.phoneCalendar()
-				case tabEfficiency:
-					ModulePlaceholder(func() string { return "efficiency" }, Phone)
-				default:
+				case tabSearch:
 					if st.m.Results != nil {
 						st.search(Phone, true)
 					} else {
 						ModulePlaceholder(func() string { return "search" }, Phone)
 					}
+				default:
+					st.phoneEfficiency(tab)
 				}
 			})
 		})
-		tabs := []TabItem{{ID: tabTasks, Title: "任务", Icon: "list-todo"}}
-		// 日历 with the calendar, 效率 with any other module.
-		calendar, others := false, false
-		for _, mod := range mui.Untrack(st.m.Sidebar).Modules {
-			if mod.ID == "module:calendar" {
-				calendar = true
-			} else {
-				others = true
-			}
-		}
-		if calendar {
-			tabs = append(tabs, TabItem{ID: tabCalendar, Title: "日历", Icon: "calendar-days"})
-		}
-		if others {
-			tabs = append(tabs, TabItem{ID: tabEfficiency, Title: "效率", Icon: "zap"})
-		}
-		TabBar(st.tab, append(tabs, TabItem{ID: tabSearch, Title: "搜索", Icon: "search"}))
+		st.phoneTabBar()
 		st.set.phoneScreens()
 	})
 }

@@ -18,11 +18,17 @@ mygo/
   internal/app/          把数据接到界面上：库的快照、派生出侧栏和各页、所有写操作（Live）
     account.go           同步控制器的状态接到侧栏底部和“设置 › 账号”（登录、注册、立即同步、退出登录）
     calendar.go          日历：看的那天、存起来的选项，算出每种视图要画的东西，拖动和新建写库
+    efficiency*.go       效率模块：开关和路由、侧栏的字（efficiency.go），四象限（_matrix）、专注（_focus）、习惯（_habits）、倒数日（_countdowns）
     settings.go          LocalSettings 接到显示选项和“设置”；外观（KeyAppearance）
     tokens.go            令牌存储：系统的凭据库（mygo.Secrets），没有时放库里
   internal/ui/           界面（MyGo 的原生 UI），只认 viewmodel.go 里的普通结构体和 Model 上的函数
     account.go           账号页（登录表单、登录后的摘要）、重新登录的对话框
     calendar*.go         日历：工具栏和面板（calendar.go）、月和多周（_board）、日 / 3 天 / 周（_grid）、日程 / 年 / 手机的月（_lists）、要画的东西（_model）
+    efficiency.go        效率模块共用的：EfficiencyModel、手机的“效率”标签和标题菜单、工具栏、面板、统计块、圆环、编辑面板的行
+    matrix.go            四象限：四块、一个象限的页、编辑象限
+    focus*.go            专注：圆环和按钮、选任务、专注记录、补记、专注设置（focus.go），专注统计（_stats），要显示的东西（_model）
+    habits*.go           习惯：一周的条和当天的习惯、习惯的页（月历、热力图）、编辑、全部习惯
+    countdowns*.go       倒数日：卡片、详情页、编辑
     settings.go          设置：桌面是窗口上的一张表（通用、任务、通知、账号、关于五个标签），手机是推进来的页面；外观
     icons/               Lucide 图标（SVG）、`sf:<名字>` 到 Lucide 的对照、清单图标选择器的分类
 ```
@@ -53,6 +59,15 @@ mygo/
 - `app/calendar.go` 持有看的那天（`anchor`）和存起来的选项（`domain.CalendarPrefs`：起头从 `Live` 的 `LocalSettings` 读，改了经 `settingsState.change` 在工作协程上写进 `calendar.prefs`），算出每种视图要画的东西（`ui.CalendarModel` 上的 `Board`、`Grid`、`Agenda`、`Year`、`PhoneMonth`、`Tray`）。memo 分层：范围跟着视图和那天，条目跟着范围、快照、过滤的那几项选项和今天，各视图的页跟着条目（不是当前视图时给零值），`reflect.DeepEqual` 比较；界面按周、按天的列用 `For` 排，勾一个任务只重做它那一周（2,000 个任务的月份，约 300 个节点）。
 - `ui/calendar.go` 是工具栏、更多菜单、新建任务面板、“安排任务”和打开的任务（宽屏够放就在日历旁边，不够就占日历的位置，手机推一页）；`calendar_board.go` 月和多周；`calendar_grid.go` 日、3 天、周；`calendar_lists.go` 日程、年、手机的月。
 - 拖动只在电脑上有（鼠标）：任务条、时间块、“安排任务”里的任务能拖到别的日子、别的时间（15 分钟一格）、全天一栏；时间块底边拖动改结束时间。手机上手指在日历上移动是滚动，“安排任务”改成点一下排到选中的那天。
+
+### 效率模块（`internal/app/efficiency*.go`、`internal/ui/{efficiency,matrix,focus*,habits*,countdowns*}.go`）
+
+- **读**：习惯、打卡、专注记录、倒数日和任务在同一个读事务里读（`Live.read` 里 `data.ReadEfficiencyData`），放进快照旁边的另一个信号（`Live.effData`）；各模块的页都是它上面的 memo。**写**全部经 `data.EfficiencyRepo` 在工作协程上做（`Live.write`），不另开查询。
+- **开关**：`LocalSettings` 的功能模块开关（设置 › 通用 › 功能模块）。`app.modulesWithScreens` 是有页面的模块，四个都在了。启动时和同步带来第一批记录时，已经在用的模块自动打开（`app.AdoptModules`，`main.go` 在放欢迎清单之前调）。侧栏在“日历”下面列开着的模块，带一个字（习惯“2/5”、专注不空闲时的状态、倒数日到了那天的“今天”）；手机上开着一两个模块时各占一个标签，三个以上合成一个“效率”标签，标题点开换模块。正在看的模块被关掉，回到任务。
+- **路由**：`EfficiencyModel.Route` 让窗口显示某个模块的某页（`detail:<id>`、`new`、`quadrant:<n>`……），模块的页面起来时用 `takePage` 接走。
+- **专注的计时器**是 `data.FocusTimerStore`：`Options.Focus` 给的，或者 `Live` 在工作协程上自己建一个（存在 `LocalSettings` 里，重开应用接着走）。它自己每秒看一次表、把跑完的番茄记下来；变了就经 `Subscribe` 排一次 `Post`，在界面线程上换掉 `efficiency.timer` 信号。界面上的操作（开始、暂停、放弃……）在工作协程上 `store.Change`，产生的记录用 `SaveFocusSession` 存。结束时的系统通知走 `data.NewTimerFocusEndNotifier`，它的 `post` 是 `Options.PostFocusEnd`；没给就不发（`main.go` 现在没给，MyGo 的通知还没接）。
+- **每秒走的只有圆环**：计时器信号只在有事时变。圆环自己有一个 `now` 信号，只有圆环上的数字和画弧读它；计时器在走时，`After` 定到下一个整秒去改它再定下一次，停了或圆环不在了就不定。所以一秒只重画圆环，不重做整页（`ui/focus.go` 开头有说明）。
+- 四象限的移到别的象限：电脑上能拖到别的块，也有右键菜单“移到”（两样都有：`Tester.Drag` 测过拖动）；手机上只有菜单。快速添加和移入都按象限的规则给优先级、清单、标签、日期（`domain.MovedIntoQuadrant`、`QuickAddHints`）。编辑象限只改优先级（Swift 版也是），别的条件原样留着、显示“自定义条件”；象限存进 `LocalSettings`。
 
 ## 2. 命令
 
@@ -144,12 +159,12 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 数据：库 | 完成 | 建表、迁移、读写事务、`key_values` |
 | 数据：codec、同步 | 完成 | 记录和表的映射、codec、账号、令牌存储（接口，系统钥匙串由应用层给）、同步引擎；集成测试对着本地编出来的服务端跑 |
 | 数据：仓库（任务、效率） | 完成 | `task_repo.go`、`efficiency_repo.go`、`focus_timer_store.go`；同一个事务里做几件事用 `repo.In(ctx, tx)`；带撤销的写入（助手用）在 `task_repo_recorded.go`、`row_diff.go`、`efficiency_repo_recorded.go` |
-| 数据：设置、同步调度 | 完成 | `settings.go`（`LocalSettings`）、`sync_controller.go`（时钟可注入）、`observation.go`；四象限和专注的设置还没进 `LocalSettings` |
+| 数据：设置、同步调度 | 完成 | `settings.go`（`LocalSettings`，含功能模块开关、四象限、专注的设置和计时器）、`sync_controller.go`（时钟可注入）、`observation.go` |
 | 界面：外壳 | 完成 | 主题、Lucide 图标、侧栏、任务列表、任务详情、宽屏三栏 / 中屏两栏 / 手机单栏 |
 | 界面：任务接真数据 | 完成 | 打开本地库；侧栏数字、清单（图标和颜色）、过滤器、标签、已完成、垃圾桶；打勾（重复任务顺延并留一条完成的副本，可撤销）、快速添加（视图的默认值、识别出的部分标色）、任务详情的各项修改、日期弹窗（日历、时间、提醒、重复）、右键菜单、垃圾桶（删除、恢复、永久删除、清空）、清单增改删（符号 / Emoji / 自定义图标、颜色）、搜索（拼音、标黄）、显示选项。没做：时间段、自定义重复和提醒、过滤器编辑器、拖动排序、分组的改名删除、多选、今日计划卡片 |
 | 界面：日历、看板、时间线 | 进行中 | 日历完成：七种视图、农历和节假日、重复任务以后的日期、跨天的任务条、“+N”、现在的红线、点空白处新建、打勾、右键菜单、拖动改日期和时间、拖底边改时长、安排任务、显示选项和过滤器（存进 `LocalSettings`）；2,000 个任务时打开月视图约 30 毫秒。没做：多选、点任务时显示卡片。看板、时间线未开始 |
-| 界面：设置、账号 | 完成 | 登录、注册（服务器地址在“服务器”里）、错误提示、立即同步、退出登录（确认、清本机数据）、重新登录；侧栏底部的同步状态和菜单；设置：外观、新任务的默认提醒、稍后提醒、关于，手机上是推进来的页面；显示选项存进 `LocalSettings`；令牌放系统凭据库。没做：功能模块的开关（还没有哪个模块有页面，所以整节不显示）、时间段默认时长（还没有时间段）、系统通知（提醒还没做） |
-| 界面：效率模块 | 未开始 | |
+| 界面：设置、账号 | 完成 | 登录、注册（服务器地址在“服务器”里）、错误提示、立即同步、退出登录（确认、清本机数据）、重新登录；侧栏底部的同步状态和菜单；设置：外观、新任务的默认提醒、稍后提醒、关于，手机上是推进来的页面；显示选项存进 `LocalSettings`；令牌放系统凭据库。功能模块的开关；没做：时间段默认时长（还没有时间段）、系统通知（提醒还没做） |
+| 界面：效率模块 | 完成 | 四个模块都有页面，电脑和手机都有。习惯：一周的条、按时段分组、打卡 / 加数量 / 输入数量 / 放弃 / 取消（可撤销）、习惯的页（统计、月历补打卡、热力图）、编辑（目标、频率、时段、开始日期、提醒）、归档、删除。倒数日：卡片（点数字换天数 / 年月天 / 周天）、置顶、详情页（下一个生日几岁、接下来几次）、编辑（农历、重复、显示在“今天”、提醒）、删除可撤销。四象限：四块、拖动或“移到”、块里快速添加、点任务跳到它所在的视图打开、一个象限的页、编辑象限。专注：番茄和正计时、选任务（能新建）、暂停 / 继续 / 放弃 / 结束 / 休息、任务菜单里的“开始专注”、今天的专注、专注记录（补记、删除可撤销）、专注统计（柱状图、分布、时间轴）、专注设置。没做：四象限的手动排序（≡）、象限的完整过滤器编辑器、专注记录的修改、专注关联习惯、结束提示音（MyGo 没有放声音的接口，开关照样存）、系统通知（见上）、“今天”列表里的倒数日行 |
 | AI 助手 | 未开始 | |
 | 提醒：数据层 | 完成 | `ReminderBackend`（加测试用的 `MemoryReminderBackend`）、`ReminderScheduler`、`ReminderController`、`ReminderActions`（稍后提醒、完成、`RunReminderAction`）；没有定时能力的平台用 `TimerReminderBackend`，专注结束用 `TimerFocusEndNotifier`。`ReminderTests.swift` 18 条全移植，计时器另有测试（假时钟，不睡） |
 | 提醒（应用层）、托盘、全局快捷键 | 未开始 | |
@@ -173,3 +188,9 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - `OnClick` 不带坐标：点时间轴的空白处要知道点在几点，用 `OnPointer` 记下按下的位置，再 `DragAxis(s.Horizontal)`，手指上下移动照样滚动。
 - 手机上滚动区里的手指移动是滚动，MyGo 没有长按拖起，所以手机上的日历不能拖。
 - 测试里 `f.click("今天")` 会点到侧栏的“今天”而不是日历工具栏的按钮，同名的用 `AccessByRole` 按角色找；点月视图格子的正中可能点到任务条上，点空白处要点格子底部。
+- `ButtonBase` 里面再放的按钮在无障碍树里看不到（整块是一个叶子），点还是点得到：测试里按位置点（倒数日卡片上的数字）。
+- 分段控件的每段是 `RoleRadio`，整组是 `RoleRadioGroup`。`DateInput` 自带 `AlignSelf(Start)`，放进行里要自己 `.Style(s.AlignSelf(s.Center))`。
+- `FilledIcon` 把整个形状填满：圆形的图标（circle-x、clock、timer）会变成一个色点，这些用描边的 `Icon`。
+- `Draw` 里读信号不会让它重画：要在外面 `Watch`（切片用 `WatchFunc`）再 `Repaint()`；`Draw` 里读的东西包在 `Untrack` 里。
+- 柱状图左边的刻度：每个字放在一个高 0 的列里居中，列用 `Justify(SpaceBetween)` 排满图的高度，字的中线正好对着网格线。负的 `Margin` 不管用。
+- 没有公开的 `Batch`：连着改几个信号就依次改，界面在下一帧才画。

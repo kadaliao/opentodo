@@ -20,12 +20,12 @@
 // domain's own CalendarPrefs (KeyCalendarPrefs) and the day the 今日计划
 // card was last closed (KeyPlanCardClosed).
 //
-// Not ported yet: the efficiency module's MatrixPrefs, FocusSettings and
-// the running FocusTimer, which Swift's LocalSettings also holds (keys
-// `matrix.prefs`, `focus.settings`, `focus.timer`). Their types
-// (OpenTodoDomain/Efficiency/Matrix.swift, Focus.swift) aren't in
-// internal/domain yet; until they are, this version leaves those keys as
-// they are.
+// The efficiency modules' settings are here too, as Swift's LocalSettings
+// holds them: the quadrants (domain.MatrixPrefs, `matrix.prefs`), the focus
+// lengths (domain.FocusSettings, `focus.settings`) and the focus timer as
+// last saved (KeyFocusTimer, `focus.timer`). LocalSettings implements
+// FocusTimerSettings, so the app's FocusTimerStore keeps the timer here and
+// the screens read the same values.
 //
 // Go differences: AppSettings has a map and TaskDefaults slices, so it is
 // compared with Equal and copied with Clone; AppSettings, ViewPrefs and
@@ -463,6 +463,9 @@ type LocalSettings struct {
 	viewPrefs      map[string]ViewPrefs
 	timelinePrefs  TimelinePrefs
 	calendarPrefs  domain.CalendarPrefs
+	matrixPrefs    domain.MatrixPrefs
+	focusSettings  domain.FocusSettings
+	focusTimer     domain.Opt[domain.FocusTimer]
 	planCardClosed domain.Opt[domain.Day]
 	saveError      error
 	subs           map[int]func()
@@ -482,6 +485,15 @@ func NewLocalSettings(ctx context.Context, db *DB) *LocalSettings {
 	s.calendarPrefs = domain.StandardCalendarPrefs()
 	if raw, err := db.GetValue(ctx, KeyCalendarPrefs); err == nil && raw.OK {
 		s.calendarPrefs = domain.CalendarPrefsFromJSON(domain.ParseJSON(raw.V).V)
+	}
+	raw, _ := db.GetValue(ctx, domain.MatrixPrefsStorageKey)
+	s.matrixPrefs = domain.DecodeMatrixPrefs(raw)
+	raw, _ = db.GetValue(ctx, domain.FocusSettingsStorageKey)
+	s.focusSettings = domain.DecodeFocusSettings(raw)
+	if raw, err := db.GetValue(ctx, KeyFocusTimer); err == nil && raw.OK {
+		if v, ok := domain.ParseJSON(raw.V).Get(); ok {
+			s.focusTimer = domain.FocusTimerFromJSON(v)
+		}
 	}
 	return s
 }
@@ -549,14 +561,14 @@ func (s *LocalSettings) Subscribe(fn func()) (cancel func()) {
 // text to store, or false when nothing changed. The text is stored outside
 // the lock (a task repository reading the defaults inside its write would
 // otherwise wait on this one), then subscribers hear of it.
-func (s *LocalSettings) change(fn func() (key string, value domain.Opt[string], changed bool)) {
+func (s *LocalSettings) change(fn func() (key string, value domain.Opt[string], changed bool)) error {
 	s.saving.Lock()
 	s.mu.Lock()
 	key, value, changed := fn()
 	s.mu.Unlock()
 	if !changed {
 		s.saving.Unlock()
-		return
+		return nil
 	}
 	err := s.db.SetValue(context.Background(), key, value)
 	s.mu.Lock()
@@ -567,6 +579,7 @@ func (s *LocalSettings) change(fn func() (key string, value domain.Opt[string], 
 	for _, fn := range subs {
 		fn()
 	}
+	return err
 }
 
 // MARK: AppSettings
@@ -742,5 +755,59 @@ func cloneCalendarPrefs(p domain.CalendarPrefs) domain.CalendarPrefs {
 	return p
 }
 
-// The efficiency module's MatrixPrefs, FocusSettings and FocusTimer go here
-// when their types are ported (see the top of the file).
+// MARK: The efficiency modules
+
+// MatrixPrefs returns the quadrants (四象限).
+func (s *LocalSettings) MatrixPrefs() domain.MatrixPrefs {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cloneMatrixPrefs(s.matrixPrefs)
+}
+
+// SetMatrixPrefs changes the quadrants.
+func (s *LocalSettings) SetMatrixPrefs(prefs domain.MatrixPrefs) {
+	prefs = cloneMatrixPrefs(prefs)
+	s.change(func() (string, domain.Opt[string], bool) {
+		s.matrixPrefs = prefs
+		return domain.MatrixPrefsStorageKey, domain.Some(prefs.JSON()), true
+	})
+}
+
+func cloneMatrixPrefs(p domain.MatrixPrefs) domain.MatrixPrefs {
+	return domain.NewMatrixPrefs(slices.Clone(p.Quadrants), p.ManualOrder)
+}
+
+// FocusSettings returns the focus lengths and the like (FocusTimerSettings;
+// it never fails).
+func (s *LocalSettings) FocusSettings(context.Context) (domain.FocusSettings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.focusSettings, nil
+}
+
+// SetFocusSettings changes them (FocusTimerSettings): the error is the
+// one storing them, as SaveError says.
+func (s *LocalSettings) SetFocusSettings(_ context.Context, fs domain.FocusSettings) error {
+	return s.change(func() (string, domain.Opt[string], bool) {
+		s.focusSettings = fs
+		return domain.FocusSettingsStorageKey, domain.Some(fs.JSON()), true
+	})
+}
+
+// FocusTimer returns the timer as last saved, read back at launch
+// (FocusTimerSettings; it never fails): Tick it to catch up on what
+// happened while the app was gone.
+func (s *LocalSettings) FocusTimer(context.Context) (domain.Opt[domain.FocusTimer], error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.focusTimer, nil
+}
+
+// SetFocusTimer saves the timer after every change (start, pause, a
+// finished stretch); None forgets it (FocusTimerSettings).
+func (s *LocalSettings) SetFocusTimer(_ context.Context, t domain.Opt[domain.FocusTimer]) error {
+	return s.change(func() (string, domain.Opt[string], bool) {
+		s.focusTimer = t
+		return KeyFocusTimer, domain.MapOpt(t, FocusTimerText), true
+	})
+}

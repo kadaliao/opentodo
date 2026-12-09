@@ -118,4 +118,7 @@ type Model struct {
 	// Calendar is the 日历 module (calendar_model.go); nil shows a
 	// placeholder for it.
 	Calendar *CalendarModel
+	// Efficiency are 四象限, 专注, 习惯 and 倒数日 (efficiency.go); nil
+	// leaves them out.
+	Efficiency *EfficiencyModel
 }

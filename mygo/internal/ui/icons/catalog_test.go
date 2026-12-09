@@ -35,7 +35,8 @@ var usedDirectly = strings.Fields(`
 	log-in log-out menu mic minus moon panel-left pencil person-running pin-off
 	pin plus refresh-cw repeat search send settings shopping-cart sparkles
 	square-check-big star sun sunrise tag timer trash-2 triangle-alert undo-2
-	user wand-sparkles x zap
+	user wand-sparkles x zap circle-minus history party-popper pause play
+	sliders-horizontal
 `)
 
 var (

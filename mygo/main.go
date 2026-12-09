@@ -51,6 +51,11 @@ func main() {
 	}
 	settings := data.NewLocalSettings(ctx, db)
 	repo := data.NewTaskRepo(db, data.TaskRepoOptions{Defaults: settings.DefaultsProvider(), Tokens: tokens})
+	// The modules in use come on before the welcome list, whose tasks
+	// would pass for someone's own.
+	if err := app.AdoptModules(ctx, db, settings); err != nil {
+		log.Print(err)
+	}
 	// A first start gets the welcome list, as the Swift client does.
 	if err := repo.SeedIfEmpty(ctx); err != nil {
 		log.Print(err)

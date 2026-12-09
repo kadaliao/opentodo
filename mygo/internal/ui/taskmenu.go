@@ -5,7 +5,8 @@ package ui
 // 优先级, 移到清单 and 标签; 置顶; 创建副本; 删除. A task in the trash offers
 // 恢复 and 永久删除 only. What the model can't do isn't offered.
 //
-// Not here: 开始专注 and 拆成子任务 (modules not made yet), 多选.
+// 开始专注 when 专注 is on. Not here: 拆成子任务 (the assistant isn't made
+// yet), 多选.
 
 import (
 	"slices"
@@ -51,6 +52,9 @@ func taskMenu(menu *mui.Menu, t MenuTask, m *Model, d *Dialogs) {
 			label = "标记为未完成"
 		}
 		item(label).OnClick(func() { m.Toggle(id) })
+	}
+	if e := m.Efficiency; e != nil && e.StartFocus != nil && !t.Done && e.on("focus") {
+		item("开始专注").OnClick(func() { e.StartFocus(id) })
 	}
 	sep()
 	if m.QuickDate != nil {

@@ -53,6 +53,9 @@ type fixtureOptions struct {
 	// controller, nil for none.
 	db   *data.DB
 	sync *data.SyncController
+	// options changes the shell's options (efficiency_test.go: the focus
+	// timer).
+	options func(*Options)
 }
 
 // newFixtureWith opens the shell as main.go does: the settings read from
@@ -71,6 +74,9 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 	settings := data.NewLocalSettings(context.Background(), db)
 	repo := data.NewTaskRepo(db, data.TaskRepoOptions{Now: clock, Location: func() *time.Location { return testZone },
 		Defaults: settings.DefaultsProvider()})
+	if err := AdoptModules(context.Background(), db, settings); err != nil {
+		t.Fatal(err)
+	}
 	if o.seed != nil {
 		o.seed(t, repo)
 	}
@@ -78,8 +84,11 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 	appearance := LoadAppearance(context.Background(), db)
 	f.tt = mui.NewTesterWith(func() {
 		f.c = mui.Current()
-		f.live = Shell(db, repo, Options{Now: clock, Location: testZone, Settings: settings, Appearance: appearance, Sync: o.sync,
-			Version: "0.1.0"})
+		opts := Options{Now: clock, Location: testZone, Settings: settings, Appearance: appearance, Sync: o.sync, Version: "0.1.0"}
+		if o.options != nil {
+			o.options(&opts)
+		}
+		f.live = Shell(db, repo, opts)
 	}, o.w, o.h, mui.TesterOptions{Dark: o.dark, Now: testNow})
 	t.Cleanup(f.tt.Close)
 	f.tt.SetLocale("zh-Hans")

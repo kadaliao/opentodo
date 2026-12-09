@@ -192,9 +192,9 @@ func TestAbout(t *testing.T) {
 	if got := f.tt.OpenedURLs(); !slices.Contains(got, "https://github.com/kadaliao/opentodo") {
 		t.Errorf("opened %q", got)
 	}
-	// 功能模块 has no module with a screen yet, so it doesn't show.
+	// 功能模块 lists the modules with a screen.
 	f.tab("通用")
-	f.hasNot("功能模块")
+	f.has("功能模块", "习惯", "倒数日")
 	f.clean()
 }
 
