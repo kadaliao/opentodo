@@ -7,7 +7,8 @@ package main
 // (App/DebugLaunch.swift), so the two apps can be shot side by side on the
 // same records.
 //
-//	-OTDatabasePath <file>   open this database (a fresh temporary one); required
+//	-OTDatabasePath <file>   open this database (a fresh temporary one); without
+//	                         it, the demo on a new one in the temporary folder
 //	-OTSeed demo             fill it with the Swift app's demo first (app.SeedDemo)
 //	-OTOpen <route>          open on a screen (app/debug_open.go)
 //	-OTAppearance light|dark
@@ -80,7 +81,16 @@ func parseDebugLaunch(args []string) (*debugLaunch, error) {
 		i++
 	}
 	if d.db == "" {
-		return nil, nil
+		// Opened as it is (from the Finder): the demo on a fresh database
+		// of its own, never the app's.
+		dir, err := os.MkdirTemp("", "opentodo-mygo-shots-")
+		if err != nil {
+			return nil, err
+		}
+		d.db = filepath.Join(dir, data.FileName)
+		if d.seed == "" {
+			d.seed = "demo"
+		}
 	}
 	return d, nil
 }

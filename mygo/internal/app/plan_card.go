@@ -88,11 +88,6 @@ func (a *assistantState) planCard(v domain.ViewRef) *ui.Plan {
 	}
 	s := planSummaryOf(a.l.snap.Get().Tasks, a.l.now.Get(), a)
 	p := &ui.Plan{Summary: s.line(), Arrange: "帮我排一下", Busy: a.running.Get()}
-	// No request can go anywhere: the card says so in place of its
-	// buttons (canAsk; a scripted model, a test's, always can).
-	if a.make == nil && !a.canAsk() {
-		p.SignIn = "登录后可以让 AI 帮你排"
-	}
 	if s.overdue >= planTidyFrom {
 		p.Overdue = strconv.Itoa(s.overdue) + " 个过期 · 整理"
 	}

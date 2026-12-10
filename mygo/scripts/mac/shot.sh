@@ -4,6 +4,9 @@
 #
 #   mygo/scripts/mac/shot.sh <route> <out.png>
 #   mygo/scripts/mac/shot.sh --pair <route> <out-prefix>   # Swift | MyGo, side by side
+#   mygo/scripts/mac/shot.sh --build                       # only build the app; opened from
+#                                                          # the Finder it shows the demo on a
+#                                                          # fresh temporary database
 #
 # <route> is an -OTOpen route (internal/app/debug_open.go; the Swift names:
 # smart:today, list:work, task:report, calendar:month, habits, settings:general …).
@@ -36,6 +39,7 @@ seed="${OT_SEED-demo}"
 usage() {
   echo "usage: $0 <route> <out.png>" >&2
   echo "       $0 --pair <route> <out-prefix>" >&2
+  echo "       $0 --build" >&2
   exit 2
 }
 
@@ -146,6 +150,7 @@ out.save(sys.argv[3])
 PY
     echo "$prefix-pair.png"
     ;;
+  --build) build; echo "$APP" ;;
   "") usage ;;
   *) [ $# -eq 2 ] || usage; shot "$1" "$(abs "$2")" ;;
 esac

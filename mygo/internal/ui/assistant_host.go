@@ -174,20 +174,6 @@ func PlanCard(pl Plan, m *Metrics, model *Model, onClose func()) mui.Element {
 				Style(s.Width(22), s.Height(22))
 		})
 		mui.Text(pl.Summary).Style(s.FontSize(m.Sub+1), s.TextColor(TextSecondary))
-		if pl.SignIn != "" {
-			var open func()
-			if model != nil {
-				open = model.OpenAccount
-			}
-			mui.ButtonBase().Label(pl.SignIn).OnClick(func() { call0(open) }).
-				Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.AlignSelf(s.Start), s.TextColor(TextSecondary),
-					s.Cursor(s.CursorPointer), s.Hover(s.Opacity(0.8))).
-				Children(func() {
-					Icon("circle-user", m.Sub+3, Accent)
-					mui.Text(pl.SignIn).Style(s.FontSize(m.Sub+1), s.NoWrap(true))
-				})
-			return
-		}
 		mui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			h := m.Sub + 15
 			arrange := mui.ButtonBase().Label(pl.Arrange).OnClick(plan("today")).Style(s.Height(h), s.Padding(0, 12), s.Gap(5),
