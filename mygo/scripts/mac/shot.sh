@@ -1,0 +1,151 @@
+#!/bin/bash
+# Screenshots of the MyGo client on a Mac, the same way apple/scripts/shot.sh
+# takes the Swift app's (docs/mygo.md, "macOS 上的样子"):
+#
+#   mygo/scripts/mac/shot.sh <route> <out.png>
+#   mygo/scripts/mac/shot.sh --pair <route> <out-prefix>   # Swift | MyGo, side by side
+#
+# <route> is an -OTOpen route (internal/app/debug_open.go; the Swift names:
+# smart:today, list:work, task:report, calendar:month, habits, settings:general …).
+# Each shot starts from a fresh temporary database filled with the Swift
+# app's demo (-OTSeed demo), on a debug build (the otdebug tag) with its own
+# bundle identifier and name, so it can't be mistaken for the real app: it
+# never opens the app's own data directory.
+#
+# Environment (as apple/scripts/shot.sh):
+#   OT_NO_BUILD=1         use the last build
+#   OT_APPEARANCE=dark    light (default) or dark
+#   OT_TIME=HH:MM         the app's clock stands still at this time today (default 10:30)
+#   OT_WINDOW_SIZE=WxH    the window's size (default 1180x760)
+#   OT_SEED=              no demo (default demo)
+#   OT_VISIBLE=1          leave the window where it can be seen (by default
+#                         it goes behind the desktop picture)
+#
+# The app starts in the background (`open -g`, MyGo's background launch:
+# it never comes to the front), and quits after the shot. Needs the screen
+# recording permission for the terminal, and an unlocked screen.
+set -euo pipefail
+MYGO="$(cd "$(dirname "$0")/../.." && pwd)"
+APPLE="$(cd "$MYGO/../apple" && pwd)"
+NAME="OpenTodo MyGo Shots"
+BUNDLE_ID=com.liaoxingyi.opentodo.mygo.shots
+APP="$MYGO/build/shots/$NAME.app"
+export OT_TIME="${OT_TIME:-10:30}"
+seed="${OT_SEED-demo}"
+
+usage() {
+  echo "usage: $0 <route> <out.png>" >&2
+  echo "       $0 --pair <route> <out-prefix>" >&2
+  exit 2
+}
+
+abs() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
+
+build() {
+  [ -n "${OT_NO_BUILD:-}" ] && [ -x "$APP/Contents/MacOS/opentodo-shots" ] && return
+  mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+  (cd "$MYGO" && go build -tags otdebug -o "$APP/Contents/MacOS/opentodo-shots" .)
+  cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>CFBundleName</key><string>$NAME</string>
+  <key>CFBundleExecutable</key><string>opentodo-shots</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.0.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+</dict></plist>
+PLIST
+  cp "$MYGO/resources/icon.png" "$APP/Contents/Resources/icon.png"
+}
+
+helper() {
+  local h="$MYGO/build/shots/windowid"
+  if [ ! -x "$h" ] || [ "$APPLE/scripts/windowid.swift" -nt "$h" ]; then
+    xcrun swiftc -O "$APPLE/scripts/windowid.swift" -o "$h" 2>/dev/null
+  fi
+  echo "$h"
+}
+
+# Takes screenshots with "$@" (which must write $out) until two in a row are
+# the same, so loading and animations have finished.
+settle() {
+  local last="" now i
+  for i in $(seq 1 15); do
+    "$@"
+    now="$(shasum "$out" | cut -d' ' -f1)"
+    [ "$now" = "$last" ] && return 0
+    last="$now"
+    sleep 1
+  done
+  echo "warning: the screen kept changing; kept the last shot" >&2
+}
+
+app_pid=""
+tmp=""
+stop_app() {
+  if [ -n "$app_pid" ]; then
+    kill "$app_pid" 2>/dev/null || true
+    local i
+    for i in $(seq 1 20); do kill -0 "$app_pid" 2>/dev/null || break; sleep 0.25; done
+    kill -9 "$app_pid" 2>/dev/null || true
+    app_pid=""
+  fi
+  [ -n "$tmp" ] && rm -rf "$tmp"
+  tmp=""
+}
+trap stop_app EXIT
+
+shot() { # route out
+  local route="$1"
+  out="$2"
+  build
+  local h; h="$(helper)"
+  if ! "$h" --can-capture; then echo "no screen recording permission for this terminal" >&2; exit 1; fi
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/ot-mygo-shot.XXXXXX")"
+  local args=(-OTDatabasePath "$tmp/opentodo.sqlite" -OTOpen "$route" -OTTime "$OT_TIME"
+    -OTWindowSize "${OT_WINDOW_SIZE:-1180x760}" -OTAppearance "${OT_APPEARANCE:-light}")
+  [ -n "$seed" ] && args+=(-OTSeed "$seed")
+  [ -z "${OT_VISIBLE:-}" ] && args+=(-OTHiddenWindows yes)
+  # -g: the front stays where it is; MYGO_DEV_BACKGROUND: MyGo shows its
+  # window without activating the app.
+  open -g -n -F --env MYGO_DEV_BACKGROUND=1 "$APP" --args "${args[@]}"
+  local i
+  for i in $(seq 1 40); do
+    app_pid="$(pgrep -f -- "$tmp/opentodo.sqlite" | head -1 || true)"
+    [ -n "$app_pid" ] && break; sleep 0.25
+  done
+  if [ -z "$app_pid" ]; then echo "the app didn't start" >&2; exit 1; fi
+  local wid=""
+  for i in $(seq 1 40); do wid="$("$h" "$app_pid" || true)"; [ -n "$wid" ] && break; sleep 0.5; done
+  if [ -z "$wid" ]; then echo "no window found" >&2; exit 1; fi
+  sleep 2
+  settle screencapture -x -o -l"$wid" "$out"
+  stop_app
+  echo "$out"
+}
+
+case "${1:-}" in
+  --pair)
+    [ $# -eq 3 ] || usage
+    prefix="$(abs "$3")"
+    OT_NO_BUILD="${OT_NO_BUILD:-1}" "$APPLE/scripts/shot.sh" macos "$2" "$prefix-swift.png" >/dev/null
+    shot "$2" "$prefix-mygo.png"
+    # Side by side, the Swift app on the left, a gap between them.
+    python3 - "$prefix-swift.png" "$prefix-mygo.png" "$prefix-pair.png" <<'PY'
+import sys
+from PIL import Image
+a, b = Image.open(sys.argv[1]), Image.open(sys.argv[2])
+gap = 24
+out = Image.new("RGBA", (a.width + gap + b.width, max(a.height, b.height)), (255, 0, 255, 255))
+out.paste(a, (0, 0))
+out.paste(b, (a.width + gap, 0))
+out.save(sys.argv[3])
+PY
+    echo "$prefix-pair.png"
+    ;;
+  "") usage ;;
+  *) [ $# -eq 2 ] || usage; shot "$1" "$(abs "$2")" ;;
+esac

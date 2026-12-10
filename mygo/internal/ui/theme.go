@@ -55,12 +55,19 @@ var (
 	SidebarBorder    = s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.10))
 	SidebarChosen    = s.LightDark(s.Hex("#D7D7D7"), s.Hex("#3D3D3D"))
 	FieldFill        = s.LightDark(s.Hex("#EBEBEB"), s.Hex("#2B2B2B"))
-	CardFill         = s.LightDark(s.Hex("#F7F7F7"), s.Hex("#2B2B2B"))
-	CardControl      = s.LightDark(s.Hex("#E6E6E6"), s.Hex("#3A3A3A"))
-	RowHover         = s.LightDark(s.RGBA(0, 0, 0, 0.04), s.RGBA(255, 255, 255, 0.05))
-	SidebarHover     = s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.06))
-	ButtonFill       = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#2E2E2E"))
-	ButtonHover      = s.LightDark(s.Hex("#F2F2F2"), s.Hex("#383838"))
+	// SegmentChosen is the capsule behind the chosen segment of a
+	// segmented control in the toolbar.
+	SegmentChosen = s.LightDark(s.RGBA(0, 0, 0, 0.1), s.RGBA(255, 255, 255, 0.14))
+	CardFill      = s.LightDark(s.Hex("#F7F7F7"), s.Hex("#2B2B2B"))
+	// PanelFill is a panel of an efficiency module on a computer (the Mac's
+	// controlBackgroundColor, the Swift app's Color.cardBackground there):
+	// as the window in light, a shade darker in dark.
+	PanelFill    = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#1E1E1E"))
+	CardControl  = s.LightDark(s.Hex("#E6E6E6"), s.Hex("#3A3A3A"))
+	RowHover     = s.LightDark(s.RGBA(0, 0, 0, 0.04), s.RGBA(255, 255, 255, 0.05))
+	SidebarHover = s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.06))
+	ButtonFill   = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#2E2E2E"))
+	ButtonHover  = s.LightDark(s.Hex("#F2F2F2"), s.Hex("#383838"))
 
 	// Lines: between rows, and between the columns.
 	Separator     = s.LightDark(s.Hex("#EAEAEA"), s.Hex("#373737"))

@@ -131,7 +131,7 @@ func (cv *countdownsView) card(card func() CountdownCard) mui.Element {
 	cm := cv.cm
 	first := mui.Untrack(card)
 	b := mui.ButtonBase().Label(first.Title).
-		Style(s.Direction(s.Vertical), s.Align(s.Center), s.Gap(10), s.Padding(18, 12), s.Radius(18), s.Background(CardFill),
+		Style(s.Direction(s.Vertical), s.Align(s.Center), s.Gap(10), s.Padding(18, 12), s.Radius(18), s.Background(panelFill(cv.phone)),
 			s.Cursor(s.CursorPointer), s.NoShrink(true), s.Pressed(s.Opacity(0.85)))
 	b.OnClick(func() { cv.page.Set("detail:" + first.ID) })
 	b.ContextMenu(func(menu *mui.Menu) { cv.menu(menu, mui.Untrack(card)) })

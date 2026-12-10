@@ -174,9 +174,12 @@ func TaskList(p TaskListProps) mui.Element {
 		if p.Phone {
 			foot = TabBarSpace + 8
 		}
-		ld.scrollView(mui.ScrollView()).Style(s.Grow(1), s.Padding(4, m.ListInset, foot, m.ListInset)).Children(func() {
+		ld.scrollView(systemBars(mui.ScrollView(), 3)).Style(s.Grow(1), s.Padding(4, m.ListInset+scrollGutter(), foot, m.ListInset)).Children(func() {
 			mui.Show(func() bool { return page.Get().QuickAdd != "" && (!p.Phone || adding.Get()) }, func() {
 				quickAdd(func() string { return page.Get().QuickAdd }, p.OnQuickAdd, preview, m, &focusAdd)
+				// The line under it, as a row's (not above the plan card).
+				mui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(Separator)).
+					Hidden(func() bool { return p.Phone || page.Get().Plan != nil && !planClosed.Get() })
 			})
 			// Made anew only when what the card says changes.
 			mui.DynamicOn(func() Plan {
@@ -267,7 +270,8 @@ func batchOf(m *Model) *BatchModel {
 // listHeaderBar is the top of the column on a desktop: the title, the
 // count, and the buttons (the Mac's toolbar).
 func listHeaderBar(page *mui.Memo[TaskPage], onBack, newTask func(), model *Model, d *Dialogs, m *Metrics) {
-	mui.Row().Style(listHeader).Children(func() {
+	dragsWindow(mui.Row().Style(listHeader)).Children(func() {
+		headerLead()
 		if onBack != nil {
 			RoundButton("返回", onBack, func() { Icon("chevron-left", 18, s.Color{}) }).Style(s.Margin(0, 0, 0, -9))
 		}
@@ -519,11 +523,6 @@ func GroupHeader(p GroupHeaderProps, m *Metrics) mui.Element {
 				return ""
 			}).Style(s.TextColor(TextSecondary), s.NoWrap(true))
 			mui.Spacer()
-			if p.Menu != nil {
-				// Room for the ⋯, which sits over the header (outside its group,
-				// so that it is a button of its own).
-				mui.Show(p.Menu.Has, func() { mui.Box().Style(s.Width(24), s.NoShrink(true)) })
-			}
 			mui.Box().Style(s.Rotate(func() float32 {
 				if p.Folded() {
 					return -90
@@ -532,8 +531,13 @@ func GroupHeader(p GroupHeaderProps, m *Metrics) mui.Element {
 			}), mui.Animate(&mui.Transition{Pose: true})).Children(func() {
 				Icon("chevron-down", size+3, TextSecondary)
 			})
-			// The line under the header.
-			mui.Box().Style(rowLine, s.Left(0), s.Height(1))
+			if p.Menu != nil {
+				// Room for the ⋯ after the chevron, which sits over the header
+				// (outside its group, so that it is a button of its own).
+				mui.Show(p.Menu.Has, func() { mui.Box().Style(s.Width(24), s.NoShrink(true)) })
+			}
+			// The line under the header, while its rows show.
+			mui.Box().Style(rowLine, s.Left(0), s.Height(1)).Hidden(p.Folded)
 		})
 		return head
 	}
@@ -545,7 +549,7 @@ func GroupHeader(p GroupHeaderProps, m *Metrics) mui.Element {
 		build()
 		mui.Show(p.Menu.Has, func() {
 			PlainButton("分组操作", nil, func() { Icon("ellipsis", size+3, TextSecondary) }).
-				Style(s.Position(s.Absolute), s.Right(size+3+6), s.Top(20+4+(height-4-20)/2), s.Width(24), s.Height(20), s.Justify(s.Center)).
+				Style(s.Position(s.Absolute), s.Right(0), s.Top(20+4+(height-4-20)/2), s.Width(24), s.Height(20), s.Justify(s.Center)).
 				Tooltip("分组操作").Menu(p.Menu.Fill)
 		})
 	})

@@ -57,7 +57,8 @@ func SearchPage(p SearchPageProps) mui.Element {
 				})
 			})
 		} else {
-			mui.Row().Style(listHeader).Children(func() {
+			dragsWindow(mui.Row().Style(listHeader)).Children(func() {
+				headerLead()
 				mui.Text("搜索").Style(s.Grow(1), s.FontSize(m.Body), s.FontWeight(s.Bold), s.TextColor(TextPrimary), s.SingleLine(true)).Role(mui.RoleHeading)
 			})
 		}

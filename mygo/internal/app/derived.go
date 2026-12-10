@@ -12,7 +12,6 @@ import (
 	"github.com/kadaliao/opentodo/mygo/internal/data"
 	"github.com/kadaliao/opentodo/mygo/internal/domain"
 	"github.com/kadaliao/opentodo/mygo/internal/ui"
-	"github.com/kadaliao/opentodo/mygo/internal/ui/icons"
 )
 
 type derived struct {
@@ -94,7 +93,7 @@ func (d *derived) progress(taskID string) (done, total int) {
 }
 
 // listLook is how a list shows beside its name (ViewIcon.list): its emoji,
-// or its symbol (as a Lucide icon, sf: names mapped by icons.NameFor) in
+// or its symbol ("sf:<name>", drawn as the symbol or its Lucide icon) in
 // its colour, or the plain list icon in its colour. The inbox (and a list
 // not in the snapshot) is 收集箱's tray in blue.
 func (d *derived) listLook(listID string) (name, emoji, icon string, tint s.Color) {
@@ -116,5 +115,7 @@ func listIcon(l domain.TaskList) (emoji, icon string, tint s.Color) {
 	case i.Kind == domain.ListIconEmoji:
 		return i.Value, "", tint
 	}
-	return "", icons.NameFor(i.Value), tint
+	// "sf:<name>": the symbol itself on a Mac, the icon standing for it
+	// elsewhere (ui's glyph).
+	return "", "sf:" + i.Value, tint
 }

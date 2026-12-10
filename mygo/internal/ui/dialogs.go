@@ -528,9 +528,9 @@ func listGlyph(stored string, tint func() s.Color, size float32) {
 	if sym, ok := strings.CutPrefix(stored, "sf:"); ok || stored == "" {
 		name := "list"
 		if ok {
-			name = icons.NameFor(sym)
+			name = "sf:" + sym
 		}
-		mui.Icon(icons.Get(name)).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.TextColor(tint))
+		mui.Icon(glyph(name, size, false)).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.TextColor(tint))
 		return
 	}
 	fs := size

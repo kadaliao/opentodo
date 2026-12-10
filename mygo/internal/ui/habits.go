@@ -103,6 +103,10 @@ func (hv *habitsView) today() {
 	})
 	effPage(hv.phone, 640, func() {
 		hv.strip()
+		if !hv.phone {
+			// The list's lines on a computer, as the Swift app's (a List).
+			Hairline()
+		}
 		groups := func() []HabitGroup { return hm.Groups(hv.day.Get()) }
 		mui.Show(func() bool { return len(groups()) == 0 }, func() {
 			mui.DynamicOn(hm.Any, func(any bool) {
@@ -125,6 +129,9 @@ func (hv *habitsView) today() {
 			mui.Column().Style(s.Gap(0), s.NoShrink(true)).Children(func() {
 				mui.Text(g.Section).Style(s.FontSize(hv.m.Sub), s.FontWeight(s.Semibold), s.TextColor(TextSecondary), s.Padding(6, 4, 6, 4)).
 					Role(mui.RoleHeading)
+				if !hv.phone {
+					mui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(Separator), s.Margin(0, 0, 0, 0))
+				}
 				list := mui.Column().Style(s.Gap(0))
 				if hv.phone {
 					list.Style(phoneGroup, s.Padding(0, 14))
@@ -231,9 +238,7 @@ func (hv *habitsView) row(r func() HabitRow, day func() string) {
 		})
 		hv.checkButton(r, func() { x := mui.Untrack(r); hv.hm.Tap(x.ID, mui.Untrack(day)) })
 	})
-	if hv.phone {
-		Hairline()
-	}
+	Hairline()
 }
 
 // checkButton is the round button of a row (CheckButton): a tick for a

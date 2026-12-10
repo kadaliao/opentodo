@@ -132,7 +132,8 @@ func (st *shellState) assistantRoute(id string) {
 // assistantButton is the list header's ✦ (a computer): opens the panel.
 // A phone has the bar over its tabs instead (assistant_bar.go), as Swift.
 func assistantButton(model *Model, phone bool) {
-	if model == nil || model.Assistant == nil || phone {
+	// On a Mac the toolbar has none, as the Swift app's: 编辑 › AI 助手 (⌘K).
+	if model == nil || model.Assistant == nil || phone || windowChrome() != nil {
 		return
 	}
 	a := model.Assistant
@@ -167,12 +168,26 @@ func PlanCard(pl Plan, m *Metrics, model *Model, onClose func()) mui.Element {
 	return mui.Column().Style(s.Margin(4, 0, 0, 0), s.Padding(10, 12, 10, 12), s.Gap(8), s.Radius(10), s.NoShrink(true),
 		s.Background(AccentFaint), s.BorderWidth(1), s.BorderColor(AccentBorder)).Label("今日计划").Children(func() {
 		mui.Row().Style(s.Gap(6), s.Height(20), s.Align(s.Center)).Children(func() {
-			FilledIcon("sparkles", m.Sub+3, Accent)
-			mui.Text("今日计划").Style(s.FontSize(m.Sub+2), s.FontWeight(s.Semibold), s.TextColor(TextPrimary), s.Grow(1))
+			Icon("sparkles", m.Sub+3, Accent)
+			mui.Text("今日计划").Style(s.FontSize(m.Sub), s.FontWeight(s.Semibold), s.TextColor(TextPrimary), s.Grow(1))
 			PlainButton("关闭今日计划", closeCard, func() { Icon("x", m.Sub+2, TextSecondary) }).Tooltip("今天不再显示").
 				Style(s.Width(22), s.Height(22))
 		})
-		mui.Text(pl.Summary).Style(s.FontSize(m.Sub+2), s.TextColor(TextSecondary))
+		mui.Text(pl.Summary).Style(s.FontSize(m.Sub+1), s.TextColor(TextSecondary))
+		if pl.SignIn != "" {
+			var open func()
+			if model != nil {
+				open = model.OpenAccount
+			}
+			mui.ButtonBase().Label(pl.SignIn).OnClick(func() { call0(open) }).
+				Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.AlignSelf(s.Start), s.TextColor(TextSecondary),
+					s.Cursor(s.CursorPointer), s.Hover(s.Opacity(0.8))).
+				Children(func() {
+					Icon("circle-user", m.Sub+3, Accent)
+					mui.Text(pl.SignIn).Style(s.FontSize(m.Sub+1), s.NoWrap(true))
+				})
+			return
+		}
 		mui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			h := m.Sub + 15
 			arrange := mui.ButtonBase().Label(pl.Arrange).OnClick(plan("today")).Style(s.Height(h), s.Padding(0, 12), s.Gap(5),

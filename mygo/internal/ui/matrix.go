@@ -210,12 +210,15 @@ func (mv *matrixView) block(i int) {
 	if mv.phone {
 		pad = 10
 	}
-	b := mui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.Radius(14), s.Background(CardFill),
+	b := mui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.Radius(14), s.Background(panelFill(mv.phone)),
 		s.Overflow(s.Clip), s.BorderWidth(func() float32 {
 			if over.Get() {
 				return 2
 			}
-			return 1
+			if mv.phone {
+				return 1
+			}
+			return 0
 		}), s.BorderColor(func() s.Color {
 			if over.Get() {
 				return tint
@@ -271,11 +274,12 @@ func (mv *matrixView) block(i int) {
 		}
 		head.Children(func() {
 			quadrantNumber(i, tint, mv.met.Body+3)
-			nameSize := mv.met.Body + 2
+			// The Mac's headline: the body's size, bold.
+			nameSize, weight := mv.met.Body, s.Bold
 			if mv.phone {
-				nameSize = mv.met.Sub
+				nameSize, weight = mv.met.Sub, s.Semibold
 			}
-			mui.Text(func() string { return cell.Get().Name }).Style(s.FontSize(nameSize), s.FontWeight(s.Semibold),
+			mui.Text(func() string { return cell.Get().Name }).Style(s.FontSize(nameSize), s.FontWeight(weight),
 				s.TextColor(TextPrimary), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 			mui.Spacer()
 			mui.Text(func() string { return strconv.Itoa(len(cell.Get().Tasks)) }).Style(s.FontSize(mv.met.Sub+1), s.TextColor(TextSecondary))

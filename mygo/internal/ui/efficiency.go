@@ -334,17 +334,29 @@ func effBar(phone bool, back func(), title func(), buttons func()) {
 		})
 		return
 	}
-	takesBack(mui.Row().Style(listHeader, s.Padding(0, 10, 0, 19), s.Gap(10)), back).Children(func() {
+	takesBack(dragsWindow(mui.Row().Style(listHeader, s.Padding(0, 10, 0, 19), s.Gap(10))), back).Children(func() {
+		headerLead()
 		if back != nil {
 			RoundButton("返回", back, func() { Icon("chevron-left", 18, s.Color{}) }).Style(s.Width(36), s.Padding(0))
 		}
 		title()
 		mui.Spacer()
 		if buttons != nil {
-			buttons()
+			// One glass capsule for them all, as a Mac's toolbar groups
+			// the items beside each other.
+			mui.Row().Style(roundButton, s.Padding(0), s.Gap(0), s.Hover(s.Background(ButtonFill)), s.Pressed(s.Opacity(1)),
+				s.Cursor(s.CursorDefault), s.NoShrink(true)).Children(func() {
+				barGroup++
+				defer func() { barGroup-- }()
+				buttons()
+			})
 		}
 	})
 }
+
+// barGroup is above 0 while the buttons of a capsule are made: theirs is
+// the capsule's glass.
+var barGroup int
 
 // barButton is a round toolbar button with an icon.
 func barButton(label, icon string, phone bool, onClick func()) mui.Element {
@@ -394,12 +406,21 @@ func effScreen(label string, phone bool) mui.Element {
 	return mui.Column().Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill), s.Height(s.Fill), s.Background(bg)).Label(label)
 }
 
+// panelFill is the background of a module's card: CardFill on a phone,
+// PanelFill on a computer.
+func panelFill(phone bool) s.Color {
+	if phone {
+		return CardFill
+	}
+	return PanelFill
+}
+
 // panel is a rounded card (the modules' .panel()).
 func panel(phone bool) s.Attr {
 	if phone {
 		return s.Of(s.Radius(16), s.Padding(16), s.Background(CardFill), s.NoShrink(true))
 	}
-	return s.Of(s.Radius(14), s.Padding(16), s.Background(CardFill), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(SidebarBorder))
+	return s.Of(s.Radius(16), s.Padding(16), s.Background(PanelFill), s.NoShrink(true))
 }
 
 // metricsOf is the layout's metrics.
@@ -775,6 +796,13 @@ func segments(label string, value *mui.Signal[string], ids, labels []string) *mu
 	})
 	seg := mui.Segmented(i, labels...)
 	seg.Label(label)
+	// As the Mac's segmented control: a grey capsule, the chosen segment
+	// filled with the accent.
+	seg.Style(s.Height(24), s.Padding(2), s.Radius(7), s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.1))))
+	for n := range labels {
+		seg.Choice(n).Style(s.Height(20), s.Radius(5), s.Padding(0, 12), s.FontSize(13), s.Background(s.Color{}), s.Shadow(s.BoxShadow{}),
+			s.TextColor(TextPrimary), s.Checked(s.Background(Accent), s.TextColor(TextOnAccent)))
+	}
 	return seg
 }
 

@@ -246,7 +246,8 @@ func (cv *calView) shortcuts() {
 func (cv *calView) desktopHeader() {
 	cal := cv.cal
 	var bar mui.Element
-	mui.Row().Ref(&bar).Style(listHeader, s.Padding(0, 10, 0, 19), s.Gap(10)).Children(func() {
+	dragsWindow(mui.Row().Ref(&bar).Style(listHeader, s.Padding(0, 10, 0, 19), s.Gap(10))).Children(func() {
+		headerLead()
 		mui.Text(func() string { return cv.header().Title }).
 			Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(TextPrimary), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)).
 			Role(mui.RoleHeading)
@@ -257,14 +258,13 @@ func (cv *calView) desktopHeader() {
 			mui.Show(narrow, func() { cv.modeMenu() }, func() { cv.modeSegments() })
 		}
 		if cal.Page != nil && cal.Today != nil {
-			mui.Row().Style(s.Gap(0), s.NoShrink(true)).Children(func() {
-				RoundButton("上一页", func() { cal.Page(-1) }, func() { Icon("chevron-left", 16, s.Color{}) }).
-					Style(s.Width(34), s.Padding(0), s.Radius(18, 0, 0, 18))
-				RoundButton("今天", cal.Today, func() { mui.Text("今天").Style(s.FontSize(13), s.NoWrap(true)) }).
-					Style(s.Radius(0), s.Padding(0, 12), s.Margin(0, -1))
-				RoundButton("下一页", func() { cal.Page(1) }, func() { Icon("chevron-right", 16, s.Color{}) }).
-					Style(s.Width(34), s.Padding(0), s.Radius(0, 18, 18, 0))
-			})
+			// Three glass buttons, as the Swift app's toolbar.
+			RoundButton("上一页", func() { cal.Page(-1) }, func() { Icon("chevron-left", 16, s.Color{}) }).
+				Style(s.Width(36), s.Padding(0))
+			RoundButton("今天", cal.Today, func() { mui.Text("今天").Style(s.FontSize(13), s.NoWrap(true)) }).
+				Style(s.Padding(0, 12))
+			RoundButton("下一页", func() { cal.Page(1) }, func() { Icon("chevron-right", 16, s.Color{}) }).
+				Style(s.Width(36), s.Padding(0))
 		}
 		if cal.AddTask != nil {
 			RoundButton("添加任务", func() { cv.startTask(mui.Untrack(cv.header).NewDay, -1) }, func() { Icon("plus", 20, s.Color{}) }).
@@ -274,16 +274,30 @@ func (cv *calView) desktopHeader() {
 	})
 }
 
-// modeSegments are the modes side by side, the one shown raised.
+// modeSegments are the modes side by side in a glass capsule, as the Swift
+// app's segmented control: the one shown on a grey capsule, thin lines
+// between the others.
 func (cv *calView) modeSegments() {
-	mui.Row().Style(s.Height(30), s.Padding(2), s.Gap(2), s.Radius(9), s.Background(FieldFill), s.NoShrink(true)).
+	mui.Row().Style(roundButton, s.Height(36), s.Padding(0, 5), s.Gap(0), s.Align(s.Center), s.NoShrink(true),
+		s.Hover(s.Background(ButtonFill)), s.Pressed(s.Opacity(1)), s.Cursor(s.CursorDefault)).
 		Role(mui.RoleTabList).Label("视图").Children(func() {
 		mui.For(func() []Choice { return cv.header().Modes }, func(c Choice) string { return c.ID }, func(c Choice) {
+			// The line before a segment, where neither side is chosen.
+			mui.Box().Style(s.Width(1), s.Height(16), s.NoShrink(true), s.Background(func() s.Color {
+				modes := cv.header().Modes
+				for i, m := range modes {
+					if m.ID == c.ID {
+						if i == 0 || m.Checked || modes[i-1].Checked {
+							return s.Color{}
+						}
+					}
+				}
+				return Separator
+			}))
 			b := mui.ButtonBase().Label(c.Title).Role(mui.RoleTab).Checked(c.Checked).Tooltip("切换视图（D 3 W M Y A）").
-				Style(s.Height(26), s.MinWidth(40), s.Padding(0, 10), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
-					s.FontSize(12.5), s.TextColor(TextPrimary), s.Cursor(s.CursorPointer),
-					s.When(c.Checked, s.Of(s.Background(ButtonFill), s.FontWeight(s.Semibold),
-						s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, 0.12)}))),
+				Style(s.Height(26), s.MinWidth(46), s.Padding(0, 12), s.Radius(13), s.Align(s.Center), s.Justify(s.Center),
+					s.FontSize(13), s.TextColor(TextPrimary), s.Cursor(s.CursorPointer),
+					s.When(c.Checked, s.Background(SegmentChosen)),
 					s.When(!c.Checked, s.Hover(s.Background(RowHover))))
 			b.OnClick(func() { cv.cal.SetMode(c.ID) })
 			b.Children(func() { mui.Text(c.Title).Style(s.NoWrap(true)) })
@@ -320,8 +334,15 @@ func (cv *calView) modeMenu() {
 // moreButton is 更多: 安排任务, 显示几周, the display choices, 显示的清单 and
 // 过滤器.
 func (cv *calView) moreButton(size float32) {
-	b := RoundButton("更多", nil, func() { Icon("ellipsis", 18, s.Color{}) }).
-		Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Padding(0), s.NoShrink(true))
+	b := RoundButton("更多", nil, func() {
+		if sfSymbols {
+			// ellipsis.circle with the menu's chevron, as the Swift app's.
+			Icon("sf:ellipsis.circle", 18, s.Color{})
+			Icon("chevron-down", 10, s.Color{})
+			return
+		}
+		Icon("ellipsis", 18, s.Color{})
+	}).Style(s.MinWidth(size), s.Height(size), s.Radius(size/2), s.Padding(0, 9), s.NoShrink(true), s.Justify(s.Center))
 	b.Menu(func(menu *mui.Menu) { cv.moreMenu(menu) })
 }
 

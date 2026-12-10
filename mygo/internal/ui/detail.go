@@ -95,7 +95,12 @@ func TaskDetailView(p DetailProps) mui.Element {
 				return ""
 			}, func(id string) {
 				if id == "" {
-					mui.Text("没有选中任务").Style(s.FontSize(m.Title), s.TextColor(TextTertiary), s.TextAlign(s.Center), s.Margin(160, 0, 0, 0))
+					// In the middle of the room under the bar, as the Swift app's.
+					size := mui.Current().Size()
+					mui.Text("没有选中任务").Style(s.FontSize(m.Title), s.TextColor(TextTertiary), s.TextAlign(s.Center),
+						s.Dynamic(func() s.Attr {
+							return s.Margin(max((size.Get().Height+HeaderHeight)/2-top-pad-m.Title*0.7, 40), 0, 0, 0)
+						}))
 					return
 				}
 				detailBody(id, d, p, m)
@@ -225,7 +230,7 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 					}).Children(func() {
 						mui.Text(tag).Style(s.FontSize(m.Body), s.NoWrap(true))
 						mui.Show(func() bool { return !trashed() && p.OnRemoveTag != nil }, func() {
-							Icon("x", 12, s.Color{}).Style(s.Margin(1, 0, 0, 0))
+							BoldIcon("x", 12, s.Color{}).Style(s.Margin(1, 0, 0, 0))
 						})
 					})
 				})
@@ -374,7 +379,7 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 		mui.Row().Style(cardRow, s.Height(rowH+2)).Children(func() {
 			mui.Icon(func() *mui.SVG {
 				if get().Priority != PriorityNone {
-					return icons.Filled("flag")
+					return glyph("flag", 16, true)
 				}
 				return iconSVG("flag")
 			}).Style(s.Width(16), s.Height(16), s.NoShrink(true),
@@ -458,7 +463,7 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 				draft := mui.NewSignal("")
 				mui.Row().Style(cardRow, s.Height(rowH+1), s.Gap(8)).Children(func() {
 					mui.Box().Style(s.Width(m.Check), s.Align(s.Center), s.NoShrink(true)).Children(func() { Icon("plus", 16, Accent) })
-					submitOn(mui.TextInputBase(draft).Placeholder("添加子任务"), func() {
+					submitOn(mui.TextInputBase(draft).Placeholder(macBlank("添加子任务")), func() {
 						if t := strings.TrimSpace(draft.Peek()); t != "" {
 							p.OnAddSubtask(id, t)
 							draft.Set("")

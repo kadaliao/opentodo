@@ -57,7 +57,7 @@ var (
 	searchBox = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(28), s.Padding(0, 9), s.Gap(6),
 		s.Radius(8), s.Background(FieldFill), s.NoShrink(true))
 	searchInput = s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(TextPrimary), s.PlaceholderColor(TextSecondary))
-	navRow      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Padding(0, 11, 0, 10), s.Radius(8),
+	navRow      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(9), s.Padding(0, 11, 0, 10), s.Radius(8),
 		s.NoShrink(true), s.Cursor(s.CursorDefault), s.Hover(s.Background(SidebarHover)))
 	navChosen   = s.Of(s.Background(SidebarChosen), s.Hover(s.Background(SidebarChosen)))
 	navTitle    = s.Of(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextColor(TextPrimary))
@@ -82,6 +82,7 @@ func Sidebar(p SidebarProps) mui.Element {
 	var search mui.Element
 	panel := mui.Column().Style(sidebarPanel).Label("侧栏")
 	panel.Children(func() {
+		windowChrome().sidebarTop()
 		// 搜索, with its shortcut where there are keys to press it on.
 		mui.Box().Style(s.Padding(10, 10, 8, 10), s.NoShrink(true)).Children(func() {
 			mui.Row().Style(searchBox).Children(func() {
@@ -97,7 +98,7 @@ func Sidebar(p SidebarProps) mui.Element {
 		})
 		mui.Shortcut(mui.Cmd, mui.KeyF, func() { search.Focus() })
 
-		list := mui.ScrollView().Style(s.Grow(1), s.Padding(0, 10, 8, 10), s.Gap(0)).Focusable().Label("视图")
+		list := systemBars(mui.ScrollView(), 3.5).Style(s.Grow(1), s.Padding(0, 10+scrollGutter(), 8, 10), s.Gap(0)).Focusable().Label("视图")
 		list.OnKey(func(k mui.KeyEvent) bool {
 			if k.Mods != 0 || (k.Key != mui.KeyUp && k.Key != mui.KeyDown) {
 				return false
@@ -235,14 +236,14 @@ func accountFooter(a func() Account, m *Metrics, onClick func(), menu func(*mui.
 		return TextSecondary
 	}
 	mui.Row().Style(s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		row := mui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(10), s.Padding(8, 12, 12, 14), s.NoShrink(true), s.Cursor(s.CursorDefault)).
+		row := mui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Padding(8, 10, 12, 10), s.NoShrink(true), s.Cursor(s.CursorDefault)).
 			Label(func() string { return a().Title })
 		if onClick != nil {
 			row.Role(mui.RoleButton).Style(s.Hover(s.Background(SidebarHover))).OnClick(onClick)
 		}
 		row.Children(func() {
 			mui.Show(func() bool { return a().Busy }, func() {
-				mui.Spinner().Label("正在同步").Style(s.Width(18), s.Height(18), s.NoShrink(true))
+				mui.Spinner().Label("正在同步").Style(s.Width(22), s.Height(18), s.NoShrink(true))
 			}, func() {
 				mui.Icon(func() *mui.SVG {
 					switch {
@@ -252,10 +253,10 @@ func accountFooter(a func() Account, m *Metrics, onClick func(), menu func(*mui.
 						return iconSVG("cloud")
 					}
 					return iconSVG("cloud-off")
-				}).Style(s.Width(18), s.Height(18), s.NoShrink(true), s.TextColor(red))
+				}).Style(s.Width(22), s.Height(18), s.NoShrink(true), s.TextColor(red))
 			})
 			mui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-				mui.Text(func() string { return a().Title }).Style(s.FontSize(m.Body), s.FontWeight(s.Medium), s.TextColor(TextPrimary), s.SingleLine(true))
+				mui.Text(func() string { return a().Title }).Style(s.FontSize(m.Body), s.TextColor(TextPrimary), s.SingleLine(true))
 				mui.Text(func() string { return a().Subtitle }).Style(s.FontSize(m.Caption), s.TextColor(red), s.SingleLine(true))
 			})
 		})

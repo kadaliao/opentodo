@@ -164,4 +164,8 @@ type ShellActions struct {
 	// AddTask puts the cursor in the quick-add field: the chosen view's,
 	// or 收集箱's when the view adds none (a module, 已完成).
 	AddTask func()
+	// Settings opens 设置 on a tab: general, tasks, notifications,
+	// assistant, account, about ("" the first). The debug launch's
+	// routes use it.
+	Settings func(tab string)
 }

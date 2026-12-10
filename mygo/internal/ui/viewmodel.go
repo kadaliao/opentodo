@@ -174,6 +174,10 @@ type Plan struct {
 	Overdue string // 4 个过期 · 整理, "" when nothing is overdue
 	// Busy: the assistant is on a command; the buttons wait.
 	Busy bool
+	// SignIn, when a request can go nowhere (signed out, no service of
+	// one's own), takes the buttons' place: 登录后可以让 AI 帮你排, opening
+	// the account (Model.OpenAccount).
+	SignIn string
 }
 
 // Countdown is a countdown whose day is today, shown under the plan.

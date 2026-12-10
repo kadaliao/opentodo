@@ -18,6 +18,9 @@ mygo/
   locales/               安装程序、版本信息、.desktop 的英文名字和说明（应用本身只有中文：main.go 的 SetLanguages）
   packaging/             Windows 安装程序的补充（卸载时可选删数据）、Android 自适应图标的前景、AUR 的 PKGBUILD 模板
   scripts/               release.sh（打包发布，第 9 节）、make_icons.swift
+  scripts/mac/shot.sh    macOS 上和 Swift 版并排截图（第 11 节）
+  window.go              主窗口的选项（大小、最小尺寸），加上平台的外框（ui.WindowChrome）
+  debug_*.go             带 otdebug 标签的调试启动：临时库 + 演示数据、打开某一页、窗口藏到桌面后面（第 11 节）；不带标签时是空的
   internal/domain/       规则，纯函数：照 OpenTodoDomain 逐个文件移植，不引用 MyGo
   internal/data/         数据库、仓库、codec、同步引擎：照 OpenTodoData 移植，不引用 MyGo
   internal/fonts/        Linux 上系统没有中文字体时注册自带的“OpenTodo Han”（思源黑体简体的子集，han.otf，OFL，见 OFL.txt；scripts/linux/han-font.sh 重新生成）
@@ -85,7 +88,11 @@ mygo/
     phone_system.go      手机上和系统有关的：键盘弹出时藏标签栏、系统字体大小经整体缩放跟上、菜单画在窗口里
     restore.go           Android 在后台结束应用后再打开时回到原处（标签、层级、视图、任务）
     timeline*.go         时间线：工具栏、顶上的日子、底下的格子和现在的红线（timeline.go），泳道、任务条、无日期、新建面板（_lanes）
-    icons/               Lucide 图标（SVG）、`sf:<名字>` 到 Lucide 的对照、清单图标选择器的分类
+    icons/               Lucide 图标（SVG）、`sf:<名字>` 到 Lucide 的对照、清单图标选择器的分类；Mac 上的 SF Symbols（sf*.go：系统画、转成 SVG，Lucide 名字到 SF 名字的对照在 sf_names.go）
+    symbols.go           所有图标都经过 glyph：Mac 上是 SF Symbols，别处和系统没有的是 Lucide
+    mac_window.go        Mac 的窗口外框：隐藏标题栏、红绿灯在侧栏顶上、显示或隐藏边栏、空白处拖窗口（第 11 节）
+    mac_menu.go          Mac 的菜单栏（照 Swift 版的 AppCommands）
+    scrollers*.go        滚动条的位置：Mac 上列表右边留出滚动条的宽度，系统设成“总是显示”时画传统滚动条
 ```
 
 `domain` 和 `data` 不引用 MyGo：框架还在测试版、改动很频繁，规则和数据要能脱离它单独编、单独测。`ui` 反过来不引用 `domain` 和 `data`：它画的是 `Model`，演示数据（`demo.go`，给 `ui` 自己的测试和截图用）和真数据（`app.Live`）都给它一个 `Model`。
@@ -250,7 +257,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 定时提醒（Windows / Linux） | 同上 | 已接：数据层的 `TimerReminderBackend`（`reminder_timer_backend.go`）：应用开着时计时器到点弹（关窗口留在托盘）；待发的存在 `key_values`，应用没开、电脑睡着时到期的，下次启动或醒来时补弹一次（只补 12 小时以内的） |
 | 专注结束的通知 | 同上 | `TimerFocusEndNotifier`（`focus_end_notifier.go`），同样靠计时器 |
 | Android 桌面小组件 | 没有 | 原生模块，后做 |
-| 系统符号图标（`sf:<名字>`） | SF Symbols 只能在苹果平台用 | 已做：Swift 版图标选择器里的每个符号都对应到 Lucide（`icons/icons.go`），对应不上的画通用的清单图标 |
+| 系统符号图标（`sf:<名字>`） | SF Symbols 只能在苹果平台用 | 已做：Swift 版图标选择器里的每个符号都对应到 Lucide（`icons/icons.go`），对应不上的画通用的清单图标；Mac 上直接用系统的 SF Symbols（第 11 节） |
 
 ### Android 上应用没运行时的提醒（已做，2026-12-09 在模拟器上验证过）
 
@@ -555,3 +562,34 @@ keytool -genkeypair -keystore ~/.config/opentodo/upload.jks -storetype PKCS12 \
 不在依赖里、桌面一般都有的：Secret Service（GNOME 密钥环、KWallet；没有时登录状态存在库里并说明）、通知服务、StatusNotifierWatcher（KDE 和多数面板有，GNOME 要 AppIndicator 扩展；没有时关窗口就退出）、Wayland 上全局快捷键要的 GlobalShortcuts 门户。Debian 12、Ubuntu 22.04 的 GTK 太旧，装不上。
 
 **看到了没修的**：没有合成器时弹出菜单四周有一圈黑边（xfwm4 关了合成，GTK 的阴影画不出来）；开机启动的桌面文件 `Exec` 是程序的绝对路径、没有 `Icon`（MyGo 写的）；没有 Secret Service 时“设置 › AI 助手”说的是“钥匙串”（Swift 版的话）；两个进程同时开同一个库时彼此看不到对方刚写的，要等下次读库或同步。
+
+## 11. macOS 上的样子
+
+MyGo 版不在 Mac 上发布，但在 Mac 上开发和看截图，所以 Mac 上要和 Swift 版的 Mac 应用看起来一样。和 Windows、Linux 共用的部分（间距、字号、控件的样子）直接改在共用代码里，三个平台一起变；只有 Mac 才有的放在下面这些地方，别的平台上不生效：
+
+- **窗口**（`ui.WindowChrome`、`internal/ui/mac_window.go`）：隐藏标题栏，红绿灯放进侧栏顶上（中心离左边、上边 26pt，和 Swift 版一样）。侧栏从窗口顶部开始，顶上 35pt 高的一行放红绿灯和“显示或隐藏边栏”（⌃⌘S）。边栏藏起来时，列表的标题栏给红绿灯让出位置，按钮也移过去。侧栏顶行、各页标题栏的空白处可以拖动窗口。全屏时红绿灯不见，那一行也收起来（`TitleBar` 是零）。
+- **菜单栏**（`mac_menu.go`）：OpenTodo（关于、设置… ⌘,、隐藏、退出）、文件（新建任务 ⌘N、新建清单… ⇧⌘N）、编辑（撤销到全选用系统的，加上 AI 助手 ⌘K）、显示（显示或隐藏边栏 ⌃⌘S、全屏幕）、前往（今天 / 明天 / 最近7天 / 收集箱 ⇧⌘1–4、已完成、垃圾桶）、窗口。菜单作用在最后打开的主窗口上。Mac 上列表标题栏没有 ✦，和 Swift 版一样从 编辑 › AI 助手进。
+- **图标**（`symbols.go`、`icons/sf*.go`）：用 Swift 版写的那个 SF Symbol。做法是 AppKit 按 2 倍画成位图，按透明度转成 SVG（每行连续的点合成一个矩形，`currentColor` 上色），缓存起来。比格子大的符号，四边用负的外边距伸出去，排版上仍然只占格子那么大（SwiftUI 也是这样）。系统没有这个符号时画 Lucide。
+- **滚动条**：Mac 上列表、侧栏右边留出 17pt（Swift 版的 List 也留了这么宽）。系统设成“总是显示滚动条”时，画系统那样的传统滚动条。
+
+**和 Swift 版对照**：`mygo/scripts/mac/shot.sh` 编一个带 `otdebug` 标签的应用，叫 `OpenTodo MyGo Shots.app`，包名是 `com.liaoxingyi.opentodo.mygo.shots`，不会和正式版、预览版搞混。它用 `open -g` 在后台启动，不抢前台，用临时库、Swift 版的演示数据（`internal/app/demo_seed.go`，同一个“今天”和时间），打开一页，用 `screencapture -l<窗口号>` 截图，然后退出。窗口放在桌面后面（`debug_hide_darwin.go`：窗口层级放到桌面以下，`occlusionState` 一直报“可见”，不然 AppKit 会停掉画面），屏幕上看不到。
+
+```sh
+mygo/scripts/mac/shot.sh today out.png                    # 一张
+mygo/scripts/mac/shot.sh --pair task:report out/task      # Swift|MyGo 并排：out/task-{swift,mygo,pair}.png
+OT_APPEARANCE=dark OT_WINDOW_SIZE=1180x760 mygo/scripts/mac/shot.sh --pair calendar:month out/cal
+```
+
+页面路由和 Swift 版的 `-OTOpen` 一样：`today`、`list:work`、`task:report`、`calendar:month|week|day`、`board:list:work`、`timeline:list:work`、`focus`、`habits`、`countdowns`、`matrix`、`search`、`assistant`、`settings:<分页>`（`internal/app/debug_open.go`）。Swift 版那边截设置要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`，因为它的设置是单独的窗口。
+
+**对不上的**（框架或截图造成的，不是漏做）：
+
+- 截图里红绿灯是灰的，开关、选中的分段控件颜色也淡一些：窗口在后台、不是活动窗口时 AppKit 就这样画。Swift 版的截图工具会把窗口拿到前面，这里不拿。
+- 侧栏没有毛玻璃（vibrancy）：MyGo 的侧栏是一块不透明的颜色。Swift 版侧栏上的彩色图标经过 vibrancy 会稍暗一点（橙色 E17211 对 FF8D28）。
+- 灰色要深一两级（215→209、235→232）：MyGo 的画面按 sRGB 标注，Swift 版按显示器的色彩空间画，同一个数值显示出来不一样。
+- 工具栏的按钮：MyGo 画的是玻璃胶囊，样子接近 macOS 26 的工具栏，但不是系统的 NSToolbar，没有“自定工具栏”，也不会随窗口宽度收进 » 菜单。
+- 设置是主窗口上的对话框，不是单独的窗口：MyGo 的第二个窗口要整套视图再开一份（账号、同步的状态都在主窗口的 `Live` 上）。分页和内容一样，Mac 上分页栏用的是 SF Symbols。
+- 菜单项不会按当前状态变灰（MyGo 的菜单项没有动态的 enabled）。所以“任务”“清单”两个菜单（完成、改日期、优先级、删除…）没有加：这些要看有没有选中任务。它们的快捷键照样能用（`keys.go`）。
+- Swift 版日历打开时侧栏下面有一个小月历，MyGo 版没有（是功能上的差别，不是样式）。时间线的“无日期”托盘、日/周/月分段，也跟着 MyGo 版的时间线现有的样子走。
+
+**Windows、Linux 上要同样的布局**：MyGo 在这两个平台上也支持 `TitleBarHidden`，`TitleBar()` 给出右上角窗口按钮占的位置。照 `mac_window.go` 的做法，把侧栏顶行换成“左边空、右边让出 `TitleBar().Right`”就行。不过 Linux 上要自己画最小化、关闭按钮（GNOME 以外的窗口管理器不一定画），窗口阴影和边框缩放也要自己处理，所以这次没做。

@@ -68,9 +68,9 @@ func FocusView(p FocusProps) mui.Element {
 func (fv *focusView) main() {
 	fm := fv.fm
 	effBar(fv.phone, nil, func() { effTitle(fv.e, "focus", "专注", fv.phone) }, func() {
-		barButton("专注记录", "history", fv.phone, func() { fv.page.Set("records") })
+		barButton("专注记录", macIcon("list.bullet.rectangle", "history"), fv.phone, func() { fv.page.Set("records") })
 		barButton("专注设置", "settings", fv.phone, func() { fv.page.Set("settings") })
-		barButton("统计", "chart-column", fv.phone, func() { fv.page.Set("stats") })
+		barButton("统计", macIcon("chart.bar.xaxis", "chart-column"), fv.phone, func() { fv.page.Set("stats") })
 	})
 	effPage(fv.phone, 560, func() {
 		mui.Column().Style(s.Align(s.Center), s.Gap(24), s.NoShrink(true), s.Padding(4, 0, 0, 0)).Children(func() {
@@ -87,8 +87,11 @@ func (fv *focusView) main() {
 					fm.SetStopwatch(on)
 				}
 			})
-			segments("模式", mode, []string{"pomodoro", "stopwatch"}, []string{"番茄", "正计时"}).FillEqually().
-				Disabled(func() bool { return !fm.Timer().Idle }).Style(s.Width(240))
+			seg := segments("模式", mode, []string{"pomodoro", "stopwatch"}, []string{"番茄", "正计时"})
+			seg.Disabled(func() bool { return !fm.Timer().Idle })
+			if fv.phone {
+				seg.FillEqually().Style(s.Width(240))
+			}
 			fv.ring()
 			fv.controls()
 			mui.Show(func() bool { return !fm.Timer().Stopwatch }, fv.cycleDots)
@@ -107,8 +110,16 @@ func (fv *focusView) main() {
 	})
 }
 
-// linkButton is a word in the accent colour that does something.
+// linkButton is a small button that does something: on a computer the
+// Mac's push button (grey, as the Swift app's plain Button there), on a
+// phone a word in the accent colour.
 func linkButton(label string, m *Metrics, onClick func()) mui.Element {
+	if m != Phone {
+		return mui.ButtonBase().Label(label).OnClick(onClick).
+			Style(s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(0.6)), s.Height(22), s.Padding(0, 10), s.Radius(11), s.Align(s.Center),
+				s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.12))), s.Hover(s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.1), s.RGBA(255, 255, 255, 0.16))))).
+			Children(func() { mui.Text(label).Style(s.FontSize(m.Sub+1), s.TextColor(TextPrimary), s.NoWrap(true)) })
+	}
 	return mui.ButtonBase().Label(label).OnClick(onClick).
 		Style(s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(0.6)), s.Padding(4, 0)).
 		Children(func() { mui.Text(label).Style(s.FontSize(m.Sub+1), s.TextColor(Accent), s.NoWrap(true)) })
@@ -149,7 +160,7 @@ func (fv *focusView) ring() {
 	mui.OnCleanup(stop)
 
 	view := mui.NewMemoFunc(func() FocusRingView { return fm.Ring(now.Get()) }, nil)
-	size := float32(300)
+	size := float32(330)
 	if fv.phone {
 		size = 290
 	}
@@ -236,9 +247,10 @@ func (fv *focusView) controls() {
 }
 
 func (fv *focusView) control(c FocusControl, main bool) {
-	h := float32(40)
+	// A computer's: the Mac's large prominent button.
+	h, fs, minMain, minOther := float32(28), float32(13), float32(148), float32(96)
 	if fv.phone {
-		h = 48
+		h, fs, minMain, minOther = 48, 15, 140, 100
 	}
 	fg := TextPrimary
 	b := mui.ButtonBase().Label(c.Title).OnClick(func() {
@@ -251,12 +263,12 @@ func (fv *focusView) control(c FocusControl, main bool) {
 		s.Padding(0, 20), s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(0.7)), s.NoShrink(true))
 	if main {
 		fg = TextOnAccent
-		b.Style(s.MinWidth(140), s.Background(Accent))
+		b.Style(s.MinWidth(minMain), s.Background(Accent))
 	} else {
 		if c.ID == "abandon" {
 			fg = TintRed
 		}
-		b.Style(s.MinWidth(100), s.Background(FieldFill))
+		b.Style(s.MinWidth(minOther), s.Background(FieldFill))
 	}
 	b.Children(func() {
 		switch c.Icon {
@@ -265,7 +277,7 @@ func (fv *focusView) control(c FocusControl, main bool) {
 		default:
 			Icon(c.Icon, 16, fg)
 		}
-		mui.Text(c.Title).Style(s.FontSize(15), s.FontWeight(s.Medium), s.TextColor(fg), s.NoWrap(true))
+		mui.Text(c.Title).Style(s.FontSize(fs), s.FontWeight(s.Medium), s.TextColor(fg), s.NoWrap(true))
 	})
 }
 

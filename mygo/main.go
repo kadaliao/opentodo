@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"log"
 	"path/filepath"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
@@ -39,6 +40,11 @@ func main() {
 	// A Linux system without a font for Chinese draws none of it: the
 	// bundled one then (internal/fonts).
 	fonts.Ensure()
+	// A build with the otdebug tag launched with -OTDatabasePath: the
+	// debug launch, for screenshots (debug_launch.go).
+	if debugMain() {
+		return
+	}
 	ctx := context.Background()
 
 	// The database lives in the app's per-user data directory (its own,
@@ -122,25 +128,23 @@ func main() {
 	places := ui.NewPlaces(nil)
 	mygo.App.OnSaveState(places.Save)
 
+	// A Mac's menu bar, as the Swift app's (internal/ui/mac_menu.go).
+	if runtime.GOOS == "darwin" {
+		mygo.App.SetMenu(ui.MacMenu())
+	}
 	mygo.App.WhenReady(func() {
 		places.Restore(mygo.App.RestoredState())
-		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "OpenTodo",
-			Width:     1100,
-			Height:    720,
-			MinWidth:  360,
-			MinHeight: 480,
-			StateKey:  "main",
-			Hidden:    desk != nil && desk.StartsHidden(mygo.App.WasOpenedAtLogin()),
-			Content: mui.View(func() {
-				// The end of a focus or a break is a notification too,
-				// posted as the reminders are (and no more once they stop).
-				app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, TokensInDatabase: app.TokensInDatabase(tokens), Version: cfg.Version,
-					Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places,
-					FocusSound: app.PlayFocusChime(reminders.Quiet),
-					AI:         app.AIOptions{Keys: aiKeys}, Updates: updates})
-			}),
+		opts := mainWindowOptions()
+		opts.Hidden = desk != nil && desk.StartsHidden(mygo.App.WasOpenedAtLogin())
+		opts.Content = mui.View(func() {
+			// The end of a focus or a break is a notification too,
+			// posted as the reminders are (and no more once they stop).
+			app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, TokensInDatabase: app.TokensInDatabase(tokens), Version: cfg.Version,
+				Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places,
+				FocusSound: app.PlayFocusChime(reminders.Quiet),
+				AI:         app.AIOptions{Keys: aiKeys}, Updates: updates})
 		})
+		win := mygo.NewWindow(opts)
 		if desk != nil {
 			desk.Attach(app.MyGoWindow{W: win})
 			win.OnClose(func(e *mygo.CloseEvent) {

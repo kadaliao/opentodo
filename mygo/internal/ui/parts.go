@@ -8,19 +8,19 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
-
-	"github.com/kadaliao/opentodo/mygo/internal/ui/icons"
 )
 
 // Icon shows the Lucide icon called name, size DIPs square, in color (the
 // text's colour when color is the zero Color).
 func Icon(name string, size float32, color s.Color) mui.Element {
-	return mui.Icon(icons.Get(name)).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.TextColor(color))
+	svg, box := glyphBox(name, size, false)
+	return mui.Icon(svg).Style(s.Width(box), s.Height(box), s.NoShrink(true), s.TextColor(color), overhang(box, size))
 }
 
 // FilledIcon is Icon with the shapes filled, as SF Symbols' .fill.
 func FilledIcon(name string, size float32, color s.Color) mui.Element {
-	return mui.Icon(icons.Filled(name)).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.TextColor(color))
+	svg, box := glyphBox(name, size, true)
+	return mui.Icon(svg).Style(s.Width(box), s.Height(box), s.NoShrink(true), s.TextColor(color), overhang(box, size))
 }
 
 // NavIcon is the icon of a view (ViewIcon.plain): the emoji when there is
@@ -96,6 +96,10 @@ var (
 	plainButton = s.Of(s.Gap(4), s.Pressed(s.Opacity(0.6)), s.Cursor(s.CursorPointer))
 	// The round buttons of the list's toolbar (the Mac's glass buttons,
 	// flat here).
+	// inGroup is a round button in a capsule of them (effBar): no glass of
+	// its own.
+	inGroup = s.Of(s.Background(s.Color{}), s.BorderWidth(0), s.Shadow(s.BoxShadow{}),
+		s.Hover(s.Background(RowHover)), s.Pressed(s.Background(RowHover), s.Opacity(0.8)))
 	roundButton = s.Of(s.Height(36), s.MinWidth(36), s.Padding(0, 10), s.Radius(18), s.Gap(4),
 		s.Background(ButtonFill), s.BorderWidth(1), s.BorderColor(s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.08))),
 		s.Shadow(s.BoxShadow{Y: 1, Blur: 6, Color: s.RGBA(0, 0, 0, 0.08)}),
@@ -116,6 +120,9 @@ func PlainButton(label string, onClick func(), fn func()) mui.Element {
 // RoundButton is a round button of the list's toolbar.
 func RoundButton(label string, onClick func(), fn func()) mui.Element {
 	b := mui.ButtonBase().Label(label).Tooltip(label).Style(roundButton).Children(fn)
+	if barGroup > 0 {
+		b.Style(inGroup)
+	}
 	if onClick != nil {
 		b.OnClick(onClick)
 	}
@@ -140,5 +147,9 @@ func shortcutHint(key string) string {
 	return "Ctrl+" + key
 }
 
-// iconSVG is the icon called name, for ui.Icon given a function.
-func iconSVG(name string) *mui.SVG { return icons.Get(name) }
+// iconSVG is the icon called name, for ui.Icon given a function, in a
+// box of 16.
+func iconSVG(name string) *mui.SVG { return glyph(name, 16, false) }
+
+// iconSVGAt is iconSVG for a box size DIPs square.
+func iconSVGAt(name string, size float32) *mui.SVG { return glyph(name, size, false) }

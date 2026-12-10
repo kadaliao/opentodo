@@ -79,6 +79,8 @@ type shellState struct {
 	// focusAdd puts the cursor in the quick-add field of the list showing
 	// (TaskListProps.FocusAdd).
 	focusAdd func()
+	// chrome is the Mac window's (mac_window.go), nil elsewhere.
+	chrome *chrome
 }
 
 // Shell is the main window's content, showing m.
@@ -112,10 +114,12 @@ func Shell(m *Model) mui.Element {
 		m.Current.Set(id)
 	})
 	if a := m.Actions; a != nil {
-		a.Open, a.AddTask = st.reveal, st.addTask
-		mui.OnCleanup(func() { a.Open, a.AddTask = nil, nil })
+		a.Open, a.AddTask, a.Settings = st.reveal, st.addTask, st.openSettings
+		mui.OnCleanup(func() { a.Open, a.AddTask, a.Settings = nil, nil, nil })
 	}
 
+	st.chrome = newChrome()
+	st.takeMenu() // mac_menu.go
 	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(WindowBackground), s.TextColor(TextPrimary))
 	root.Children(func() {
 		mui.DynamicOn(mode.Get, func(l layout) {
@@ -255,7 +259,7 @@ func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
 }
 
 func (st *shellState) sidebar(m *Metrics) {
-	Sidebar(st.sidebarProps(m, nil))
+	mui.Show(st.chrome.sidebarShown, func() { Sidebar(st.sidebarProps(m, nil)) })
 }
 
 func (st *shellState) list(m *Metrics, phone bool, onOpen, onBack func()) mui.Element {
