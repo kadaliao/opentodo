@@ -79,6 +79,30 @@ func ruleSummary(_ rule: FilterRule) -> String {
 enum MatrixStyle {
     static func tint(_ i: Int) -> Color { [Color.red, .orange, .blue, .green][i % 4] }
     static func symbol(_ i: Int) -> String { ["\(i + 1).circle.fill"][0] }
+
+    /// How much of its tint a quadrant's block is washed with, over the
+    /// card colour: enough that the four tell apart at a glance, little
+    /// enough that the rows' text keeps its contrast. A target of a drag
+    /// takes more.
+    static func fillOpacity(dark: Bool, targeted: Bool = false) -> Double {
+        switch (dark, targeted) {
+        case (false, false): 0.10
+        case (false, true): 0.18
+        case (true, false): 0.12
+        case (true, true): 0.22
+        }
+    }
+
+    /// The block's edge, a hairline of its tint, so it stands off the page
+    /// and the block beside it.
+    static func edgeOpacity(dark: Bool) -> Double { dark ? 0.3 : 0.26 }
+
+    /// The quadrant's name in its tint: deepened in light mode (orange and
+    /// green most, they are the lightest) so it reads on the washed block,
+    /// lifted a little in dark mode.
+    static func title(_ i: Int, dark: Bool) -> Color {
+        dark ? tint(i).mix(with: .white, by: 0.1) : tint(i).mix(with: .black, by: [0.12, 0.24, 0.12, 0.3][i % 4])
+    }
 }
 
 func priorityTint(_ p: Priority) -> Color {

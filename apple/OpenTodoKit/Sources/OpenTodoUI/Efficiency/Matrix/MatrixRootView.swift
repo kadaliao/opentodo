@@ -170,6 +170,7 @@ struct MatrixRowActions {
 
 struct MatrixBlock: View {
     @Environment(\.uiScale) private var s
+    @Environment(\.colorScheme) private var scheme
     var cell: MatrixCell
     var prefs: MatrixPrefs
     var now: LocalDateTime
@@ -182,6 +183,7 @@ struct MatrixBlock: View {
     @State private var newTitle = ""
 
     private var tint: Color { MatrixStyle.tint(cell.index) }
+    private var dark: Bool { scheme == .dark }
 
     /// Mac: the ≡ shows while the pointer is over a row; iPad: always.
     #if os(macOS)
@@ -196,6 +198,7 @@ struct MatrixBlock: View {
                 HStack(spacing: 6 * s) {
                     Image(systemName: MatrixStyle.symbol(cell.index)).foregroundStyle(tint)
                     Text(cell.name).font(compact ? Font.ui(.subheadline, weight: .semibold, scale: s) : Font.ui(.headline, scale: s)).lineLimit(1)
+                        .foregroundStyle(MatrixStyle.title(cell.index, dark: dark))
                     Spacer(minLength: 4)
                     Text("\(cell.tasks.count)").uiFont(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                     Image(systemName: "chevron.right").uiFont(.caption, weight: .semibold).foregroundStyle(.tertiary)
@@ -252,11 +255,18 @@ struct MatrixBlock: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.cardBackground, in: .rect(cornerRadius: 14))
+        // A wash of the quadrant's colour over the card, with a hairline
+        // of it round the edge; a task dragged over it deepens the wash and
+        // draws the edge in full.
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14).fill(Color.cardBackground)
+                RoundedRectangle(cornerRadius: 14).fill(tint.opacity(MatrixStyle.fillOpacity(dark: dark, targeted: targeted)))
+            }
+        }
         .overlay {
             RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(tint, lineWidth: 2)
-                .opacity(targeted ? 1 : 0)
+                .strokeBorder(tint.opacity(targeted ? 1 : MatrixStyle.edgeOpacity(dark: dark)), lineWidth: targeted ? 2.5 : 1)
         }
         .clipShape(.rect(cornerRadius: 14))
         .dropDestination(for: String.self) { ids, _ in
@@ -372,6 +382,7 @@ struct MatrixTaskMenu: View {
 /// One quadrant as a whole page (a phone, or "show all").
 struct MatrixQuadrantPage: View {
     @Environment(\.uiScale) private var s
+    @Environment(\.colorScheme) private var scheme
     var cell: MatrixCell
     var prefs: MatrixPrefs
     var now: LocalDateTime
@@ -424,6 +435,28 @@ struct MatrixQuadrantPage: View {
         }
         .reorderScrollLock()
         .toolbar {
+            // The quadrant's number in its colour by the title (the grid's
+            // blocks wear it the same way); on iOS the inline title is
+            // the number and the name, the name in the colour too.
+            #if os(macOS)
+            ToolbarItem(placement: .navigation) {
+                Image(systemName: MatrixStyle.symbol(cell.index))
+                    .uiFont(.title3)
+                    .foregroundStyle(tint)
+                    .accessibilityHidden(true)
+            }
+            .sharedBackgroundVisibility(.hidden)
+            #else
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 6 * s) {
+                    Image(systemName: MatrixStyle.symbol(cell.index)).foregroundStyle(tint)
+                    Text(cell.name).foregroundStyle(MatrixStyle.title(cell.index, dark: scheme == .dark)).lineLimit(1)
+                }
+                .uiFont(.headline)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+            }
+            #endif
             if cell.tasks.count > 1 || sorting {
                 ToolbarItem(placement: .primaryAction) {
                     Button(sorting ? "完成" : "排序") { sorting.toggle() }
