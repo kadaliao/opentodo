@@ -21,6 +21,7 @@ package ui
 // matrix_order.go.
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -84,6 +85,69 @@ type MatrixQuadrant struct {
 
 // matrixTints are the quadrants' colours, by position (MatrixStyle.tint).
 var matrixTints = []s.Color{TintRed, TintOrange, TintBlue, TintGreen}
+
+// The quadrants' tints as hex, light and dark (the Tint* pairs), to work
+// out the blocks' colours from.
+var matrixTintHex = [4][2]string{{"#FF383C", "#FF4245"}, {"#FF8D28", "#FF9230"}, {"#0088FF", "#0091FF"}, {"#34C759", "#30D158"}}
+
+// A block is washed with its tint over the card colour (MatrixStyle.
+// fillOpacity): 10% light, 12% dark, more under a dragged task (18%,
+// 22%); its edge is a hairline of the tint (26% light, 30% dark) over the
+// wash. Its name is the tint deepened toward black in light mode (orange
+// and green most) and lifted toward white in dark (MatrixStyle.title).
+const (
+	matrixWashLight, matrixWashDark         = 0.10, 0.12
+	matrixWashLightOver, matrixWashDarkOver = 0.18, 0.22
+	matrixEdgeLight, matrixEdgeDark         = 0.26, 0.30
+)
+
+var matrixTitleDeepen = [4]float64{0.12, 0.24, 0.12, 0.30}
+
+// matrixLook is a quadrant's colours on a block: the wash, the wash under a
+// dragged task, the edge, the name.
+type matrixLook struct{ wash, over, edge, title s.Color }
+
+// matrixLooks are the four quadrants' colours on a computer's panel
+// (PanelFill) and on a phone's card (CardFill).
+var matrixLooks = func() (out [2][4]matrixLook) {
+	bases := [2][2]string{{"#FFFFFF", "#1E1E1E"}, {"#F7F7F7", "#2B2B2B"}}
+	for k, base := range bases {
+		for i, tint := range matrixTintHex {
+			wl, wd := mixHex(base[0], tint[0], matrixWashLight), mixHex(base[1], tint[1], matrixWashDark)
+			out[k][i] = matrixLook{
+				wash:  s.LightDark(s.Hex(wl), s.Hex(wd)),
+				over:  s.LightDark(s.Hex(mixHex(base[0], tint[0], matrixWashLightOver)), s.Hex(mixHex(base[1], tint[1], matrixWashDarkOver))),
+				edge:  s.LightDark(s.Hex(mixHex(wl, tint[0], matrixEdgeLight)), s.Hex(mixHex(wd, tint[1], matrixEdgeDark))),
+				title: s.LightDark(s.Hex(mixHex(tint[0], "#000000", matrixTitleDeepen[i])), s.Hex(mixHex(tint[1], "#FFFFFF", 0.1))),
+			}
+		}
+	}
+	return out
+}()
+
+// matrixLookOf is quadrant i's colours, on a phone's card or a computer's
+// panel.
+func matrixLookOf(i int, phone bool) matrixLook {
+	k := 0
+	if phone {
+		k = 1
+	}
+	return matrixLooks[k][i%4]
+}
+
+// mixHex is colour a with fraction t of colour b laid over it ("#RRGGBB").
+func mixHex(a, b string, t float64) string {
+	ch := func(h string, n int) float64 {
+		v, _ := strconv.ParseUint(h[1+2*n:3+2*n], 16, 8)
+		return float64(v)
+	}
+	out := "#"
+	for n := 0; n < 3; n++ {
+		v := ch(a, n)*(1-t) + ch(b, n)*t
+		out += fmt.Sprintf("%02X", int(v+0.5))
+	}
+	return out
+}
 
 // priorityLabels are the rule editor's chips, highest first.
 var priorityLabels = []struct {
@@ -204,26 +268,33 @@ func (mv *matrixView) grid() {
 // the field adding one (on a computer); a task dragged here moves here.
 func (mv *matrixView) block(i int) {
 	tint := matrixTints[i%4]
+	look := matrixLookOf(i, mv.phone)
 	cell := mui.NewMemoFunc(func() MatrixCell { return mv.cell(i) }, matrixCellEqual)
 	over := mui.NewSignal(false)
 	pad := float32(14)
 	if mv.phone {
 		pad = 10
 	}
-	b := mui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.Radius(14), s.Background(panelFill(mv.phone)),
+	// A wash of the quadrant's colour with a hairline of it round the
+	// edge; a task dragged over it deepens the wash and draws the edge in
+	// full.
+	b := mui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.Radius(14),
+		s.Background(func() s.Color {
+			if over.Get() {
+				return look.over
+			}
+			return look.wash
+		}),
 		s.Overflow(s.Clip), s.BorderWidth(func() float32 {
 			if over.Get() {
-				return 2
+				return 2.5
 			}
-			if mv.phone {
-				return 1
-			}
-			return 0
+			return 1
 		}), s.BorderColor(func() s.Color {
 			if over.Get() {
 				return tint
 			}
-			return SidebarBorder
+			return look.edge
 		}))
 	ids := mui.NewMemoFunc(func() []string {
 		var out []string
@@ -280,7 +351,7 @@ func (mv *matrixView) block(i int) {
 				nameSize, weight = mv.met.Sub, s.Semibold
 			}
 			mui.Text(func() string { return cell.Get().Name }).Style(s.FontSize(nameSize), s.FontWeight(weight),
-				s.TextColor(TextPrimary), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+				s.TextColor(look.title), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 			mui.Spacer()
 			mui.Text(func() string { return strconv.Itoa(len(cell.Get().Tasks)) }).Style(s.FontSize(mv.met.Sub+1), s.TextColor(TextSecondary))
 			Icon("chevron-right", mv.met.Caption+2, TextTertiary)
@@ -499,7 +570,15 @@ func (mv *matrixView) quadrantPage(i int) {
 	sorting := mui.NewSignal(false)
 	ord := newMatrixOrder(i, ids.Get, true)
 	effBar(mv.phone, func() { mv.page.Set(-1) }, func() {
-		pageTitle(func() string { return cell.Get().Name }, mv.met)
+		// The quadrant's number in its colour before the name; on a phone
+		// the name in the colour too (MatrixQuadrantPage's toolbar).
+		if mv.phone {
+			quadrantNumber(i, tint, 24)
+			pageTitle(func() string { return cell.Get().Name }, mv.met).Style(s.TextColor(matrixLookOf(i, true).title), s.Margin(0, 0, 0, 4))
+		} else {
+			quadrantNumber(i, tint, 20)
+			pageTitle(func() string { return cell.Get().Name }, mv.met)
+		}
 	}, func() {
 		if mv.mx.Reorder == nil {
 			return
