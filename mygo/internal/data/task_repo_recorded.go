@@ -24,7 +24,9 @@
 // changes back only while it still holds what the write left there; fields
 // changed since are left alone and reported. A row that is gone after we
 // deleted it is inserted again (keeping its createdAt and serverVersion, as
-// EfficiencyRepo.InsertAll does). A row the write made gets a tombstone,
+// EfficiencyRepo.InsertAll does); so is one whose id was used again after
+// that and is deleted once more (a check-in taken back, purged, checked in
+// again, and that undone too). A row the write made gets a tombstone,
 // unless it was changed since — and a list the write made stays when it
 // holds other tasks. Every row put back is stamped and marked dirty, so the
 // undo syncs like any other write.

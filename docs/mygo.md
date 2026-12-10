@@ -135,7 +135,7 @@ mygo/
 - **读**：习惯、打卡、专注记录、倒数日和任务在同一个读事务里读（`Live.read` 里 `data.ReadEfficiencyData`），放进快照旁边的另一个信号（`Live.effData`）；各模块的页都是它上面的 memo。**写**全部经 `data.EfficiencyRepo` 在工作协程上做（`Live.write`），不另开查询。
 - **开关**：`LocalSettings` 的功能模块开关（设置 › 通用 › 功能模块）。`app.modulesWithScreens` 是有页面的模块，四个都在了。启动时和同步带来第一批记录时，已经在用的模块自动打开（`app.AdoptModules`，`main.go` 在放欢迎清单之前调）。侧栏在“日历”下面列开着的模块，带一个字（习惯“2/5”、专注不空闲时的状态、倒数日到了那天的“今天”）；手机上开着一两个模块时各占一个标签，三个以上合成一个“效率”标签，标题点开换模块。正在看的模块被关掉，回到任务。
 - **路由**：`EfficiencyModel.Route` 让窗口显示某个模块的某页（`detail:<id>`、`new`、`quadrant:<n>`……），模块的页面起来时用 `takePage` 接走。
-- **专注的计时器**是 `data.FocusTimerStore`：`Options.Focus` 给的，或者 `Live` 在工作协程上自己建一个（存在 `LocalSettings` 里，重开应用接着走）。它自己每秒看一次表、把跑完的番茄记下来；变了就经 `Subscribe` 排一次 `Post`，在界面线程上换掉 `efficiency.timer` 信号。界面上的操作（开始、暂停、放弃……）在工作协程上 `store.Change`，产生的记录用 `SaveFocusSession` 存。结束时的系统通知走 `data.NewTimerFocusEndNotifier`，它的 `post` 是 `Options.PostFocusEnd`；没给就不发。`main.go` 给的是 `Reminders.PostFocusEnd`：和提醒同一个发通知的函数（MyGo 的 `NewNotification`，安卓也是它，所以只在应用开着时弹），`Reminders.Stop()`（应用退出、关库之前）以后就不再发。点这条通知和点提醒一样把窗口叫到前面。
+- **专注的计时器**是 `data.FocusTimerStore`：`Options.Focus` 给的，或者 `Live` 在工作协程上自己建一个（存在 `LocalSettings` 里，重开应用接着走）。它自己每秒看一次表、把跑完的番茄记下来；变了就经 `Subscribe` 排一次 `Post`，在界面线程上换掉 `efficiency.timer` 信号。界面上的操作（开始、暂停、放弃……）在工作协程上 `store.Change`，产生的记录用 `SaveFocusSession` 存。休息走完时 `Tick` 不记录什么，但计时器照样变（没开自动开始：空闲、下一个是专注，番茄数不变；开了：下一个番茄从休息结束那一刻开始），`CatchUp` 保留、存下、通知订阅者，不响提示音，也不动已排好的通知（休息结束那条正该弹出，`unbooked`）；启动时补算的也一样。以前照 Swift 把这一下丢掉，休息走完后一直显示“休息中”，2026-12-10 两边一起修了。结束时的系统通知走 `data.NewTimerFocusEndNotifier`，它的 `post` 是 `Options.PostFocusEnd`；没给就不发。`main.go` 给的是 `Reminders.PostFocusEnd`：和提醒同一个发通知的函数（MyGo 的 `NewNotification`，安卓也是它，所以只在应用开着时弹），`Reminders.Stop()`（应用退出、关库之前）以后就不再发。点这条通知和点提醒一样把窗口叫到前面。
 - **结束提示音**（`app/focus_sound.go`）：照 Swift 只在番茄钟跑完、记下一次专注时响（`FocusTimerStoreOptions.OnStretchEnded`；休息结束不响），“结束提示音”关着不响。声音是代码里合成的：E5 再 B5 两个音，各带一点高八度，6 毫秒起音、指数衰减，0.96 秒，用 MyGo 的 `audio.NewSound` 放（`Options.FocusSound`，`main.go` 给 `app.PlayFocusChime`；测试给一个计数的函数）。手机设成勿扰时不响：MyGo 的 `audio` 不管勿扰，所以经 alarms 插件的 `quiet` 问 `NotificationManager.currentInterruptionFilter`；Windows、Linux 读不到勿扰，总是响。
 - **每秒走的只有圆环**：计时器信号只在有事时变。圆环自己有一个 `now` 信号，只有圆环上的数字和画弧读它；计时器在走时，`After` 定到下一个整秒去改它再定下一次，停了或圆环不在了就不定。所以一秒只重画圆环，不重做整页（`ui/focus.go` 开头有说明）。
 - 四象限的移到别的象限：电脑上能拖到别的块，也有右键菜单“移到”（两样都有：`Tester.Drag` 测过拖动）；手机上只有菜单。**自定义顺序**（`ui/matrix_order.go`、`app/matrix_order.go`，照 Swift 的 `matrixReorder`）：电脑上指针在块里的行上时右端出现 ≡，按 ≡ 拖只在本象限里排（插入线），拖行的别处照旧是移到别的象限；象限的页上有“排序”（两个任务以上），点了每行都显示 ≡、行上别的都不接，鼠标和手指按住 ≡ 都能拖（≡ 自己用 `OnPointer` 加 `DragAxis` 跟着，不靠拖放），“完成”回来。第一次排就切成自定义（`MatrixPrefs.ManualOrder`），别的象限按看到的顺序写好顺序，先写顺序再存设置。
@@ -303,7 +303,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 领域：效率模块、统计 | 完成 | 习惯、专注、倒数日、四象限、今日计划、统计、收集箱猜清单、助手用的解析器；`OpenTodoDomain` 的每个 Swift 文件都有同名的 Go 文件。猜清单的置信度用 Go 的 `math.Log`，和 Swift 最多差 4 个最低位，选出的清单和顺序一样 |
 | 数据：库 | 完成 | 建表、迁移、读写事务、`key_values` |
 | 数据：codec、同步 | 完成 | 记录和表的映射、codec、账号、令牌存储（接口，系统钥匙串由应用层给）、同步引擎；集成测试对着本地编出来的服务端跑 |
-| 数据：仓库（任务、效率） | 完成 | `task_repo.go`、`efficiency_repo.go`、`focus_timer_store.go`；同一个事务里做几件事用 `repo.In(ctx, tx)`；带撤销的写入（助手用）在 `task_repo_recorded.go`、`row_diff.go`、`efficiency_repo_recorded.go` |
+| 数据：仓库（任务、效率） | 完成 | `task_repo.go`、`efficiency_repo.go`、`focus_timer_store.go`；同一个事务里做几件事用 `repo.In(ctx, tx)`；带撤销的写入（助手用）在 `task_repo_recorded.go`、`row_diff.go`、`efficiency_repo_recorded.go`（随机测试在中途同步时一半会清掉删除标记） |
 | 数据：设置、同步调度 | 完成 | `settings.go`（`LocalSettings`，含功能模块开关、四象限、专注的设置和计时器）、`sync_controller.go`（时钟可注入）、`observation.go` |
 | 界面：外壳 | 完成 | 主题、Lucide 图标、侧栏、任务列表、任务详情、宽屏三栏 / 中屏两栏 / 手机单栏 |
 | 界面：任务接真数据 | 完成 | 打开本地库；侧栏数字、清单（图标和颜色）、过滤器、标签、已完成、垃圾桶；打勾（重复任务顺延并留一条完成的副本，可撤销）、快速添加（视图的默认值、识别出的部分标色）、任务详情的各项修改、日期弹窗（日历、时间、提醒、重复）、右键菜单、垃圾桶（删除、恢复、永久删除、清空）、清单增改删（符号 / Emoji / 自定义图标、颜色）、搜索（拼音、标黄）、显示选项。没做：拖动排序（后来在“看板、时间线、拖动”里做了）；今日计划卡片见“AI 助手” |
@@ -319,6 +319,8 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 打包发布 | 准备好，没发过 | 第 9 节：`scripts/release.sh`（`--dry-run` 走通）做 Windows 安装程序和免安装版、Linux 的 tar.gz / deb / rpm / AUR、Android 每种 CPU 的 APK 和 AAB、`SHA256SUMS`、签名的更新清单；“设置 › 关于”的软件更新（Windows、Linux）；图标由脚本生成；网站下载区等 Release 里有文件才显示。Linux 的 .deb、.rpm、PKGBUILD、tar.gz + install.sh 在干净的系统里装、开、卸过（第 10 节）。没做：Windows 代码签名（要证书）、GitHub Actions 没跑过、真机上的安装和升级没试过 |
 
 ## 7. 踩过的坑
+
+- 撤销（`Restore`）比 `deletedAt` 时不能比时间：打卡的 ID 由习惯和日期算出，同步清掉删除标记以后同一天再打卡，是同一个 ID 的新行（`createdAt` 不同），它再被删（撤销那次打卡、或又取消）时的删除时间和这次写留下的对不上，以前就报“有 1 项之后改过”、打卡回不来。现在 `restoreRow` 看到“这次写删了它、现在是删除标记、`createdAt` 不同”就当成已经删掉，照写之前的样子放回去（带回 `createdAt`，`serverVersion` 用现有的）；Swift 版同时改了。任务、子任务、清单、分组、过滤器、习惯、倒数日的 ID 是新的 UUID v7，助手的写不会让它们换一行再出现（重复任务完成的副本 ID 是算出来的，但它走 `UndoRepeatCompletion`，而且删副本不是带记录的写）。
 
 - 写 Go 源码时，字符串里的 `\uXXXX` 转义可能被写文件的工具直接换成那个字符（有一次还换错了）。要保留转义就用脚本写那几行，写完 `grep` 核对。
 

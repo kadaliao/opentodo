@@ -183,6 +183,9 @@ type FocusTimerStore struct {
 	// booked and told; passing is set while a goroutine passes them on.
 	version, passed uint64
 	passing         bool
+	// unbooked is a version whose change leaves the booked notification
+	// alone (a break that ran out with nothing after it).
+	unbooked uint64
 	// ticking is set while the ticker goroutine runs.
 	ticking bool
 	// watched is the task the timer was last seen on (Swift's
@@ -332,14 +335,19 @@ func (s *FocusTimerStore) catchUp(tell bool) []domain.FocusSession {
 	s.mu.Lock()
 	t := s.timer
 	recorded := t.Tick(now)
-	if len(recorded) == 0 {
-		// As in Swift, a tick that records nothing (a break that ran out)
-		// is not kept.
+	// A break that ran out records nothing but still moves the timer on (to
+	// idle, or to the next focus with AutoStartNext): kept too.
+	if t == s.timer {
 		s.mu.Unlock()
 		return nil
 	}
 	s.timer = t
 	s.version++
+	if len(recorded) == 0 && !t.IsRunning() {
+		// Nothing runs after the break: its notification is due now, so
+		// it's left alone.
+		s.unbooked = s.version
+	}
 	s.mu.Unlock()
 	for _, session := range recorded {
 		if err := s.repo.SaveFocusSession(context.Background(), session); err != nil {
@@ -347,7 +355,7 @@ func (s *FocusTimerStore) catchUp(tell bool) []domain.FocusSession {
 		}
 	}
 	s.passOn()
-	if tell && s.onStretchEnded != nil {
+	if tell && len(recorded) > 0 && s.onStretchEnded != nil {
 		s.onStretchEnded()
 	}
 	return recorded
@@ -392,7 +400,7 @@ func (s *FocusTimerStore) passOn() {
 	}
 	s.passing = true
 	for s.passed != s.version {
-		t, version := s.timer, s.version
+		t, version, book := s.timer, s.version, s.version != s.unbooked
 		subs := slices.Collect(maps.Values(s.subs))
 		s.mu.Unlock()
 		if err := s.settings.SetFocusTimer(context.Background(), domain.Some(t)); err != nil {
@@ -401,7 +409,9 @@ func (s *FocusTimerStore) passOn() {
 		for _, fn := range subs {
 			fn()
 		}
-		s.book(t)
+		if book {
+			s.book(t)
+		}
 		s.mu.Lock()
 		s.passed = version
 	}

@@ -527,3 +527,131 @@ func TestFocusTimerStoreReportsErrors(t *testing.T) {
 	defer mu.Unlock()
 	expectTrue(t, len(errs) == 1 && errors.Is(errs[0], errNoSaving), "the failed save reported")
 }
+
+// MARK: - EfficiencySharedTimerTests: a break that runs out
+
+// count is how many bookings there were.
+func (b *bookings) count() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.list)
+}
+
+// tickerDone waits until the store's ticker has stopped, so the tick that
+// stopped it is over.
+func tickerDone(t *testing.T, s *FocusTimerStore) {
+	t.Helper()
+	eventually(t, "the ticker stopped", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !s.ticking
+	})
+}
+
+// storeOnABreak is Swift's helper of the same name: the store after a
+// pomodoro ran out (at 25) and its break started, by itself with autoStart,
+// otherwise by hand at 26. ended counts OnStretchEnded, told the changes
+// of the timer.
+func storeOnABreak(t *testing.T, f timerFixture, autoStart bool) (store *FocusTimerStore, ended, told *atomic.Int32) {
+	t.Helper()
+	fs := domain.StandardFocusSettings()
+	fs.AutoStartNext = autoStart
+	must(t, NewKeyValueFocusTimerSettings(f.db).SetFocusSettings(ctx, fs))
+	ended, told = &atomic.Int32{}, &atomic.Int32{}
+	store = f.store(t, FocusTimerStoreOptions{OnStretchEnded: func() { ended.Add(1) }})
+	store.Subscribe(func() { told.Add(1) })
+	store.Change(func(tm *domain.FocusTimer) { tm.Start(f.ms(0), domain.None[string](), domain.None[string]()) })
+	f.clock.advance(26 * time.Minute)
+	f.ticker.tick(t)
+	if !autoStart {
+		eventually(t, "the pomodoro ran out", func() bool { return store.Timer().Phase().Kind == domain.FocusIdle })
+		tickerDone(t, store)
+		store.Change(func(tm *domain.FocusTimer) { tm.StartBreak(f.ms(26)) })
+	}
+	eventually(t, "on a break", func() bool { return store.Timer().Phase() == domain.RestingPhase(domain.FocusStepShortBreak) })
+	expectEqual(t, store.Timer().CycleCount(), 1)
+	eventually(t, "the pomodoro chimed", func() bool { return ended.Load() == 1 })
+	return store, ended, told
+}
+
+// EfficiencySharedTimerTests: "a break that runs out leaves the timer ready to focus"
+func TestEfficiencySharedTimerBreakRunsOutReadyToFocus(t *testing.T) {
+	f := newTimerFixture(t)
+	store, ended, told := storeOnABreak(t, f, false)
+	bookings, tells := f.booked.count(), told.Load()
+	f.clock.advance(6 * time.Minute)
+	f.ticker.tick(t)
+	tickerDone(t, store)
+	tm := store.Timer()
+	expectTrue(t, tm.Phase().Kind == domain.FocusIdle && tm.UpNext() == domain.FocusStepFocus && tm.CycleCount() == 1 &&
+		tm.Remaining(f.ms(32)) == some(1500), "ready for the next focus, the cycle kept")
+	expectEqual(t, f.saved(t), some(tm))
+	expectTrue(t, told.Load() > tells, "subscribers told")
+	// No sound for a break, and the break's own notification, due now, is
+	// left alone.
+	expectEqual(t, ended.Load(), 1)
+	expectEqual(t, f.booked.count(), bookings)
+	again := f.store(t, FocusTimerStoreOptions{})
+	expectEqual(t, again.Timer(), tm)
+}
+
+// EfficiencySharedTimerTests: "a break that runs out starts the next focus with auto start"
+func TestEfficiencySharedTimerBreakRunsOutAutoStart(t *testing.T) {
+	f := newTimerFixture(t)
+	store, ended, told := storeOnABreak(t, f, true)
+	tells := told.Load()
+	f.clock.advance(5 * time.Minute)
+	f.ticker.tick(t)
+	eventually(t, "the next focus started", func() bool { return store.Timer().Phase().Kind == domain.FocusFocusing })
+	tm := store.Timer()
+	expectTrue(t, tm.StartedAt() == some(f.ms(30)) && tm.CycleCount() == 1, "focusing since the break's end")
+	// The new pomodoro's end is booked.
+	eventually(t, "booked", func() bool {
+		last := f.booked.last()
+		return last.end.OK && last.end.V.Equal(time.UnixMilli(f.ms(55))) && last.message == "番茄完成了，休息一下吧"
+	})
+	expectEqual(t, f.saved(t), some(tm))
+	expectTrue(t, told.Load() > tells, "subscribers told")
+	expectEqual(t, ended.Load(), 1)
+	expectEqual(t, len(focusSessionsOf(t, f.db)), 1)
+}
+
+// EfficiencySharedTimerTests: "a break that ran out while the app was closed is caught up at launch"
+func TestEfficiencySharedTimerBreakRanOutWhileClosed(t *testing.T) {
+	for _, autoStart := range []bool{false, true} {
+		name := "auto start off"
+		if autoStart {
+			name = "auto start on"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newTimerFixture(t)
+			settings := NewKeyValueFocusTimerSettings(f.db)
+			fs := domain.StandardFocusSettings()
+			fs.AutoStartNext = autoStart
+			must(t, settings.SetFocusSettings(ctx, fs))
+			tm := domain.NewFocusTimer(fs, domain.FocusPomodoro)
+			tm.Start(f.ms(0), domain.None[string](), domain.None[string]())
+			expectEqual(t, len(tm.Tick(f.ms(25))), 1)
+			if !autoStart {
+				tm.StartBreak(f.ms(25))
+			}
+			expectEqual(t, tm.Phase(), domain.RestingPhase(domain.FocusStepShortBreak))
+			must(t, settings.SetFocusTimer(ctx, some(tm)))
+			f.clock.advance(31 * time.Minute)
+
+			store := f.store(t, FocusTimerStoreOptions{})
+			got := store.Timer()
+			if autoStart {
+				expectTrue(t, got.Phase().Kind == domain.FocusFocusing && got.StartedAt() == some(f.ms(30)), "focusing since 30")
+				last := f.booked.last()
+				expectTrue(t, last.end.OK && last.end.V.Equal(time.UnixMilli(f.ms(55))), "its end booked")
+			} else {
+				expectTrue(t, got.Phase().Kind == domain.FocusIdle && got.UpNext() == domain.FocusStepFocus, "ready to focus")
+				expectEqual(t, f.booked.count(), 0)
+			}
+			expectEqual(t, got.CycleCount(), 1)
+			expectEqual(t, f.saved(t), some(got))
+			expectEqual(t, len(focusSessionsOf(t, f.db)), 0)
+		})
+	}
+}

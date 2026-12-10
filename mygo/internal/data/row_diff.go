@@ -377,6 +377,27 @@ func restoreRow[R any](w TaskTx, k *restorable[R], change RowChange[R], deleting
 		return RestoreReport{Reinserted: 1}, nil
 	}
 
+	// Deleted by the write and deleted now, but not the same row: the sync
+	// engine removed the write's tombstone, the id was used again (a
+	// check-in's id is its habit and day), and that row is deleted too (its
+	// write undone as well, or taken back). Its createdAt gives it away.
+	// That is the row gone, as above: put it back as it was before the
+	// write (a tombstone again, if it was one), with its createdAt; the
+	// serverVersion stays the one the server last gave this id.
+	if bs, as, rs := k.sync(&before), k.sync(&after), k.sync(&row); as.deletedAt.OK && rs.deletedAt.OK &&
+		*rs.createdAt != *as.createdAt {
+		for _, f := range k.fields {
+			f.copy(&row, &before)
+		}
+		*rs.createdAt = *bs.createdAt
+		*rs.updatedAt = now
+		*rs.dirty = true
+		if err := k.table.Update(w.ctx, w.tx, row); err != nil {
+			return RestoreReport{}, err
+		}
+		return RestoreReport{Restored: 1}, nil
+	}
+
 	changedBack := false
 	var conflicts []string
 	for _, f := range k.fields {

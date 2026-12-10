@@ -2,9 +2,11 @@
 // (task_repo_recorded.go, row_diff.go, efficiency_repo_recorded.go). A seeded
 // database gets a random sequence of recorded writes of every kind (tasks,
 // subtasks, lists, sections, filters, habits, check-ins, countdowns, on live
-// rows, tombstones and ids that don't exist), sometimes synced in between;
-// before the undo it is synced and the synced tombstones are purged (so
-// rows deleted by the writes have to be inserted again); then Restore
+// rows, tombstones and ids that don't exist), sometimes synced in between,
+// half of those times purging the synced tombstones (so a check-in taken
+// back can be made anew under the same id by a later write); before the
+// undo it is synced and the synced tombstones are purged (so rows deleted
+// by the writes have to be inserted again); then Restore
 // undoes everything, the last first. Afterwards every live row is as it
 // was, field for field (updatedAt and dirty aside, as RecordedWriteTests
 // compares), the report is complete, every row the undo changed is stamped
@@ -63,8 +65,12 @@ func runRestoreProperty(t *testing.T, seed uint64, unrelated bool) {
 			log = append(log, p.unrelatedEdit(initialTasks, zones))
 		}
 		if p.rng.IntN(8) == 0 {
-			p.sync(false)
-			log = append(log, "(sync)")
+			// Half the syncs purge the synced tombstones, as the sync
+			// engine does: a check-in taken back may then be made anew
+			// under the same id by a later write.
+			purge := p.one(2)
+			p.sync(purge)
+			log = append(log, map[bool]string{false: "(sync)", true: "(sync, purge)"}[purge])
 		}
 		op := propOps[p.rng.IntN(len(propOps))]
 		diff, err := op.run(p)
