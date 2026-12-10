@@ -136,6 +136,7 @@ func Shell(m *Model) mui.Element {
 		st.d.make()
 		st.set.make()
 		st.assistant()
+		st.macSearch() // mac_search.go
 	})
 	return root
 }
@@ -149,7 +150,8 @@ func (st *shellState) batchActive() bool {
 // something is typed, or while the field was just entered with recent
 // searches to show.
 func (st *shellState) searching() bool {
-	if st.m.Results == nil {
+	// A Mac's search is a panel over the window (mac_search.go).
+	if st.m.Results == nil || st.chrome != nil && st.mode.Get() != layoutPhone {
 		return false
 	}
 	return strings.TrimSpace(st.m.Search.Get()) != "" || st.searchOpen.Get() && hasRecent(st.m.Recent, st.m.Search.Get)

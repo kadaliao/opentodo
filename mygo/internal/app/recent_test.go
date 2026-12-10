@@ -14,6 +14,7 @@ import (
 
 	"github.com/kadaliao/opentodo/mygo/internal/data"
 	"github.com/kadaliao/opentodo/mygo/internal/domain"
+	"github.com/kadaliao/opentodo/mygo/internal/ui"
 )
 
 func (f *fixture) storedRecent() []string {
@@ -39,6 +40,7 @@ func (f *fixture) searchAndOpen(q, title string) {
 }
 
 func TestRecentSearches(t *testing.T) {
+	inlineSearch(t)
 	f := newFixture(t, 1280, 800, false, seedScreens)
 	f.searchAndOpen("总结 ", "写第四季度工作总结")
 	f.searchAndOpen("zongjie", "写第四季度工作总结")
@@ -98,4 +100,12 @@ func TestRecentSearches(t *testing.T) {
 	g := newFixtureWith(t, fixtureOptions{w: 390, h: 844, db: f.db})
 	g.click("搜索")
 	g.has("最近搜索", "gaotie")
+}
+
+// inlineSearch has the test's windows search in the sidebar's field, the
+// results in the list's place, as on Windows and Linux, on a Mac too
+// (whose search is a panel: internal/ui/mac_search.go).
+func inlineSearch(t *testing.T) {
+	was := ui.SetMacLook(false)
+	t.Cleanup(func() { ui.SetMacLook(was) })
 }

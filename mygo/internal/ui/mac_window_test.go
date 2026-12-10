@@ -212,3 +212,79 @@ func TestMacMenu(t *testing.T) {
 	tt.Frame()
 	hasNot(t, tt, "最近7天")
 }
+
+// searchModel is the demo with a search finding 部门周会.
+func searchModel() *Model {
+	m := NewDemo(demoToday).Model()
+	m.Results = func() SearchResults {
+		if m.Search.Get() == "" {
+			return SearchResults{}
+		}
+		return SearchResults{Sections: []SearchSection{{Title: "任务", Items: []SearchItem{
+			{ID: "task:x", Title: "部门周会", Task: true}, {ID: "task:y", Title: "周会纪要", Task: true}}}}}
+	}
+	return m
+}
+
+// A Mac's 搜索 opens a panel over the window, the list staying; Esc
+// closes it. Elsewhere the sidebar has the field, and the results take
+// the list's place.
+func TestMacSearchPanel(t *testing.T) {
+	withMac(t, true)
+	m := searchModel()
+	tt := mui.NewTesterWith(func() { Shell(m) }, 1280, 800, mui.TesterOptions{})
+	t.Cleanup(tt.Close)
+	tt.SetTitleBar(mui.TitleBar{Height: 28, Left: 78})
+	if _, ok := tt.Find("关闭搜索"); ok {
+		t.Fatal("the panel shows before 搜索")
+	}
+	click(t, tt, "搜索")
+	if _, ok := tt.Find("关闭搜索"); !ok {
+		t.Fatal("搜索 opened no panel")
+	}
+	m.Search.Set("周会")
+	tt.Frame()
+	has(t, tt, "部门周会")
+	if _, ok := tt.Find("任务列表"); !ok {
+		t.Error("the list went")
+	}
+	if _, ok := tt.Find("搜索结果"); ok {
+		t.Error("the results took the list's place on a Mac")
+	}
+	// ↓ and Return open the second, closing the panel.
+	var opened string
+	m.OpenResult = func(id string) { opened = id }
+	tt.KeyPress(0, mui.KeyDown)
+	tt.KeyPress(0, mui.KeyEnter)
+	tt.Frame()
+	if opened != "task:y" {
+		t.Errorf("↓ Return opened %q, want task:y", opened)
+	}
+	if _, ok := tt.Find("关闭搜索"); ok {
+		t.Error("opening a result left the panel")
+	}
+	click(t, tt, "搜索")
+	tt.KeyPress(0, mui.KeyEscape)
+	tt.Frame()
+	if _, ok := tt.Find("关闭搜索"); ok {
+		t.Error("Esc left the panel")
+	}
+	if q := m.Search.Peek(); q != "" {
+		t.Errorf("closing left %q typed", q)
+	}
+}
+
+func TestSearchInSidebarElsewhere(t *testing.T) {
+	withMac(t, false)
+	m := searchModel()
+	tt := mui.NewTesterWith(func() { Shell(m) }, 1280, 800, mui.TesterOptions{})
+	t.Cleanup(tt.Close)
+	m.Search.Set("周会")
+	tt.Frame()
+	if _, ok := tt.Find("搜索结果"); !ok {
+		t.Error("no results in the list's place off a Mac")
+	}
+	if _, ok := tt.Find("关闭搜索"); ok {
+		t.Error("a search panel off a Mac")
+	}
+}

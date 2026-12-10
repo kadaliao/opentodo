@@ -18,9 +18,9 @@ mygo/
   locales/               安装程序、版本信息、.desktop 的英文名字和说明（应用本身只有中文：main.go 的 SetLanguages）
   packaging/             Windows 安装程序的补充（卸载时可选删数据）、Android 自适应图标的前景、AUR 的 PKGBUILD 模板
   scripts/               release.sh（打包发布，第 9 节）、make_icons.swift
-  scripts/mac/shot.sh    macOS 上和 Swift 版并排截图（第 11 节）
+  scripts/mac/shot.sh    macOS 上和 Swift 版并排截图；wincap.swift 把窗口和它后面的窗口合起来截（第 11 节）
   window.go              主窗口的选项（大小、最小尺寸），加上平台的外框（ui.WindowChrome）
-  debug_*.go             带 otdebug 标签的调试启动：临时库 + 演示数据、打开某一页、窗口藏到桌面后面（第 11 节）；不带标签时是空的
+  debug_*.go             带 otdebug 标签的调试启动：临时库 + 演示数据、打开某一页、窗口藏到桌面后面、给材质垫一张彩条背景（第 11 节）；不带标签时是空的
   internal/domain/       规则，纯函数：照 OpenTodoDomain 逐个文件移植，不引用 MyGo
   internal/data/         数据库、仓库、codec、同步引擎：照 OpenTodoData 移植，不引用 MyGo
   internal/fonts/        Linux 上系统没有中文字体时注册自带的“OpenTodo Han”（思源黑体简体的子集，han.otf，OFL，见 OFL.txt；scripts/linux/han-font.sh 重新生成）
@@ -92,6 +92,8 @@ mygo/
     symbols.go           所有图标都经过 glyph：Mac 上是 SF Symbols，别处和系统没有的是 Lucide
     mac_window.go        Mac 的窗口外框：隐藏标题栏、红绿灯在侧栏顶上、显示或隐藏边栏、空白处拖窗口（第 11 节）
     mac_menu.go          Mac 的菜单栏（照 Swift 版的 AppCommands）
+    mac_glass.go         Mac 侧栏卡片透出窗口的材质，卡片四周不透明（第 11 节）
+    mac_search.go        Mac 的搜索浮层（照 Swift 版的 SearchPanel）
     scrollers*.go        滚动条的位置：Mac 上列表右边留出滚动条的宽度，系统设成“总是显示”时画传统滚动条
 ```
 
@@ -573,6 +575,22 @@ MyGo 版不在 Mac 上发布，但在 Mac 上开发和看截图，所以 Mac 上
 - **菜单栏**（`mac_menu.go`）：OpenTodo（关于、设置… ⌘,、隐藏、退出）、文件（新建任务 ⌘N、新建清单… ⇧⌘N）、编辑（撤销到全选用系统的，加上 AI 助手 ⌘K）、显示（显示或隐藏边栏 ⌃⌘S、全屏幕）、前往（今天 / 明天 / 最近7天 / 收集箱 ⇧⌘1–4、已完成、垃圾桶）、窗口。菜单作用在最后打开的主窗口上。Mac 上列表标题栏没有 ✦，和 Swift 版一样从 编辑 › AI 助手进。
 - **图标**（`symbols.go`、`icons/sf*.go`）：用 Swift 版写的那个 SF Symbol。做法是 AppKit 按 2 倍画成位图，按透明度转成 SVG（每行连续的点合成一个矩形，`currentColor` 上色），缓存起来。比格子大的符号，四边用负的外边距伸出去，排版上仍然只占格子那么大（SwiftUI 也是这样）。系统没有这个符号时画 Lucide。
 - **滚动条**：Mac 上列表、侧栏右边留出 17pt（Swift 版的 List 也留了这么宽）。系统设成“总是显示滚动条”时，画系统那样的传统滚动条。
+- **侧栏的毛玻璃**（`mac_glass.go`）：窗口用 `VibrancySidebar` 材质（`WindowOptions.Vibrancy`）。材质在整个窗口后面，视图不画的地方都会透出来，所以：
+  - 侧栏卡片不画底色，只盖一层 60% 的窗口色（`SidebarGlass`）。这样没有东西在后面时，和 Swift 版一样亮（亮色 243 对 250，深色 30 对 30），后面的颜色还能透过来 40%。
+  - 卡片四周的留白用卡片自己的阴影画：一圈不透明、不模糊、往外扩 8000 的窗口色阴影。阴影只画在盒子外面，所以卡片就是阴影上一个带卡片圆角的洞；列表和详情画在它上面，照旧不透明。
+  - 窗口的根视图和 Shell 的底色只在卡片显示时才是透明的。藏起边栏、手机布局、没有材质的窗口（`Context.Vibrancy` 是假）都整窗不透明。
+  - 材质跟着“外观”走（`mygo.Theme.SetSource`），不然应用设成深色时材质还是浅的。
+  - 窗口不在前台时，AppKit 把材质画成不透明的灰（亮色 246），和系统的侧栏一样。
+  - Windows 11 也有材质，但带材质的窗口没有菜单栏，所以只在 darwin 上开（`TestWindowChrome`、`TestNoGlassElsewhere`）。
+  - 选材质的对照：`sidebar`、`under-window` 在后面没东西时最接近 Swift（224），后面有颜色时像侧栏那样糊开；`glass` 是 179，比 Swift 暗，而且是折射，条纹边缘清楚；`glass-clear` 几乎全透。
+- **搜索浮层**（`mac_search.go`）：和 Swift 版一样，侧栏顶上的“搜索”看着像输入框，其实是按钮。它和 ⌘F、编辑 › 搜索一样打开窗口上的浮层：
+  - 640×470，圆角 24，放在工具栏下面、窗口高度 12% 的地方；
+  - 玻璃用 `plugins/glass`，透出窗口自己的内容，深色时加一层暗色；
+  - 第一个结果高亮，↑↓ 移动，回车打开；
+  - Esc 或点浮层外面关掉，关掉时清空输入；
+  - 列表不动。
+
+  Windows、Linux 还是在侧栏里输入，结果占列表的位置。这样两边都不用改布局骨架，那边的测试也照旧（`TestSearch`、`TestRecentSearches` 在 Mac 上用 `ui.SetMacLook(false)` 测那一种）。
 
 **和 Swift 版对照**：`mygo/scripts/mac/shot.sh` 编一个带 `otdebug` 标签的应用，叫 `OpenTodo MyGo Shots.app`，包名是 `com.liaoxingyi.opentodo.mygo.shots`，不会和正式版、预览版搞混。它用 `open -g` 在后台启动，不抢前台，用临时库、Swift 版的演示数据（`internal/app/demo_seed.go`，同一个“今天”和时间），打开一页，用 `screencapture -l<窗口号>` 截图，然后退出。窗口放在桌面后面（`debug_hide_darwin.go`：窗口层级放到桌面以下，`occlusionState` 一直报“可见”，不然 AppKit 会停掉画面），屏幕上看不到。
 
@@ -582,12 +600,27 @@ mygo/scripts/mac/shot.sh --pair task:report out/task      # Swift|MyGo 并排：
 OT_APPEARANCE=dark OT_WINDOW_SIZE=1180x760 mygo/scripts/mac/shot.sh --pair calendar:month out/cal
 ```
 
+**截材质**：`screencapture -l` 和 Swift 版脚本用的 `desktopIndependentWindow` 都只画这个窗口本身。窗口后面的东西不在图里，材质就画成“后面什么也没有”的样子。要看透过来的效果，这样截：
+
+```sh
+OT_COMPOSITE=1 OT_BACKDROP=1 mygo/scripts/mac/shot.sh today out.png
+```
+
+- `-OTBackdrop` 在同一个进程里开一个无边框窗口，画八种已知颜色的竖条（`debug_backdrop.go`）。它放在主窗口下面一层，也在桌面以下，不拿焦点。
+- `wincap.swift` 用 ScreenCaptureKit 把这个进程的窗口按屏幕上的叠放顺序合成，再裁成主窗口那块。
+
+Swift 版不能这样截：要它透出同一张背景，就得同时开两个应用，或者把窗口拿到前面，截图的规矩不允许。所以 Swift 版只有“窗口本身”的图可比。
+
+另外 `OT_MATERIAL=glass` 换材质，路由 `menu:显示/显示或隐藏边栏` 点菜单项。
+
 页面路由和 Swift 版的 `-OTOpen` 一样：`today`、`list:work`、`task:report`、`calendar:month|week|day`、`board:list:work`、`timeline:list:work`、`focus`、`habits`、`countdowns`、`matrix`、`search`、`assistant`、`settings:<分页>`（`internal/app/debug_open.go`）。Swift 版那边截设置要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`，因为它的设置是单独的窗口。
 
 **对不上的**（框架或截图造成的，不是漏做）：
 
-- 截图里红绿灯是灰的，开关、选中的分段控件颜色也淡一些：窗口在后台、不是活动窗口时 AppKit 就这样画。Swift 版的截图工具会把窗口拿到前面，这里不拿。
-- 侧栏没有毛玻璃（vibrancy）：MyGo 的侧栏是一块不透明的颜色。Swift 版侧栏上的彩色图标经过 vibrancy 会稍暗一点（橙色 E17211 对 FF8D28）。
+- 截图默认用 `-OTActive yes`（`Window.SetActiveAppearance`）把窗口画成活动窗口的样子：红绿灯是彩色的，材质也不变灰，和 Swift 版的截图一致。`OT_ACTIVE=` 截不在前台时的样子。
+- 侧栏上彩色图标的颜色：Swift 版的会稍暗一点（今天的橙色 E17211，MyGo 是 FF7E2D）。这是 AppKit 给侧栏里的内容做 vibrancy 混合造成的。MyGo 的整个画面是材质视图上面的一层，按普通的透明度叠上去（`internal/darwin/window.go` 的 `SetVibrancy`：effect 视图放在页面下面），没有混合模式（`style` 包里也没有）。所以材质只能透到底色上，改变不了画在它上面的颜色。
+- 侧栏卡片的透明度是按“后面没东西时一样亮”调的。Swift 版在真实桌面上透多少，没法在不抢前台、一次只开一个应用的条件下截到（见下面的截图说明）。
+- 搜索浮层：结果行的高度和内边距比 Swift 版的小一点；没有输入时，提示文字比 Swift 版的小。
 - 灰色要深一两级（215→209、235→232）：MyGo 的画面按 sRGB 标注，Swift 版按显示器的色彩空间画，同一个数值显示出来不一样。
 - 工具栏的按钮：MyGo 画的是玻璃胶囊，样子接近 macOS 26 的工具栏，但不是系统的 NSToolbar，没有“自定工具栏”，也不会随窗口宽度收进 » 菜单。
 - 设置是主窗口上的对话框，不是单独的窗口：MyGo 的第二个窗口要整套视图再开一份（账号、同步的状态都在主窗口的 `Live` 上）。分页和内容一样，Mac 上分页栏用的是 SF Symbols。

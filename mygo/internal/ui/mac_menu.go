@@ -97,6 +97,7 @@ func macMenuItems() []*mygo.MenuItem {
 			{Role: mygo.RolePaste, Label: "粘贴"},
 			{Role: mygo.RoleSelectAll, Label: "全选"},
 			mygo.Separator(),
+			{Label: "搜索", Accelerator: "Cmd+F", Click: tasks(func(st *shellState) { st.chrome.openSearch() })},
 			{Label: "AI 助手", Accelerator: "Cmd+K", Click: do(func(st *shellState) {
 				if a := st.m.Assistant; a != nil && a.Shown != nil && (a.Enabled == nil || a.Enabled()) {
 					a.Shown.Set(!a.Shown.Peek())

@@ -85,6 +85,8 @@ func (l *Live) openRoute(route string) {
 	case "habits", "focus", "countdowns", "matrix":
 		l.eff.show(domain.FeatureModule(kind), arg)
 	case "search":
+		// A Mac's search is a panel: open it first.
+		ui.ChooseMenuItem("编辑", "搜索")
 		m.Search.Set(arg)
 	case "assistant":
 		if l.ai != nil {

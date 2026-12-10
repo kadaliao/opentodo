@@ -43,6 +43,8 @@ type chrome struct {
 	// glassOn: the sidebar's card shows the window's material
 	// (mac_glass.go); nil until glass.
 	glassOn func() bool
+	// searching: the search panel is open (mac_search.go).
+	searching *mui.Signal[bool]
 }
 
 // chromes holds each window's chrome by its TitleBar signal, the one a
@@ -54,13 +56,21 @@ var chromes sync.Map
 // set it.
 var macChrome = runtime.GOOS == "darwin"
 
+// SetMacLook has the windows made from now on look as on a Mac (on) or as
+// on Windows and Linux, and returns what it was: the tests of each look
+// use it, whatever system they run on.
+func SetMacLook(on bool) (was bool) {
+	was, macChrome = macChrome, on
+	return was
+}
+
 // newChrome makes the chrome of the window being built and keeps the
 // sidebar-hiding key (⌃⌘S, as the system's); nil but on a Mac.
 func newChrome() *chrome {
 	if !macChrome {
 		return nil
 	}
-	ch := &chrome{bar: mui.Current().TitleBar(), hidden: mui.NewSignal(false)}
+	ch := &chrome{bar: mui.Current().TitleBar(), hidden: mui.NewSignal(false), searching: mui.NewSignal(false)}
 	chromes.Store(ch.bar, ch)
 	mui.OnCleanup(func() { chromes.Delete(ch.bar) })
 	mui.Shortcut(mui.Cmd|mui.Ctrl, mui.KeyS, ch.toggle)

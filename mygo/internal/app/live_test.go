@@ -722,6 +722,7 @@ func TestListsAddRenameDelete(t *testing.T) {
 }
 
 func TestSearch(t *testing.T) {
+	inlineSearch(t)
 	f := newFixture(t, 1280, 800, false, seedScreens)
 	// By pinyin: zongjie finds 总结.
 	f.typeIn("搜索", "zongjie")
@@ -803,7 +804,9 @@ func TestGoldens(t *testing.T) {
 	f.click("日期")
 	golden.Match(t, f.tt, "testdata/live-date-picker.png")
 
+	was := ui.SetMacLook(false) // the field in the sidebar (mac_search.go)
 	f = newFixture(t, 1280, 800, false, seedScreens)
 	f.typeIn("搜索", "gongzuo")
 	golden.Match(t, f.tt, "testdata/live-search.png")
+	ui.SetMacLook(was)
 }

@@ -27,6 +27,9 @@ type SearchPageProps struct {
 	OnRecent func(query string)
 	Metrics  *Metrics
 	Phone    bool
+	// Active is the result the keys are on (a Mac's panel: mac_search.go),
+	// tinted; nil for none.
+	Active func() string
 }
 
 // SearchMark is the yellow behind matched words, toned down in the dark.
@@ -66,46 +69,7 @@ func SearchPage(p SearchPageProps) mui.Element {
 		if p.Phone {
 			foot = TabBarSpace + 8
 		}
-		titles := mui.NewMemoFunc(func() []string {
-			var out []string
-			for _, sec := range res.Get().Sections {
-				out = append(out, sec.Title)
-			}
-			return out
-		}, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
-		mui.ScrollView().Style(s.Grow(1), s.Padding(4, m.ListInset, foot, m.ListInset)).Children(func() {
-			mui.For(titles.Get, func(t string) string { return t }, func(title string) {
-				sec := mui.NewMemoFunc(func() SearchSection {
-					for _, sc := range res.Get().Sections {
-						if sc.Title == title {
-							return sc
-						}
-					}
-					return SearchSection{Title: title}
-				}, func(a, b SearchSection) bool { return reflect.DeepEqual(a, b) })
-				mui.Text(title).Style(s.FontSize(m.Sub), s.FontWeight(s.Semibold), s.TextColor(TextSecondary),
-					s.Margin(16, 0, 4, 0), s.NoShrink(true)).Role(mui.RoleHeading)
-				mui.For(func() []SearchItem { return sec.Get().Items }, func(it SearchItem) string { return it.ID }, func(it SearchItem) {
-					if it.Task {
-						searchTaskRow(it, p, m)
-					} else {
-						searchViewRow(it, p, m)
-					}
-				})
-				if title == "任务" {
-					mui.Show(func() bool { return res.Get().More != "" }, func() {
-						mui.Text(func() string { return res.Get().More }).Style(s.FontSize(m.Sub), s.TextColor(TextSecondary), s.Margin(8, 0, 0, 0))
-					})
-				}
-			})
-			mui.Show(func() bool { return hasRecent(p.Recent, p.Typed) }, func() {
-				recentSection(p.Recent, func(q string) { call1(p.OnRecent, q) }, m)
-			}, func() {
-				mui.Show(func() bool { return len(res.Get().Sections) == 0 }, func() {
-					emptyState(func() EmptyState { return res.Get().Empty }, m)
-				})
-			})
-		})
+		searchResults(p, res, m, s.Padding(4, m.ListInset, foot, m.ListInset))
 	})
 	return col
 }
@@ -136,7 +100,7 @@ var searchRow = s.Of(s.Direction(s.Horizontal), s.Gap(10), s.Padding(7, 8), s.Ra
 
 // searchViewRow is a list, filter or tag found by name.
 func searchViewRow(it SearchItem, p SearchPageProps, m *Metrics) {
-	mui.Row().Style(searchRow, s.Align(s.Center)).Role(mui.RoleButton).Label(it.Title).
+	mui.Row().Style(searchRow, s.Align(s.Center), activeRow(p, it.ID)).Role(mui.RoleButton).Label(it.Title).
 		OnClick(func() { call1(p.OnOpen, it.ID) }).Children(func() {
 		mui.Box().Style(s.Width(22), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			NavIcon(it.Icon, it.Emoji, it.Tint, m.Icon)
@@ -160,7 +124,7 @@ func searchTaskRow(it SearchItem, p SearchPageProps, m *Metrics) {
 	id := it.ID[len("task:"):]
 	lineH := m.Body * 1.25
 	hit := max(m.Check+4, 20)
-	mui.Row().Style(searchRow, s.Align(s.Start)).Role(mui.RoleListItem).Label(title).
+	mui.Row().Style(searchRow, s.Align(s.Start), activeRow(p, it.ID)).Role(mui.RoleListItem).Label(title).
 		OnClick(func() { call1(p.OnOpen, it.ID) }).Children(func() {
 		var toggle func()
 		if p.OnToggle != nil {
@@ -187,3 +151,64 @@ func searchTaskRow(it SearchItem, p SearchPageProps, m *Metrics) {
 		})
 	})
 }
+
+// searchResults are the results of a search (its sections, the recent
+// searches, or what to search for), scrolling, with pad around them: the
+// results' column's, and the Mac's search panel's (mac_search.go).
+func searchResults(p SearchPageProps, res *mui.Memo[SearchResults], m *Metrics, pad s.Attr) {
+	titles := mui.NewMemoFunc(func() []string {
+		var out []string
+		for _, sec := range res.Get().Sections {
+			out = append(out, sec.Title)
+		}
+		return out
+	}, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
+	mui.ScrollView().Style(s.Grow(1), pad).Children(func() {
+		mui.For(titles.Get, func(t string) string { return t }, func(title string) {
+			sec := mui.NewMemoFunc(func() SearchSection {
+				for _, sc := range res.Get().Sections {
+					if sc.Title == title {
+						return sc
+					}
+				}
+				return SearchSection{Title: title}
+			}, func(a, b SearchSection) bool { return reflect.DeepEqual(a, b) })
+			mui.Text(title).Style(s.FontSize(m.Sub), s.FontWeight(s.Semibold), s.TextColor(TextSecondary),
+				s.Margin(16, 0, 4, 0), s.NoShrink(true)).Role(mui.RoleHeading)
+			mui.For(func() []SearchItem { return sec.Get().Items }, func(it SearchItem) string { return it.ID }, func(it SearchItem) {
+				if it.Task {
+					searchTaskRow(it, p, m)
+				} else {
+					searchViewRow(it, p, m)
+				}
+			})
+			if title == "任务" {
+				mui.Show(func() bool { return res.Get().More != "" }, func() {
+					mui.Text(func() string { return res.Get().More }).Style(s.FontSize(m.Sub), s.TextColor(TextSecondary), s.Margin(8, 0, 0, 0))
+				})
+			}
+		})
+		mui.Show(func() bool { return hasRecent(p.Recent, p.Typed) }, func() {
+			recentSection(p.Recent, func(q string) { call1(p.OnRecent, q) }, m)
+		}, func() {
+			mui.Show(func() bool { return len(res.Get().Sections) == 0 }, func() {
+				emptyState(func() EmptyState { return res.Get().Empty }, m)
+			})
+		})
+	})
+}
+
+// activeRow tints the result id while the keys are on it (Active).
+func activeRow(p SearchPageProps, id string) s.Attr {
+	if p.Active == nil {
+		return s.Of()
+	}
+	return s.Dynamic(func() s.Attr {
+		if p.Active() == id {
+			return searchActive
+		}
+		return s.Attr{}
+	})
+}
+
+var searchActive = s.Of(s.Background(Accent.Alpha(0.18)), s.Radius(10))

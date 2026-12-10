@@ -85,6 +85,11 @@ func Sidebar(p SidebarProps) mui.Element {
 		windowChrome().sidebarTop()
 		// 搜索, with its shortcut where there are keys to press it on.
 		mui.Box().Style(s.Padding(10, 10, 8, 10), s.NoShrink(true)).Children(func() {
+			// A Mac's opens the search panel (mac_search.go).
+			if ch := windowChrome(); ch != nil {
+				ch.searchButton(m)
+				return
+			}
 			mui.Row().Style(searchBox).Children(func() {
 				Icon("search", 14, TextSecondary)
 				in := mui.TextInputBase(p.Search).Placeholder("搜索").Autocorrect(false).Label("搜索").Style(searchInput).Ref(&search)

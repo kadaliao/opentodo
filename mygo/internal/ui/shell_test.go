@@ -112,6 +112,7 @@ func TestRowOpensItsDetail(t *testing.T) {
 }
 
 func TestSearchFindsTasks(t *testing.T) {
+	withMac(t, false) // a Mac's search is a panel (TestMacSearchPanel)
 	tt := newShell(t, 1280, 800, false)
 	if err := tt.Focus("搜索"); err != nil {
 		t.Fatal(err)
