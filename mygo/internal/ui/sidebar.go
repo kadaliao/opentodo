@@ -80,7 +80,7 @@ func Sidebar(p SidebarProps) mui.Element {
 		}
 	}
 	var search mui.Element
-	panel := mui.Column().Style(sidebarPanel).Label("侧栏")
+	panel := mui.Column().Style(sidebarPanel, windowChrome().sidebarCard()).Label("侧栏")
 	panel.Children(func() {
 		windowChrome().sidebarTop()
 		// 搜索, with its shortcut where there are keys to press it on.

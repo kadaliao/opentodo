@@ -119,8 +119,9 @@ func Shell(m *Model) mui.Element {
 	}
 
 	st.chrome = newChrome()
-	st.takeMenu() // mac_menu.go
-	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(WindowBackground), s.TextColor(TextPrimary))
+	st.takeMenu()                                                     // mac_menu.go
+	st.chrome.glass(func() bool { return mode.Get() != layoutPhone }) // mac_glass.go
+	root := mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), st.chrome.windowFill(), s.TextColor(TextPrimary))
 	root.Children(func() {
 		mui.DynamicOn(mode.Get, func(l layout) {
 			switch l {

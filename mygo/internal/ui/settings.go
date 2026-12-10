@@ -93,6 +93,7 @@ const (
 func UseAppearance(appearance func() string) {
 	c := mui.Current()
 	mui.Watch(appearance, func(v, _ string) {
+		materialAppearance(c, v) // mac_glass.go
 		switch v {
 		case AppearanceLight:
 			c.SetTheme(LightTheme())

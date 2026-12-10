@@ -94,5 +94,9 @@ func (l *Live) openRoute(route string) {
 		if a := l.actions; a != nil && a.Settings != nil {
 			a.Settings(arg)
 		}
+	case "menu":
+		// menu:显示/显示或隐藏边栏: the Mac's menu bar's item.
+		menu, item, _ := strings.Cut(arg, "/")
+		ui.ChooseMenuItem(menu, item)
 	}
 }

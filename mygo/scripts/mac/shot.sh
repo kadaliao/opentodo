@@ -23,6 +23,14 @@
 #   OT_SEED=              no demo (default demo)
 #   OT_VISIBLE=1          leave the window where it can be seen (by default
 #                         it goes behind the desktop picture)
+#   OT_MATERIAL=glass     the window's material (sidebar by default; none)
+#   OT_BACKDROP=1         stripes of known colours under the window, in the
+#                         same app, for its material to show (MyGo only)
+#   OT_COMPOSITE=1        capture the window with what is under it (its
+#                         backdrop), as the screen shows it (wincap.swift);
+#                         by default the window alone, as screencapture -l
+#   OT_ACTIVE=            draw the window as an inactive one (by default it
+#                         keeps the active look, as the Swift app's shots have)
 #
 # The app starts in the background (`open -g`, MyGo's background launch:
 # it never comes to the front), and quits after the shot. Needs the screen
@@ -113,6 +121,9 @@ shot() { # route out
     -OTWindowSize "${OT_WINDOW_SIZE:-1180x760}" -OTAppearance "${OT_APPEARANCE:-light}")
   [ -n "$seed" ] && args+=(-OTSeed "$seed")
   [ -z "${OT_VISIBLE:-}" ] && args+=(-OTHiddenWindows yes)
+  [ -n "${OT_MATERIAL:-}" ] && args+=(-OTMaterial "$OT_MATERIAL")
+  [ -n "${OT_BACKDROP:-}" ] && args+=(-OTBackdrop yes)
+  [ "${OT_ACTIVE-yes}" = yes ] && args+=(-OTActive yes)
   # -g: the front stays where it is; MYGO_DEV_BACKGROUND: MyGo shows its
   # window without activating the app.
   open -g -n -F --env MYGO_DEV_BACKGROUND=1 "$APP" --args "${args[@]}"
@@ -126,7 +137,15 @@ shot() { # route out
   for i in $(seq 1 40); do wid="$("$h" "$app_pid" || true)"; [ -n "$wid" ] && break; sleep 0.5; done
   if [ -z "$wid" ]; then echo "no window found" >&2; exit 1; fi
   sleep 2
-  settle screencapture -x -o -l"$wid" "$out"
+  if [ -n "${OT_COMPOSITE:-}" ]; then
+    local wc="$MYGO/build/shots/wincap"
+    if [ ! -x "$wc" ] || [ "$MYGO/scripts/mac/wincap.swift" -nt "$wc" ]; then
+      xcrun swiftc -O "$MYGO/scripts/mac/wincap.swift" -o "$wc" 2>/dev/null
+    fi
+    settle "$wc" "$app_pid" "$wid" "$out"
+  else
+    settle screencapture -x -o -l"$wid" "$out"
+  fi
   stop_app
   echo "$out"
 }

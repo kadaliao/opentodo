@@ -28,6 +28,8 @@ func WindowChrome(goos string, o *mygo.WindowOptions) {
 	// The red light's centre 26 points from the window's left and top
 	// edges, as the Swift app's.
 	o.TrafficLightPosition = &mygo.Point{X: 19, Y: 20}
+	// The material the sidebar shows (mac_glass.go).
+	o.Vibrancy = macMaterial
 }
 
 // macTopBar is the height of the sidebar's row of the traffic lights.
@@ -38,6 +40,9 @@ const macTopBar = 35
 type chrome struct {
 	bar    mui.Reader[mui.TitleBar]
 	hidden *mui.Signal[bool]
+	// glassOn: the sidebar's card shows the window's material
+	// (mac_glass.go); nil until glass.
+	glassOn func() bool
 }
 
 // chromes holds each window's chrome by its TitleBar signal, the one a

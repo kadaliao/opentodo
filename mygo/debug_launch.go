@@ -15,6 +15,10 @@ package main
 //	-OTTime HH:MM            the clock stands still at this time today
 //	-OTWindowSize 1180x760   the window's size
 //	-OTHiddenWindows yes     the window goes behind the desktop picture (macOS)
+//	-OTMaterial <name>       the window's material (mygo.Vibrancy: sidebar, glass…; none)
+//	-OTActive yes            the window keeps the look of the active one
+//	-OTBackdrop yes          stripes of known colours under the window, to see
+//	                         what its material lets through (debug_backdrop.go)
 //
 // It touches nothing of the app's own: MyGo's files (window states, logs,
 // caches) go next to the database, the sign-in token stays in it, there
@@ -42,6 +46,11 @@ type debugLaunch struct {
 	clock                      int // minutes after midnight, -1 for the real clock
 	width, height              int
 	hidden                     bool
+	// material replaces the window's (WindowChrome's), "none" for none;
+	// active keeps the window drawn as the active one; backdrop puts a
+	// window of known colours under it (debug_backdrop.go).
+	material         string
+	active, backdrop bool
 }
 
 func parseDebugLaunch(args []string) (*debugLaunch, error) {
@@ -75,6 +84,12 @@ func parseDebugLaunch(args []string) (*debugLaunch, error) {
 			d.width, d.height = ww, hh
 		case "-OTHiddenWindows":
 			d.hidden = v == "yes"
+		case "-OTMaterial":
+			d.material = v
+		case "-OTActive":
+			d.active = v == "yes"
+		case "-OTBackdrop":
+			d.backdrop = v == "yes"
 		default:
 			continue
 		}
@@ -155,9 +170,25 @@ func runDebug(d *debugLaunch) {
 				TokensInDatabase: true, Version: "debug"})
 			l.OpenRoute(d.open)
 		})
+		switch d.material {
+		case "":
+		case "none":
+			o.Vibrancy = mygo.VibrancyNone
+		default:
+			o.Vibrancy = mygo.Vibrancy(d.material)
+		}
+		if d.backdrop {
+			b := backdropWindow()
+			if d.hidden {
+				hideBehindDesktop(b, 2)
+			}
+		}
 		win = mygo.NewWindow(o)
+		if d.active {
+			win.SetActiveAppearance(true)
+		}
 		if d.hidden {
-			hideBehindDesktop(win)
+			hideBehindDesktop(win, 1)
 		}
 	})
 	if err := mygo.App.Run(); err != nil {

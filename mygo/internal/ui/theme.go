@@ -52,9 +52,13 @@ var (
 	WindowBackground = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#242424"))
 	PhoneBackground  = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#000000"))
 	SidebarPanel     = s.LightDark(s.Hex("#F9F9F9"), s.Hex("#1F1F1F"))
-	SidebarBorder    = s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.10))
-	SidebarChosen    = s.LightDark(s.Hex("#D7D7D7"), s.Hex("#3D3D3D"))
-	FieldFill        = s.LightDark(s.Hex("#EBEBEB"), s.Hex("#2B2B2B"))
+	// SidebarGlass tints the sidebar's card over a Mac's material
+	// (mac_glass.go): toward the window's colour, as light (and as dark)
+	// as the Swift app's sidebar, 40% of what is behind showing through.
+	SidebarGlass  = s.LightDark(s.RGBA(255, 255, 255, 0.6), s.RGBA(24, 24, 24, 0.6))
+	SidebarBorder = s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.10))
+	SidebarChosen = s.LightDark(s.Hex("#D7D7D7"), s.Hex("#3D3D3D"))
+	FieldFill     = s.LightDark(s.Hex("#EBEBEB"), s.Hex("#2B2B2B"))
 	// SegmentChosen is the capsule behind the chosen segment of a
 	// segmented control in the toolbar.
 	SegmentChosen = s.LightDark(s.RGBA(0, 0, 0, 0.1), s.RGBA(255, 255, 255, 0.14))

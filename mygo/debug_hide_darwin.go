@@ -16,7 +16,10 @@ import (
 // state), which is always so behind the desktop: the window's class is
 // told to answer that it shows, so that it draws as the data comes in.
 // Only this debug build does that.
-func hideBehindDesktop(w *mygo.Window) {
+//
+// below is how many levels under the desktop's: a window further below
+// shows through the material of one above it.
+func hideBehindDesktop(w *mygo.Window, below int32) {
 	cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_GLOBAL)
 	if err != nil {
 		return
@@ -38,6 +41,6 @@ func hideBehindDesktop(w *mygo.Window) {
 	replaceMethod(classOf(uintptr(win)), uintptr(objc.RegisterName("occlusionState")), uintptr(imp), "Q@:")
 
 	const desktopKey = 2 // kCGDesktopWindowLevelKey
-	level := levelForKey(desktopKey) - 1
+	level := levelForKey(desktopKey) - below
 	objc.Send[objc.ID](win, objc.RegisterName("setLevel:"), int(level))
 }

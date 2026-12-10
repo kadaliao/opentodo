@@ -120,3 +120,20 @@ func macMenuItems() []*mygo.MenuItem {
 		{Role: mygo.RoleWindowMenu, Label: "窗口"},
 	}
 }
+
+// ChooseMenuItem chooses the item label of the menu bar's menu (a Mac's),
+// as a click does; the debug launch's routes use it.
+func ChooseMenuItem(menu, label string) bool {
+	for _, m := range macMenuItems() {
+		if m.Label != menu {
+			continue
+		}
+		for _, it := range m.Submenu {
+			if it.Label == label && it.Click != nil {
+				it.Click(it, nil)
+				return true
+			}
+		}
+	}
+	return false
+}
