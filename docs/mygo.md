@@ -505,7 +505,10 @@ keytool -genkeypair -keystore ~/.config/opentodo/upload.jks -storetype PKCS12 \
 - windows/arm64、linux/arm64。
 - Windows 的 winget、Scoop 清单；Linux 的软件源（apt / dnf 仓库）。
 - Google Play 上架（商店图、隐私说明、内容分级）和 F-Droid。
-- GitHub Actions（`.github/workflows/mygo-release.yml`）还没跑过：推标签或手动运行时只打包、挂在那次运行上，不发布。
+- GitHub Actions（`.github/workflows/mygo-release.yml`）：推标签、`mygo` 分支上改了 `mygo/`、或手动运行（要这个文件已经在默认分支上）时跑，只打包、挂在那次运行上，不发布。2026-12-10 第一次跑通：Windows（windows-latest）和 Linux（ubuntu-24.04）上测试全过，Windows 上编出安装程序，打包那一步没有密钥、用临时密钥做出全部产物。
+- 对照截图（`testdata/*.png`）是 macOS 上画的，别的系统字体不一样，逐像素比一定不同：Actions 上带 `MYGO_UPDATE_GOLDEN=1` 跑，界面照样画、其余断言照样查，不比像素；Windows 上画出来的图挂在运行上（`windows-screens`），改了界面可以下载来看。本机（macOS）跑测试才比像素。
+- Windows 的检出会把行尾换成 CRLF：测试里读仓库中文本文件的地方要认（拼音表的测试踩过）。
+- 测试通过不等于装到 Windows 上用过：安装程序、托盘、通知、全局快捷键、输入法、开机启动、凭据管理器、自动更新，还没有人在真的 Windows 桌面上点过。
 
 ## 10. Linux 实机验证
 
