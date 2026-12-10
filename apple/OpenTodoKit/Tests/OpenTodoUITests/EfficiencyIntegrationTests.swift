@@ -565,4 +565,87 @@ private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSinc
         // A relaunch reads the saved timer back.
         #expect(FocusTimerStore(settings: LocalSettings(db), repo: repo, clock: { clock.date }).timer == store.timer)
     }
+
+    /// The store on its own, ticking every 10 ms, after a pomodoro ran out
+    /// (at 25) and, without autoStartNext, its break was started at 26.
+    private func storeOnABreak(autoStart: Bool) async throws
+        -> (store: FocusTimerStore, db: AppDatabase, repo: EfficiencyRepo, clock: TestClock, booked: Booked, ended: () -> Int) {
+        let db = try AppDatabase.inMemory()
+        let clock = TestClock()
+        let settings = LocalSettings(db)
+        settings.setFocusSettings(FocusSettings(autoStartNext: autoStart))
+        let repo = EfficiencyRepo(db, clock: { clock.date }, timeZone: tz)
+        let store = FocusTimerStore(settings: settings, repo: repo, clock: { clock.date }, interval: .milliseconds(10))
+        let booked = Booked()
+        store.scheduleEnd = { booked.ends.append(($0, $1)) }
+        var ended = 0
+        store.onStretchEnded = { ended += 1 }
+        var t = store.timer
+        t.start(at: ms(0))
+        store.update(t)
+        clock.advance(minutes: 26)
+        if autoStart {
+            try await waitUntil("the break started") { store.timer.phase == .resting(.shortBreak) }
+        } else {
+            try await waitUntil("the pomodoro ran out") { store.timer.phase == .idle }
+            t = store.timer
+            t.startBreak(at: ms(26))
+            store.update(t)
+        }
+        #expect(store.timer.phase == .resting(.shortBreak) && store.timer.cycleCount == 1)
+        return (store, db, repo, clock, booked, { ended })
+    }
+
+    @Test func aBreakThatRunsOutLeavesTheTimerReadyToFocus() async throws {
+        let (store, db, repo, clock, booked, ended) = try await storeOnABreak(autoStart: false)
+        let bookings = booked.ends.count
+        clock.advance(minutes: 6)
+        try await waitUntil("the break ran out") { store.timer.phase == .idle }
+        #expect(store.timer.upNext == .focus && store.timer.cycleCount == 1 && store.timer.remaining(at: ms(32)) == 1500)
+        #expect(LocalSettings(db).focusTimer == store.timer)
+        // No sound for a break, and the break's own notification, due now,
+        // is left alone.
+        #expect(ended() == 1)
+        #expect(booked.ends.count == bookings)
+        #expect(FocusTimerStore(settings: LocalSettings(db), repo: repo, clock: { clock.date }).timer == store.timer)
+    }
+
+    @Test func aBreakThatRunsOutStartsTheNextFocusWithAutoStart() async throws {
+        let (store, db, _, clock, booked, ended) = try await storeOnABreak(autoStart: true)
+        clock.advance(minutes: 5)
+        try await waitUntil("the next focus started") { store.timer.phase == .focusing }
+        #expect(store.timer.startedAt == ms(30) && store.timer.cycleCount == 1)
+        #expect(LocalSettings(db).focusTimer == store.timer)
+        #expect(ended() == 1)
+        // The new pomodoro's end is booked.
+        #expect(booked.ends.last?.0 == Date(timeIntervalSince1970: Double(ms(55)) / 1000))
+        #expect(booked.ends.last?.1 == "番茄完成了，休息一下吧")
+        let rows = try await db.observeFocusSessions().first()
+        #expect(rows.count == 1)
+    }
+
+    @Test("a break that ran out while the app was closed is caught up at launch", arguments: [false, true])
+    func aBreakThatRanOutWhileClosed(autoStart: Bool) async throws {
+        let db = try AppDatabase.inMemory()
+        let clock = TestClock()
+        let settings = LocalSettings(db)
+        settings.setFocusSettings(FocusSettings(autoStartNext: autoStart))
+        var t = FocusTimer(settings: settings.focusSettings)
+        t.start(at: ms(0))
+        #expect(t.tick(at: ms(25)).count == 1)
+        if !autoStart { t.startBreak(at: ms(25)) }
+        #expect(t.phase == .resting(.shortBreak))
+        settings.setFocusTimer(t)
+        clock.advance(minutes: 31)
+        let repo = EfficiencyRepo(db, clock: { clock.date }, timeZone: tz)
+        let store = FocusTimerStore(settings: LocalSettings(db), repo: repo, clock: { clock.date })
+        if autoStart {
+            #expect(store.timer.phase == .focusing && store.timer.startedAt == ms(30))
+        } else {
+            #expect(store.timer.phase == .idle && store.timer.upNext == .focus)
+        }
+        #expect(store.timer.cycleCount == 1)
+        #expect(LocalSettings(db).focusTimer == store.timer)
+        #expect(try await db.observeFocusSessions().first().isEmpty)
+    }
 }
