@@ -451,7 +451,7 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 - Build number 是提交数（`git rev-list --count HEAD`），只会变大。
 - 编出来的 App 不留在构建目录、也从 LaunchServices 注销：它是正式包名，一打开就用真实数据库。
 - cask 的 `zap` 会删掉 App Group 容器，数据库就在里面（同步过的服务器上还有）。
-- 产品网站（`site/`，推到 main 由 GitHub Pages 发布）的下载按钮和版本号在页面打开时从 GitHub 取最新一版，发版不用改网站；页面里写死的版本只是取不到时的后备。有新功能要上网站时改 `site/index.html`，截图用 `site/scripts/images.sh` 重新截（Mac 的要在屏幕没锁、有屏幕录制权限的终端里跑）。
+- 产品网站（`site/`，推到 main 由 GitHub Pages 发布）的下载按钮和版本号在页面打开时从 GitHub 取最新一版，发版不用改网站；页面里写死的版本只是取不到时的后备（Windows、Linux、Android 的下载各自找带着它文件的最新一版，用这几个系统打开时顶上的按钮换成那个平台的）。有新功能要上网站时改 `site/index.html`，截图用 `site/scripts/images.sh` 重新截（Mac 的要在屏幕没锁、有屏幕录制权限的终端里跑）。
 
 ### 测试和截图
 

@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenTodo：为 Mac 原生打造的开源待办清单</title>
-<meta name="description" content="OpenTodo 是为 Mac 原生打造的开源待办清单。快速添加能听懂中文日期，AI 助手一句话建任务、排今天、做回顾；日历、看板、时间线、番茄专注、习惯打卡一应俱全；离线可用，同步服务可以自己部署。">
+<title>OpenTodo：开源的待办清单，Mac、Windows、Linux、iPhone、Android 都能用</title>
+<meta name="description" content="OpenTodo 是开源的待办清单：Mac 和 iPhone 上是原生应用，也有 Windows、Linux、Android 版，登录同一个账号就同步。快速添加能听懂中文日期，AI 助手一句话建任务、排今天、做回顾；日历、看板、时间线、番茄专注、习惯打卡一应俱全；离线可用，同步服务可以自己部署。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/png" sizes="64x64" href="img/icon-64.png">
 <link rel="apple-touch-icon" href="img/icon-180.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="OpenTodo：为 Mac 原生打造的开源待办清单">
-<meta property="og:description" content="快速添加能听懂中文日期，AI 助手一句话替你记下、排好。离线可用，同步服务可以自己部署。免费、开源。">
+<meta property="og:title" content="OpenTodo：开源的待办清单，Mac、Windows、Linux、iPhone、Android 都能用">
+<meta property="og:description" content="快速添加能听懂中文日期，AI 助手一句话替你记下、排好。Mac、Windows、Linux、iPhone、Android 都能用，同步服务可以自己部署。免费、开源。">
 <meta property="og:url" content="https://kadaliao.github.io/opentodo/">
 <meta property="og:image" content="https://kadaliao.github.io/opentodo/img/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -50,12 +50,12 @@
     <img class="hero-icon" src="img/icon-256.png" width="112" height="112" alt="">
     <h1 class="hero-name">OpenTodo</h1>
     <p class="display">安排好每一天。</p>
-    <p class="hero-sub">为 Mac 原生打造的开源待办清单，带一个听得懂话的 AI 助手。<br>离线就能用，同步服务可以自己部署。</p>
+    <p class="hero-sub">开源的待办清单，带一个听得懂话的 AI 助手。<br>Mac 和 iPhone 上是原生应用，Windows、Linux、Android 也能用。</p>
     <div class="cta-row">
-      <a class="btn btn-primary js-dmg" href="https://github.com/kadaliao/opentodo/releases/download/v0.7.3/OpenTodo-0.7.3.dmg">下载 macOS 版</a>
+      <a class="btn btn-primary js-dmg" data-hero-dl href="https://github.com/kadaliao/opentodo/releases/download/v0.7.8/OpenTodo-0.7.8.dmg">下载 macOS 版</a>
       <a class="btn btn-secondary" href="https://github.com/kadaliao/opentodo">在 GitHub 上查看</a>
     </div>
-    <p class="fine">免费。版本 <span data-version>0.7.3</span>，需要 macOS 26 或更新版本。</p>
+    <p class="fine" data-hero-fine>免费。版本 <span data-version>0.7.8</span>，需要 macOS 26 或更新版本。<br><a href="#platforms">也有 Windows、Linux 和 Android 版</a></p>
   </div>
   <div class="hero-stage">
     <figure class="window-shot hero-shot">
@@ -145,7 +145,7 @@
     </article>
 
   </div>
-  <p class="wrap center fine ai-note">AI 助手经 OpenTodo 的服务器使用，登录后每天有免费次数；也可以在设置里换成自己的 OpenAI 兼容服务。只在你用的时候把相关的任务发给模型，服务器不保存内容。断网或者次数用完时，说的话照快速添加的规则存进收集箱，不会丢。</p>
+  <p class="wrap center fine ai-note">AI 助手经 OpenTodo 的服务器使用，登录后每天有免费次数；也可以在设置里换成自己的 OpenAI 兼容服务。只在你用的时候把相关的任务发给模型，服务器不保存内容。断网或者次数用完时，说的话照快速添加的规则存进收集箱，不会丢。Windows、Linux、Android 版的 AI 助手暂时只能打字。</p>
 </section>
 
 <!-- Calendar -->
@@ -230,7 +230,7 @@
     <article class="tile tile-multi">
       <p class="keys" aria-hidden="true"><kbd>⌘</kbd><kbd>A</kbd></p>
       <h3 class="tile-title">一次改一批。</h3>
-      <p class="tile-text">⌘ 点选、Shift 连选、⌘A 全选，一起改日期、优先级、清单和标签。删错了可以撤销。</p>
+      <p class="tile-text">⌘ 点选、Shift 连选、⌘A 全选，在右键菜单里一起改日期、优先级、清单和标签，一起完成或删除。删错了可以撤销。</p>
     </article>
 
     <article class="tile tile-size">
@@ -304,9 +304,9 @@
       <figure class="window-shot" role="tabpanel" id="mod-matrix" aria-labelledby="tab-matrix" hidden>
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="img/matrix-dark-1280.webp 1280w, img/matrix-dark.webp 2560w" sizes="(min-width: 1180px) 1120px, 94vw">
-          <img src="img/matrix-light-1280.webp" srcset="img/matrix-light-1280.webp 1280w, img/matrix-light.webp 2560w" sizes="(min-width: 1180px) 1120px, 94vw" width="2560" height="1600" alt="四象限：任务按重要和紧急分在四格里" loading="lazy">
+          <img src="img/matrix-light-1280.webp" srcset="img/matrix-light-1280.webp 1280w, img/matrix-light.webp 2560w" sizes="(min-width: 1180px) 1120px, 94vw" width="2560" height="1600" alt="四象限：任务按重要和紧急分在四格里，每格铺着自己的颜色" loading="lazy">
         </picture>
-        <figcaption>按重要和紧急把任务分进四格，先做该先做的。</figcaption>
+        <figcaption>按重要和紧急分进红、橙、蓝、绿四格，一眼分得清，先做该先做的。</figcaption>
       </figure>
     </div>
   </div>
@@ -335,14 +335,20 @@
 <!-- iPhone -->
 <section class="band devices">
   <div class="wrap center">
-    <h2 class="headline">iPhone 上也有一份。</h2>
-    <p class="lede">登录同一个账号，Mac 和 iPhone 自动同步。标签栏上方的“问点什么…”，点一下打字，按住说话。iPhone 和 iPad 版还没有上架，现在可以从源代码自己编译。</p>
+    <h2 class="headline">换一台设备，接着做。</h2>
+    <p class="lede">登录同一个账号，Mac、iPhone、Windows、Linux 和 Android 之间自动同步。iPhone 上标签栏上方的“问点什么…”，点一下打字，按住说话。iPhone 和 iPad 版还没有上架，现在可以从源代码自己编译。</p>
   </div>
   <div class="phones">
     <figure class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/iphone-today-dark.webp"><img src="img/iphone-today.webp" width="1260" height="2736" alt="iPhone 上的“今天”：顶上是今日计划卡片，标签栏上方是“问点什么…”" loading="lazy"></picture></figure>
     <figure class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/iphone-cal-dark.webp"><img src="img/iphone-cal.webp" width="1260" height="2736" alt="iPhone 上的月历" loading="lazy"></picture></figure>
     <figure class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/iphone-habits-dark.webp"><img src="img/iphone-habits.webp" width="1260" height="2736" alt="iPhone 上的习惯打卡" loading="lazy"></picture></figure>
   </div>
+  <ul class="platforms">
+    <li><h3>Windows</h3><p>Windows 10、11。安装程序装给当前用户，不要管理员权限，也有解压就能用的免安装版。关掉窗口留在托盘，可以开机启动，按一个快捷键随时快速添加；新版本在应用里自动更新。</p></li>
+    <li><h3>Linux</h3><p>x86-64，GTK 4.14 起。有 .deb、.rpm 和带安装脚本的 .tar.gz：.tar.gz 装的在应用里自动更新，.deb、.rpm 跟着软件包管理器更新。</p></li>
+    <li><h3>Android</h3><p>Android 8 起。应用没开着，提醒也会到点弹出，通知上能直接“完成”或“稍后提醒”。</p></li>
+  </ul>
+  <p class="wrap center fine platforms-note">Windows、Linux、Android 版也有清单、日历、看板、时间线、四象限、专注、习惯、倒数日、AI 助手和提醒。还没有的：AI 助手的语音输入、桌面小组件。</p>
 </section>
 
 <!-- Open -->
@@ -354,7 +360,7 @@
     <div class="pillar">
       <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><rect x="5" y="9" width="30" height="20" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M14 33h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
       <h3>本地优先</h3>
-      <p>任务存在你的电脑上，没有网络也照常用。联网后自动增量同步，两边都改过的，以较新的修改为准。</p>
+      <p>任务存在你自己的设备上，没有网络也照常用。联网后自动增量同步，两边都改过的，以较新的修改为准。</p>
     </div>
     <div class="pillar">
       <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><rect x="7" y="7" width="26" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="7" y="23" width="26" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12.5" cy="12" r="1.6" fill="currentColor"/><circle cx="12.5" cy="28" r="1.6" fill="currentColor"/></svg>
@@ -378,8 +384,8 @@
     <img class="dl-icon" src="img/icon-256.png" width="144" height="144" alt="">
     <h2 class="headline">下载 OpenTodo</h2>
     <p class="lede">免费下载，没有内购，也没有广告。</p>
-    <a class="btn btn-primary btn-large js-dmg" href="https://github.com/kadaliao/opentodo/releases/download/v0.7.3/OpenTodo-0.7.3.dmg">下载 macOS 版</a>
-    <p class="fine">版本 <span data-version>0.7.3</span>，磁盘映像，<span data-size>30 MB</span></p>
+    <a class="btn btn-primary btn-large js-dmg" href="https://github.com/kadaliao/opentodo/releases/download/v0.7.8/OpenTodo-0.7.8.dmg">下载 macOS 版</a>
+    <p class="fine">版本 <span data-version>0.7.8</span>，磁盘映像，<span data-size>30 MB</span></p>
 
     <div class="brew">
       <p class="brew-label">或者用 Homebrew 安装</p>
@@ -395,42 +401,42 @@
       <li>用 Developer ID 签名，经过苹果公证</li>
     </ul>
 
-    <!-- Windows、Linux、Android：发布里有这些文件时 main.js 才显示 -->
-    <div class="other-dl" hidden>
-      <h3 class="other-title">其他平台</h3>
+    <!-- Windows、Linux、Android：写的是 0.8.0 的文件，main.js 给每个平台换成带它文件的最新一版 -->
+    <div class="other-dl" id="platforms">
+      <h3 class="other-title">Windows、Linux 和 Android</h3>
       <div class="other-grid">
-        <div class="other" data-platform="windows" hidden>
+        <div class="other" data-platform="windows">
           <h4>Windows</h4>
-          <p class="other-fine">Windows 10、11，64 位<br>版本 <span data-v></span></p>
+          <p class="other-fine">Windows 10、11，64 位<br>版本 <span data-v>0.8.0</span></p>
           <p class="other-links">
-            <a data-asset="windows-setup">安装程序</a>
-            <a data-asset="windows-portable">免安装版</a>
+            <a data-asset="windows-setup" href="https://github.com/kadaliao/opentodo/releases/download/v0.8.0/opentodo-setup-0.8.0-amd64.exe">安装程序</a>
+            <a data-asset="windows-portable" href="https://github.com/kadaliao/opentodo/releases/download/v0.8.0/opentodo-0.8.0-windows-amd64-portable.zip">免安装版</a>
           </p>
         </div>
-        <div class="other" data-platform="linux" hidden>
+        <div class="other" data-platform="linux">
           <h4>Linux</h4>
-          <p class="other-fine">x86-64，要 GTK 4.14 以上<br>版本 <span data-v></span></p>
+          <p class="other-fine">x86-64，要 GTK 4.14 以上<br>版本 <span data-v>0.8.0</span></p>
           <p class="other-links">
-            <a data-asset="linux-deb">.deb</a>
-            <a data-asset="linux-rpm">.rpm</a>
-            <a data-asset="linux-tar">.tar.gz</a>
+            <a data-asset="linux-deb" href="https://github.com/kadaliao/opentodo/releases/download/v0.8.0/opentodo_0.8.0_amd64.deb">.deb</a>
+            <a data-asset="linux-rpm" href="https://github.com/kadaliao/opentodo/releases/download/v0.8.0/opentodo-0.8.0-1.x86_64.rpm">.rpm</a>
+            <a data-asset="linux-tar" href="https://github.com/kadaliao/opentodo/releases/download/v0.8.0/opentodo-0.8.0-linux-amd64.tar.gz">.tar.gz</a>
           </p>
         </div>
-        <div class="other" data-platform="android" hidden>
+        <div class="other" data-platform="android">
           <h4>Android</h4>
-          <p class="other-fine">Android 8 以上<br>版本 <span data-v></span></p>
+          <p class="other-fine">Android 8 以上<br>版本 <span data-v>0.8.0</span></p>
           <p class="other-links">
-            <a data-asset="android-arm64">APK（大多数手机）</a>
-            <a data-asset="android-arm">APK（32 位旧机）</a>
+            <a data-asset="android-arm64" href="https://github.com/kadaliao/opentodo/releases/download/v0.8.0/opentodo-0.8.0-arm64-v8a.apk">APK（大多数手机）</a>
+            <a data-asset="android-arm" href="https://github.com/kadaliao/opentodo/releases/download/v0.8.0/opentodo-0.8.0-armeabi-v7a.apk">APK（32 位旧机）</a>
           </p>
         </div>
       </div>
-      <p class="other-note">这几个平台的安装包还没有代码签名，Windows 第一次打开时可能提示“已保护你的电脑”，点“更多信息”再点“仍要运行”。</p>
+      <p class="other-note">Windows 的安装包暂时没有代码签名，第一次打开时可能提示“Windows 已保护你的电脑”，点“更多信息”再点“仍要运行”。</p>
     </div>
     <p class="dl-links">
       <a href="https://github.com/kadaliao/opentodo/blob/main/CHANGELOG.md">更新记录</a>
       <a href="https://github.com/kadaliao/opentodo/releases">所有版本</a>
-      <a class="js-sums" href="https://github.com/kadaliao/opentodo/releases/download/v0.7.3/SHA256SUMS">SHA-256 校验和</a>
+      <a class="js-sums" href="https://github.com/kadaliao/opentodo/releases/download/v0.7.8/SHA256SUMS">SHA-256 校验和</a>
       <a href="https://github.com/kadaliao/opentodo#开发">从源代码编译</a>
     </p>
   </div>
@@ -447,7 +453,7 @@
       <a href="https://github.com/kadaliao/opentodo/blob/main/LICENSE">AGPL-3.0 许可证</a>
     </p>
     <p>Copyright © 2026 Kada Liao。OpenTodo 是开源软件。</p>
-    <p>Mac、macOS、iPhone 和 iPad 是 Apple Inc. 的商标。</p>
+    <p>Mac、macOS、iPhone 和 iPad 是 Apple Inc. 的商标。Windows 是 Microsoft Corporation 的商标，Android 是 Google LLC 的商标，Linux 是 Linus Torvalds 的注册商标。</p>
   </div>
 </footer>
 

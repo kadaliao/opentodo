@@ -1,4 +1,4 @@
-// OpenTodo 产品页的交互：最新版本的下载地址、截图的浅色 / 深色、
+// OpenTodo 产品页的交互：最新版本的下载地址、按访客的系统换主按钮、截图的浅色 / 深色、
 // 标签页切换、快速添加的输入演示、拷贝 Homebrew 命令。
 (() => {
   "use strict";
@@ -24,9 +24,45 @@
     })
     .catch(() => {});
 
+  // ---------- 主按钮跟着访客的系统 ----------
+  // 页面默认是 Mac 的。用 Windows、Linux、Android 打开时，顶上的按钮换成这个平台的下载，
+  // 地址取自下载区里这个平台的链接（页面里写的是 0.8.0，下面查到更新的版本后再换一次）。
+  // Linux 有三种包，按钮跳到下载区去挑。
+  const ua = navigator.userAgent;
+  const visitor = /Android/i.test(ua) ? "android"
+    : /Windows/i.test(ua) ? "windows"
+    : /Linux|X11/i.test(ua) && !/CrOS/i.test(ua) ? "linux"
+    : null;
+  const heroFor = {
+    windows: { asset: "windows-setup", label: "下载 Windows 版", need: "Windows 10、11，64 位" },
+    linux: { asset: null, label: "下载 Linux 版", need: "x86-64，要 GTK 4.14 以上" },
+    android: { asset: "android-arm64", label: "下载 Android 版", need: "Android 8 以上" },
+  }[visitor];
+  const heroButton = document.querySelector("[data-hero-dl]");
+  const heroFine = document.querySelector("[data-hero-fine]");
+  const pointHero = () => {
+    const box = heroFor && document.querySelector(`.other[data-platform="${visitor}"]`);
+    if (!box || !heroButton || !heroFine) return;
+    const link = heroFor.asset && box.querySelector(`[data-asset="${heroFor.asset}"]`);
+    heroButton.href = link && !link.hidden ? link.href : "#platforms";
+    heroButton.textContent = heroFor.label;
+    const mac = document.createElement("a");
+    mac.href = "#download";
+    mac.textContent = "也有 Mac 版和其他平台";
+    heroFine.replaceChildren(
+      `免费。版本 ${box.querySelector("[data-v]").textContent}，${heroFor.need}。`,
+      document.createElement("br"),
+      mac
+    );
+  };
+  if (heroFor && heroButton) {
+    heroButton.classList.remove("js-dmg"); // 下面取到最新的 DMG 时不再改它
+    pointHero();
+  }
+
   // ---------- Windows、Linux、Android ----------
   // 这几个平台不一定每次都发，DMG 也不一定每次都有：每个平台各找带着它的文件的最新一版
-  // （和应用里检查更新的规则一样）。一个都没有时整块不显示。
+  // （和应用里检查更新的规则一样）。取不到时留着页面里写的 0.8.0。
   const otherAssets = {
     "windows-setup": { platform: "windows", re: /^opentodo-setup-.+-amd64\.exe$/i },
     "windows-portable": { platform: "windows", re: /^opentodo-.+-windows-amd64-portable\.zip$/i },
@@ -60,26 +96,19 @@
           if (best[spec.platform].tag === release.tag_name) best[spec.platform].assets[key] = asset;
         }
       }
-      let any = false;
       document.querySelectorAll(".other[data-platform]").forEach((box) => {
         const found = best[box.dataset.platform];
         if (!found) return;
         box.querySelectorAll("[data-v]").forEach((el) => (el.textContent = found.tag.replace(/^v/, "")));
-        let shown = 0;
         box.querySelectorAll("[data-asset]").forEach((a) => {
           const asset = found.assets[a.dataset.asset];
           a.hidden = !asset;
           if (!asset) return;
           a.href = asset.browser_download_url;
           a.title = `${asset.name}，${fmtSize(asset.size)}`;
-          shown++;
         });
-        if (shown) {
-          box.hidden = false;
-          any = true;
-        }
       });
-      if (any) document.querySelector(".other-dl").hidden = false;
+      if (heroFor) pointHero();
     })
     .catch(() => {});
 
