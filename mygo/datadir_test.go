@@ -3,12 +3,16 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/kadaliao/opentodo/mygo/internal/data"
 )
 
 func TestLinuxDataDirFollowsXDG(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux paths: /x/data is not absolute on Windows")
+	}
 	env := func(v string) func(string) string { return func(string) string { return v } }
 	if got := linuxDataDir(env("/x/data"), "/home/a"); got != "/x/data/OpenTodo" {
 		t.Errorf("XDG_DATA_HOME set: %s", got)

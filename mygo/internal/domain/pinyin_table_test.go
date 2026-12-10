@@ -36,6 +36,8 @@ type swiftPinyinTable struct {
 // whose lines end in `\` (no newline).
 func parseSwiftPinyinTable(src string) (swiftPinyinTable, error) {
 	var t swiftPinyinTable
+	// A Windows checkout may have turned the line ends into CRLF.
+	src = strings.ReplaceAll(src, "\r\n", "\n")
 	lines := strings.Split(src, "\n")
 	oneLine := func(name string) (string, error) {
 		prefix := "let " + name + " = "

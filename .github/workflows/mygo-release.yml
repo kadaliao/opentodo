@@ -29,6 +29,9 @@ defaults:
     shell: bash
     working-directory: mygo
 
+# 对照的截图（testdata/*.png）是在 macOS 上画的，字体每个系统不一样，在别的系统上
+# 逐像素比一定不同：测试带 MYGO_UPDATE_GOLDEN=1 跑，界面照样画一遍、其余的断言照样查，
+# 只是不比像素；Windows 上画出来的图挂在这次运行上（windows-screens），可以下载来看。
 jobs:
   # 真的 Windows 上跑测试，再做一次安装包（Windows 上 mygo build 自己下载 NSIS）。
   windows:
@@ -40,7 +43,16 @@ jobs:
           go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - run: go vet ./...
-      - run: go test ./...
+      - name: 测试
+        env:
+          MYGO_UPDATE_GOLDEN: "1"
+        run: go test ./...
+      - name: 这台机器画出来的界面
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-screens
+          path: mygo/internal/*/testdata/*.png
       - name: 在 Windows 上编安装包
         run: go tool mygo build -platform windows/amd64 -o build/ci
       - uses: actions/upload-artifact@v7
@@ -60,8 +72,12 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-4-1 dbus-x11
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
-      - run: xvfb-run -a dbus-run-session -- go test ./...
-      - run: go test -race ./internal/app/
+      - name: 测试
+        env:
+          MYGO_UPDATE_GOLDEN: "1"
+        run: |
+          xvfb-run -a dbus-run-session -- go test ./...
+          go test -race ./internal/app/
       - run: go tool mygo vet .
 
   # Windows、Linux、Android 一起打包：mygo/scripts/release.sh。
