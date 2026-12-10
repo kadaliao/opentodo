@@ -6,7 +6,7 @@
 - **Windows、Linux、Android 用 MyGo 客户端**（`mygo/`），Go 写的，行为照 Swift 版。
 - **Flutter 客户端**（`app/`）是最早的一版，现在只留着当参考。
 
-> 早期开发中。本地任务管理、多端同步、提醒、重复任务、日历、搜索、过滤器、看板和时间线两个客户端都有；AI 助手、番茄专注、习惯打卡、倒数日、四象限、小组件、菜单栏、Siri 和分享扩展目前只在 Swift 版里。见[路线图](docs/roadmap.md)。
+> 早期开发中。Swift 版和 MyGo 版的功能基本一样；小组件、Mac 的菜单栏、Siri、分享扩展和 AI 助手的语音输入只在苹果平台上有。见[路线图](docs/roadmap.md)。
 
 ## 下载
 
@@ -28,7 +28,7 @@ brew install --cask kadaliao/tap/opentodo
 | Linux | x86-64，GTK 4.14 起 | `.deb`、`.rpm`、`.tar.gz`（带 `install.sh`）、AUR 的 PKGBUILD | `.deb` / `.rpm` 由软件包管理器更新，`.tar.gz` 装的在应用里更新 |
 | Android | Android 8 起 | APK（arm64-v8a 和 armeabi-v7a 各一个） | 下载新的 APK 覆盖安装 |
 
-Windows、Linux、Android 版还在发第一版的路上，发布页里有了这些文件，网站的下载区才会列出来。Windows 的安装包暂时没有代码签名，第一次打开时 SmartScreen 会提示，点“更多信息”再点“仍要运行”。
+Windows、Linux、Android 版从 0.8.0 起在[发布页](https://github.com/kadaliao/opentodo/releases)里。哪边没有改动就不跟着发，所以 DMG 和这几个平台的安装包不一定在同一版里：DMG 在标着 Latest 的那一版，网站的下载区会给每个平台找带着它安装包的最新一版。Windows 的安装包暂时没有代码签名，第一次打开时 SmartScreen 会提示，点“更多信息”再点“仍要运行”。
 
 ## 功能
 

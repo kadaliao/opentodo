@@ -1,8 +1,19 @@
 # 更新记录
 
-macOS 版每次发布的改动记在这里，发布页的说明就取自对应的一节。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
+每次发布的改动记在这里，发布页的说明就取自对应的一节。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
 ## [未发布]
+
+## [0.8.0] - 2026-12-10
+
+第一次有 Windows、Linux、Android 版。Mac 和 iPhone 版这次没有改动，还是 0.7.8。
+
+### 新增
+
+- Windows、Linux、Android 版：任务、清单、日历、看板、时间线、四象限、专注、习惯、倒数日、AI 助手、提醒都有，和 Mac、iPhone 版用同一个账号同步。还没有的：AI 助手的语音输入、桌面小组件
+- Windows 10、11（64 位）：安装程序装给当前用户，不用管理员权限；也有解压就能用的免安装版。关掉窗口后留在托盘，可以开机启动，可以设一个随时快速添加任务的快捷键；新版本在应用里自动更新。安装包暂时没有代码签名，第一次打开时 SmartScreen 会提示，点“更多信息”再点“仍要运行”
+- Linux（x86-64，GTK 4.14 起）：.deb、.rpm 和带安装脚本的 .tar.gz。.tar.gz 装的在应用里自动更新，.deb、.rpm 跟着软件包管理器更新
+- Android 8 起：APK 按手机的处理器选，近几年的手机都用 arm64-v8a 那个。应用没开着，提醒也会到点弹出，通知上能直接“完成”或“稍后提醒”
 
 ## [0.7.8] - 2026-12-10
 
