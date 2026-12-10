@@ -34,7 +34,8 @@ public final class FocusTimerStore {
     /// Books (nil: cancels) the notification for the end of what runs.
     /// Tests replace it.
     @ObservationIgnored public var scheduleEnd: @MainActor (Date?, String) -> Void = { FocusEndNotifier.schedule($0, $1) }
-    /// Called when a pomodoro or a break runs out (the UI plays a sound).
+    /// Called when a pomodoro runs out and is recorded (the UI plays a
+    /// sound); not for a break.
     @ObservationIgnored public var onStretchEnded: (@MainActor () -> Void)?
     /// A recorded session that couldn't be written.
     @ObservationIgnored public var onError: (@MainActor (any Error) -> Void)?
@@ -88,18 +89,24 @@ public final class FocusTimerStore {
     public func catchUp() -> [FocusSession] {
         var t = timer
         let recorded = t.tick(at: nowMillis)
-        guard !recorded.isEmpty else { return [] }
+        // A break that ran out records nothing but still moves the timer on
+        // (to idle, or to the next focus with `autoStartNext`): kept too.
+        guard t != timer else { return [] }
         timer = t
         settings.setFocusTimer(t)
-        let repo = self.repo
-        let report = onError
-        Task {
-            for s in recorded {
-                do { try await repo.saveFocusSession(s) } catch { report?(error) }
+        if !recorded.isEmpty {
+            let repo = self.repo
+            let report = onError
+            Task {
+                for s in recorded {
+                    do { try await repo.saveFocusSession(s) } catch { report?(error) }
+                }
             }
+            onStretchEnded?()
         }
-        onStretchEnded?()
-        bookEnd()
+        // Nothing runs after a break that ran out: its notification is due
+        // now, so it's left alone.
+        if !recorded.isEmpty || t.isRunning { bookEnd() }
         return recorded
     }
 

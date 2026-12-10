@@ -140,3 +140,164 @@ import Testing
         #expect(try await live(f.db).checkins.isEmpty)
     }
 }
+
+/// A check-in taken back (recorded), its tombstone synced and purged, the
+/// same day checked in again (recorded: the id is the habit and the day, so
+/// the row is made anew), then undone. Each write a few minutes after the
+/// last, as in the app, so the tombstones' times differ.
+@Suite struct CheckinPurgedTombstoneTests {
+    let day = Day(2026, 11, 16)
+
+    func live(_ db: AppDatabase) async throws -> [HabitCheckin] { try await db.readEfficiencyData().checkins }
+
+    /// What the server has, and its tombstones dropped here
+    /// (`purgeSyncedTombstones` after a sync).
+    func syncAndPurge(_ f: RepoFixture) async throws {
+        try await f.db.writer.write { db in
+            for table in SyncedTable.allCases { try db.execute(sql: "UPDATE \(table.rawValue) SET dirty = 0") }
+            try purgeSyncedTombstones(db)
+        }
+    }
+
+    /// A count habit at 3 of 8 cups; takeBack and checkIn are the two
+    /// recorded writes, `purge` whether sync purged the tombstone between them.
+    func sequence(purge: Bool) async throws -> (RepoFixture, takeBack: RowDiff, checkIn: RowDiff) {
+        let f = try RepoFixture()
+        let eff = f.repo.efficiencyRepo()
+        let habit = try await eff.addHabit(name: "喝水", goalKind: .count, goal: 8, unit: "杯")
+        try await eff.setCheckinValue(habit, on: day, value: 3)
+        f.clock.advance(minutes: 5)
+        let takeBack = try await eff.undoCheckinRecorded(habit, on: day)
+        f.clock.advance(minutes: 5)
+        if purge { try await syncAndPurge(f) }
+        f.clock.advance(minutes: 5)
+        let (c, checkIn) = try await eff.checkInRecorded(habit, on: day)
+        #expect(c?.value == 1)
+        #expect(checkIn.checkins.first?.isCreated == purge)
+        f.clock.advance(minutes: 5)
+        return (f, takeBack, checkIn)
+    }
+
+    func expectAsBefore(_ f: RepoFixture) async throws {
+        let c = try #require(try await live(f.db).first)
+        #expect(c.value == 3 && c.status == .partial)
+        #expect(c.createdAt == TestClock().ms)
+        #expect(c.dirty && c.updatedAt == f.clock.ms)
+    }
+
+    @Test("undoing both in one go: checked in again, at the amount it had, with no message", arguments: [true, false])
+    func undoBoth(purge: Bool) async throws {
+        let (f, takeBack, checkIn) = try await sequence(purge: purge)
+        let report = try await f.repo.restore([takeBack, checkIn])
+        #expect(report.isComplete && report.message == "", "\(report)")
+        try await expectAsBefore(f)
+    }
+
+    @Test("undoing them one at a time, newest first: the same", arguments: [true, false])
+    func oneAtATime(purge: Bool) async throws {
+        let (f, takeBack, checkIn) = try await sequence(purge: purge)
+        let first = try await f.repo.restore(checkIn)
+        #expect(first.isComplete && first.restored == 1)
+        #expect(try await live(f.db).isEmpty)
+        f.clock.advance(minutes: 5)
+        let second = try await f.repo.restore(takeBack)
+        #expect(second.isComplete && second.message == "", "\(second)")
+        try await expectAsBefore(f)
+    }
+
+    @Test("taken back twice (the second stamps the tombstone again), purged, checked in again: undoing all three")
+    func takenBackTwice() async throws {
+        let f = try RepoFixture()
+        let eff = f.repo.efficiencyRepo()
+        let habit = try await eff.addHabit(name: "喝水", goalKind: .count, goal: 8, unit: "杯")
+        try await eff.setCheckinValue(habit, on: day, value: 3)
+        f.clock.advance(minutes: 5)
+        let first = try await eff.undoCheckinRecorded(habit, on: day)
+        f.clock.advance(minutes: 5)
+        let second = try await eff.undoCheckinRecorded(habit, on: day)
+        #expect(second.checkins.first?.before?.deletedAt != nil)
+        f.clock.advance(minutes: 5)
+        try await syncAndPurge(f)
+        f.clock.advance(minutes: 5)
+        let (_, again) = try await eff.checkInRecorded(habit, on: day)
+        f.clock.advance(minutes: 5)
+        let report = try await f.repo.restore([first, second, again])
+        #expect(report.isComplete && report.message == "", "\(report)")
+        try await expectAsBefore(f)
+    }
+
+    @Test("one at a time with a sync in between, which purges the undo's tombstone too")
+    func oneAtATimeSyncedBetween() async throws {
+        let (f, takeBack, checkIn) = try await sequence(purge: true)
+        _ = try await f.repo.restore(checkIn)
+        try await syncAndPurge(f)
+        f.clock.advance(minutes: 5)
+        let second = try await f.repo.restore(takeBack)
+        #expect(second.isComplete && second.reinserted == 1)
+        try await expectAsBefore(f)
+    }
+
+    @Test("undoing only the newer: taken back, as the first write left it", arguments: [true, false])
+    func onlyTheNewer(purge: Bool) async throws {
+        let (f, _, checkIn) = try await sequence(purge: purge)
+        let report = try await f.repo.restore(checkIn)
+        #expect(report.isComplete && report.restored == 1)
+        #expect(try await live(f.db).isEmpty)
+    }
+
+    @Test("the check-in made again still stands: undoing the take-back leaves it, complete", arguments: [true, false])
+    func onlyTheOlder(purge: Bool) async throws {
+        let (f, takeBack, _) = try await sequence(purge: purge)
+        let report = try await f.repo.restore(takeBack)
+        #expect(report.isComplete)
+        #expect(try await live(f.db).first?.value == 1)
+    }
+
+    @Test("taken back again by hand after it was made anew: brought back, as when that tombstone is purged too")
+    func takenBackByHandAfterPurge() async throws {
+        let (f, takeBack, _) = try await sequence(purge: true)
+        let eff = f.repo.efficiencyRepo()
+        try await eff.undoCheckin(try #require(try await f.db.readEfficiencyData().habits.first).id, on: day)
+        f.clock.advance(minutes: 5)
+        let report = try await f.repo.restore(takeBack)
+        #expect(report.isComplete && report.restored == 1)
+        try await expectAsBefore(f)
+    }
+
+    @Test("still protected: checked in and taken back by hand with no purge, the take-back is not undone")
+    func changedByHandWithoutPurge() async throws {
+        let f = try RepoFixture()
+        let eff = f.repo.efficiencyRepo()
+        let habit = try await eff.addHabit(name: "跑步")
+        try await eff.checkIn(habit, on: day)
+        f.clock.advance(minutes: 5)
+        let takeBack = try await eff.undoCheckinRecorded(habit, on: day)
+        f.clock.advance(minutes: 5)
+        try await eff.checkIn(habit, on: day)
+        f.clock.advance(minutes: 5)
+        try await eff.undoCheckin(habit, on: day)
+        f.clock.advance(minutes: 5)
+        let report = try await f.repo.restore(takeBack)
+        #expect(report.message == "有 1 项之后改过，没有撤回。")
+        #expect(try await live(f.db).isEmpty)
+    }
+
+    @Test("habits and countdowns deleted, purged: undo puts them back (their ids are never made again)")
+    func habitAndCountdownPurged() async throws {
+        let f = try RepoFixture()
+        let eff = f.repo.efficiencyRepo()
+        let habit = try await eff.addHabit(name: "跑步")
+        try await eff.checkIn(habit, on: day)
+        let countdown = try await eff.addCountdown(title: "春节", date: Day(2027, 2, 6))
+        f.clock.advance(minutes: 5)
+        let goneHabit = try await eff.deleteHabitRecorded(habit)
+        let goneCountdown = try await eff.deleteCountdownRecorded(countdown)
+        f.clock.advance(minutes: 5)
+        try await syncAndPurge(f)
+        f.clock.advance(minutes: 5)
+        let report = try await f.repo.restore([goneHabit, goneCountdown])
+        #expect(report.isComplete && report.reinserted == 3)
+        let now = try await f.db.readEfficiencyData()
+        #expect(now.habits.count == 1 && now.checkins.count == 1 && now.countdowns.count == 1)
+    }
+}

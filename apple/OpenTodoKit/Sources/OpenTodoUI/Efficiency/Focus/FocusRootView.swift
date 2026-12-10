@@ -303,12 +303,14 @@ public struct FocusRootView: View {
 
     /// Records whatever ran out since the last look.
     private func catchUp() {
+        let was = current
         let recorded = current.tick(at: clock())
-        guard !recorded.isEmpty else { return }
+        // A break that ran out moves the timer on too (FocusTimerStore).
+        guard current != was else { return }
         recorded.forEach(onSaveSession)
-        if settings.endSound { playFocusEndSound() }
+        if !recorded.isEmpty, settings.endSound { playFocusEndSound() }
         onTimerChange(current)
-        scheduleEnd()
+        if !recorded.isEmpty || current.isRunning { scheduleEnd() }
     }
 
     private func scheduleEnd() {

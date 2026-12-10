@@ -19,7 +19,9 @@
 // changes back only while it still holds what the write left there; fields
 // changed since are left alone and reported. A row that is gone after we
 // deleted it is inserted again (keeping its `createdAt` and
-// `serverVersion`, as `EfficiencyRepo.insertAll` does). A row the write
+// `serverVersion`, as `EfficiencyRepo.insertAll` does); so is one whose id
+// was used again after that and is deleted once more (a check-in taken
+// back, purged, checked in again, and that undone too). A row the write
 // made gets a tombstone, unless it was changed since — and a list the write
 // made stays when it holds other tasks. Every row put back is stamped and
 // marked dirty, so the undo syncs like any other write.
@@ -738,6 +740,23 @@ extension TaskRepo {
             return RestoreReport(reinserted: 1)
         }
 
+        // Deleted by the write and deleted now, but not the same row: the
+        // sync engine removed the write's tombstone, the id was used again
+        // (a check-in's id is its habit and day), and that row is deleted
+        // too (its write undone as well, or taken back). Its `createdAt`
+        // gives it away. That is the row gone, as above: put it back as it
+        // was before the write (a tombstone again, if it was one), with its
+        // `createdAt`; `serverVersion` stays the one the server last gave
+        // this id.
+        if after.deletedAt != nil, row.deletedAt != nil, row.createdAt != after.createdAt {
+            for field in R.fields { field.copy(&row, before) }
+            row.createdAt = before.createdAt
+            row.updatedAt = now
+            row.dirty = true
+            try row.update(db)
+            return RestoreReport(restored: 1)
+        }
+
         var changedBack = false
         var conflicts: [String] = []
         for field in R.fields where !field.same(before, after) {
@@ -782,6 +801,7 @@ struct RowField<Row> {
 /// A synced row `restore` can put back: its fields the person sees (not the
 /// sync stamps `updatedAt`, `dirty`, `serverVersion`, `createdAt`).
 protocol RestorableRow: FetchableRecord, PersistableRecord, Identifiable, Sendable, Hashable where ID == String {
+    var createdAt: Int { get set }
     var updatedAt: Int { get set }
     var deletedAt: Int? { get set }
     var dirty: Bool { get set }
