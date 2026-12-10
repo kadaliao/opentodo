@@ -67,6 +67,16 @@ import Testing
         #expect(SignOutConfirmation(pendingChanges: 3).message == "还有 3 条改动没有同步到服务器，退出后会丢失。确定退出吗？")
     }
 
+    @Test("deleting the account says what goes and that it can't be undone")
+    func deleteAccount() {
+        let m = DeleteAccountConfirmation(email: "a@example.com", official: true).message
+        #expect(m.contains("a@example.com") && m.contains("OpenTodo 的同步服务器"))
+        for what in ["任务", "清单", "习惯和打卡", "专注记录", "倒数日", "AI 助手的使用次数", "所有设备上的登录", "这台设备上的任务", "无法恢复"] {
+            #expect(m.contains(what), "\(what)")
+        }
+        #expect(!DeleteAccountConfirmation(email: "a@example.com", official: false).message.contains("OpenTodo 的"))
+    }
+
     @Test("the form needs an email and a password")
     func form() {
         var r = SignInRequest(email: "  ", password: "x", server: "", register: false)

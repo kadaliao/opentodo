@@ -59,6 +59,19 @@ struct SignOutConfirmation: Equatable {
     }
 }
 
+/// The account deletion confirmation: what goes, and that it's for good.
+struct DeleteAccountConfirmation: Equatable {
+    static let title = "删除账号？"
+    static let action = "删除账号"
+    var message: String
+
+    init(email: String, official: Bool) {
+        let server = official ? "OpenTodo 的同步服务器" : "同步服务器"
+        message = "账号 \(email) 会被永久删除，\(server)上它的全部数据一起删除：任务、清单、分组、过滤器、习惯和打卡、专注记录、倒数日、AI 助手的使用次数，以及所有设备上的登录。"
+            + "这台设备上的任务和设置也会清除，应用回到未登录的状态，可以接着在本机使用。删除后无法恢复。"
+    }
+}
+
 /// What the sign-in form sends.
 struct SignInRequest: Equatable, Sendable {
     var email: String

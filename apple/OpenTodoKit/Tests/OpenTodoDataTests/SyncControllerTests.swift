@@ -50,6 +50,60 @@ extension SyncIntegrationTests {
         b.stop()
     }
 
+    @Test("the controller: deleting the account removes it on the server and here; other devices are signed out")
+    @MainActor
+    func controllerDeleteAccount() async throws {
+        let server = try #require(GoServer.current)
+        let email = newEmail()
+        let a = controller(phone)
+        try await a.signIn(serverUrl: server.url, email: email, password: "correct horse", register: true)
+        let id = try await phone.repo.addTask(title: "要删掉的")
+        #expect(await eventually { (try? await phone.dirtyCount()) == 0 })
+        let b = controller(mac)
+        try await b.signIn(serverUrl: server.url, email: email, password: "correct horse", register: false)
+        #expect(await eventually { (try? await mac.task(id)) != nil })
+
+        try await a.deleteAccount()
+        #expect(a.account == nil && a.status.phase == .signedOut)
+        #expect(try await phone.tasks().isEmpty)
+        #expect(try phone.tokens.token() == nil)
+
+        // The other device's sign-in is gone with it.
+        await b.syncNow()
+        #expect(await eventually { b.status.phase == .error })
+        #expect(b.status.error?.isAuth == true)
+        b.stop()
+
+        // So is the account: signing in fails, and registering again starts empty.
+        let fresh = try Device()
+        await #expect(throws: SyncError("invalid_credentials", "邮箱或密码不正确")) {
+            try await fresh.signIn(email)
+        }
+        try await fresh.signIn(email, register: true)
+        try await fresh.sync()
+        #expect(try await fresh.tasks().filter { $0.title == "要删掉的" }.isEmpty)
+    }
+
+    @Test("the controller: deleting fails when the server says no; nothing changes here")
+    @MainActor
+    func controllerDeleteAccountFails() async throws {
+        let server = try #require(GoServer.current)
+        let email = newEmail()
+        let c = controller(phone)
+        try await c.signIn(serverUrl: server.url, email: email, password: "correct horse", register: true)
+        #expect(await eventually { c.status.phase == .idle })
+        c.stop()
+        let id = try await phone.repo.addTask(title: "留着")
+        // Deleted from the other device first: this one's sign-in no longer works.
+        let other = controller(mac)
+        try await other.signIn(serverUrl: server.url, email: email, password: "correct horse", register: false)
+        try await other.deleteAccount()
+        await #expect(throws: SyncError("unauthorized", "登录已失效，请重新登录")) { try await c.deleteAccount() }
+        #expect(c.account != nil)
+        #expect(try await phone.task(id) != nil)
+        #expect(try phone.tokens.token() != nil)
+    }
+
     @Test("the controller: a failed sign-in changes nothing; a bad token is an error to act on")
     @MainActor
     func controllerErrors() async throws {

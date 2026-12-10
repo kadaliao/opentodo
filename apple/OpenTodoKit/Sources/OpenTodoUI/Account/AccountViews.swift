@@ -70,6 +70,8 @@ struct SignInFields: View {
                     if !request.register {
                         Text("登录后，这台设备上已有的任务会合并进账号。")
                     }
+                    Text(LocalizedStringKey(AboutInfo.privacyLine))
+                        .accessibilityIdentifier("privacy-policy")
                 }
             }
             .uiDefaultFont(.subheadline)
@@ -119,7 +121,8 @@ struct SignInButton: View {
 
 /// The signed-in account: who, how syncing is going, what's waiting, and
 /// 立即同步 / 重新登录 / 退出登录 (with the confirmation that says what will be
-/// lost).
+/// lost) / 删除账号 (with the confirmation that says what is deleted for
+/// good).
 struct AccountSummary: View {
     @Environment(\.uiScale) private var s
     let account: Account
@@ -130,8 +133,14 @@ struct AccountSummary: View {
     var onSyncNow: () -> Void
     var onSignInAgain: () -> Void
     var onSignOut: () -> Void
+    /// The deletion is under way.
+    var deleting = false
+    /// Why the last deletion failed (nothing was deleted then).
+    var deleteError: String?
+    var onDeleteAccount: () -> Void = {}
 
     @State var confirming = false
+    @State var confirmingDelete = false
 
     var body: some View {
         Group { sections }
@@ -141,6 +150,47 @@ struct AccountSummary: View {
             } message: {
                 Text(SignOutConfirmation(pendingChanges: pendingChanges).message)
             }
+    }
+
+    private var deleteConfirmation: DeleteAccountConfirmation {
+        DeleteAccountConfirmation(email: account.email, official: account.serverUrl == defaultServerUrl)
+    }
+
+    /// 删除账号 and its confirmation (on a view of its own: two dialogs on one
+    /// view don't both show).
+    @ViewBuilder private var deleteButton: some View {
+        Button(role: .destructive) {
+            confirmingDelete = true
+        } label: {
+            if deleting {
+                HStack(spacing: 6 * s) {
+                    ProgressView().controlSize(.small)
+                    Text("正在删除…")
+                }
+            } else {
+                #if os(macOS)
+                Text("删除账号…")
+                #else
+                Text("删除账号")
+                #endif
+            }
+        }
+        .disabled(deleting)
+        .accessibilityIdentifier("delete-account")
+        .alert(DeleteAccountConfirmation.title, isPresented: $confirmingDelete) {
+            Button(DeleteAccountConfirmation.action, role: .destructive, action: onDeleteAccount)
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(deleteConfirmation.message)
+        }
+    }
+
+    @ViewBuilder private var deleteErrorLabel: some View {
+        if let deleteError {
+            Label(deleteError, systemImage: "exclamationmark.circle.fill")
+                .foregroundStyle(.red)
+                .accessibilityLabel("删除失败：\(deleteError)")
+        }
     }
 
     @ViewBuilder private var sections: some View {
@@ -196,9 +246,13 @@ struct AccountSummary: View {
         } footer: {
             Group {
                 #if os(macOS)
-                HStack {
-                    Spacer()
-                    Button("退出登录…") { confirming = true }
+                VStack(alignment: .trailing, spacing: 6 * s) {
+                    HStack {
+                        deleteButton
+                        Spacer()
+                        Button("退出登录…") { confirming = true }
+                    }
+                    deleteErrorLabel
                 }
                 .padding(.top, 8 * s)
                 #else
@@ -210,6 +264,18 @@ struct AccountSummary: View {
         #if os(iOS)
         Section {
             Button("退出登录", role: .destructive) { confirming = true }
+        }
+        Section {
+            deleteButton
+        } footer: {
+            Group {
+                if deleteError != nil {
+                    deleteErrorLabel
+                } else {
+                    Text("永久删除这个账号和服务器上它的全部数据。")
+                }
+            }
+            .uiDefaultFont(.subheadline)
         }
         #endif
     }

@@ -10,7 +10,8 @@
 //   - the language listening listens for;
 //   - 今日计划卡片 and 周日晚上的回顾提醒 (in `AppSettings`: reminders
 //     read them);
-//   - what is sent where.
+//   - what is sent where, and (the OpenTodo server) the consent to send it
+//     to DeepSeek (`AIConsent`): given in `AIConsentView`, taken back here.
 //
 // `AIConfig` lives in this device's UserDefaults (`AIPrefs`); a command
 // sent after a change here picks it up.
@@ -39,6 +40,8 @@ struct AssistantSettingsSections: View {
     @State private var keySave: Task<Void, Never>?
     @State private var status: StatusLine = .loading
     @State private var showsAdvanced = false
+    @State private var consentAt: Date? = AIConsent.grantedAt()
+    @State private var showsConsent = false
     @AppStorage(VoiceLocale.defaultsKey) private var voiceLocale = ""
 
     enum StatusLine: Equatable {
@@ -67,6 +70,7 @@ struct AssistantSettingsSections: View {
         .task(id: statusKey) { await refreshStatus() }
         if config.enabled {
             serviceSection
+            if config.provider == .server { consentSection }
             if config.provider == .custom { customSection }
             confirmSection
             voiceSection
@@ -99,7 +103,53 @@ struct AssistantSettingsSections: View {
         }
     }
 
-    static let privacyNote = "只在你使用时，把相关的任务发给模型；服务器不保存内容。"
+    static let privacyNote = "只在你使用时，把你说的话和相关的任务发给模型：用 OpenTodo 服务器时经 \(AIConsent.relay) 发给 \(AIConsent.provider)，用自定义服务时直接发给你填的地址。服务器不保存内容。"
+
+    // MARK: Consent
+
+    /// The consent to the server's AI: on once agreed in `AIConsentView`;
+    /// turning it off takes it back (the next command asks again).
+    private var consentSection: some View {
+        Section {
+            Toggle(isOn: Binding(get: { consentAt != nil }, set: { on in
+                if on {
+                    showsConsent = true
+                } else {
+                    AIConsent.revoke()
+                    consentAt = nil
+                }
+            })) {
+                Text("允许发送给 \(AIConsent.provider)")
+                Text(consentAt.map { "已于 \(Self.consentDate($0)) 同意" } ?? "未同意：第一次使用前会先问你")
+            }
+            .accessibilityIdentifier("ai-consent-toggle")
+        } header: {
+            Text("数据发送").uiDefaultFont(.headline)
+        } footer: {
+            Text("用 OpenTodo 服务器时，你输入或说出的话和要用到的任务信息经 \(AIConsent.relay) 转发给 \(AIConsent.provider) 生成回答，服务器不保存内容。关掉即撤回同意：之后不再发送，下次使用前会重新询问。")
+                .uiDefaultFont(.subheadline)
+        }
+        .sheet(isPresented: $showsConsent) {
+            #if os(macOS)
+            AIConsentView(style: .inline, onAgree: agree, onDecline: { showsConsent = false })
+                .frame(width: 520 * s)
+            #else
+            AIConsentView(style: .sheet, onAgree: agree, onDecline: { showsConsent = false })
+                .presentationDetents([.large])
+            #endif
+        }
+        .onAppear { consentAt = AIConsent.grantedAt() }
+    }
+
+    private func agree() {
+        AIConsent.grant()
+        consentAt = AIConsent.grantedAt()
+        showsConsent = false
+    }
+
+    static func consentDate(_ date: Date) -> String {
+        date.formatted(.dateTime.year().month().day().locale(Locale(identifier: "zh_CN")))
+    }
 
     // MARK: Service
 

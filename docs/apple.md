@@ -480,7 +480,7 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 `OpenTodoAssistant` 的文件：
 
 - `LLMClient.swift`：`LLMClient` 协议（`stream(_:) -> AsyncThrowingStream<LLMEvent, Error>`）、`OpenAICompatibleClient`（服务端 / 自定义两种 `Endpoint`）、SSE 解码（`ChatStreamDecoder`：工具调用的碎片按 index 拼起来，没收到 `[DONE]` 算网络错误）、`AssistantError`（每种错误一句中文 `message`）、`fetchAIStatus`（今天还剩几次）。
-- `AIConfig.swift`：设置（`AIConfig`，存 UserDefaults，键名在 `AIPrefs`）；自定义密钥存钥匙串 `<bundleId>.ai` / `key`（`AIKeyStore`），**不和登录令牌共用，取不到钥匙串就不存，不落数据库**；`makeLLMClient` 按设置造客户端。
+- `AIConfig.swift`：设置（`AIConfig`，存 UserDefaults，键名在 `AIPrefs`）；自定义密钥存钥匙串 `<bundleId>.ai` / `key`（`AIKeyStore`），**不和登录令牌共用，取不到钥匙串就不存，不落数据库**；`makeLLMClient` 按设置造客户端。经 OpenTodo 服务器时先看同意（`AIConsent`，UserDefaults 的 `OTAIServerConsentAt`，存同意的时间）：没同意就抛 `AssistantError.needsConsent`，客户端每次发请求前也再看一次（设置里撤回后，开着的会话也不再发）。界面接到它时把这句话挂起来（`AssistantModel.consentRequest`），弹 `AIConsentView` 说明发什么、经服务器转给 DeepSeek，同意后接着跑这一句、不同意把话放回输入框；Siri / 快捷指令没同意时回 `.needsApp`。自定义服务不问（地址是用户自己填的）。设置 → AI 助手 → 数据发送 能看到和撤回。
 - `RefTable.swift`：给模型看的短号（任务 `t1`、清单 `l1`、分组 `s1`、过滤器 `f1`、子任务 `c1`、习惯 `h1`、倒数日 `d1`，收集箱固定 `inbox`），一次对话里不变。
 - `ContextBuilder.swift`：把 `AssistantContext`（界面在主线程上拍的快照）写成一段文字：现在时刻、30 天内的节假日、正在看的视图、打开的和选中的任务、清单（带未完成数和分组）、常用标签、过滤器、打开的模块。有上限，同样的输入出同样的字（`@concurrent`，不在主线程上算）。
 - `Prompt.swift`：系统提示，带版本号 `AssistantPrompt.version`。

@@ -9,6 +9,7 @@
 //     sync.account, sync.status.phase, sync.status.lastSyncedAt, sync.status.error?.message
 //     sync.appDidBecomeActive()                   // from scenePhase == .active
 //     await sync.signOut()                        // clears this account's data from the device
+//     try await sync.deleteAccount()              // deletes it on the server too (throws SyncError)
 
 import Foundation
 import Observation
@@ -108,6 +109,22 @@ public final class SyncController {
             status = SyncStatus(.signedOut, error: SyncError("unknown", "退出时清理数据出错：\(error.localizedDescription)"))
         }
         self.account = nil
+    }
+
+    /// Deletes the account on the server, then, as signing out does,
+    /// removes its data, settings and token from this device. Throws
+    /// `SyncError` (with a message for the person) when the server didn't
+    /// delete it; then nothing changes here.
+    public func deleteAccount() async throws {
+        guard let account else { throw SyncError("unauthorized", errorMessages["unauthorized"]!) }
+        try await AuthApi(session: session).deleteAccount(account)
+        end()
+        self.account = nil
+        do {
+            try await clearLocalData(database, tokens: tokens)
+        } catch {
+            status = SyncStatus(.signedOut, error: SyncError("unknown", "账号已删除，但清理这台设备上的数据时出错：\(error.localizedDescription)"))
+        }
     }
 
     /// Back in the foreground.

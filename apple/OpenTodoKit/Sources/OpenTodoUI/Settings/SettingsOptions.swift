@@ -66,6 +66,11 @@ enum AboutInfo {
     static let license = "AGPL-3.0"
     static let licenseURL = "https://www.gnu.org/licenses/agpl-3.0.html"
     static let repository = "https://github.com/kadaliao/opentodo"
+    /// The privacy policy (what the app, the sync service and the AI
+    /// assistant keep and send), on the website.
+    static let privacyPolicy = "https://kadaliao.github.io/apps/opentodo/privacy/"
+    /// The sign-in form's line under the fields, with the link.
+    static let privacyLine = "账号和同步的数据怎么处理，见[隐私政策](\(privacyPolicy))。"
 
     /// 0.1.0 (1), from the bundle.
     static func version(_ info: [String: Any]?) -> String {

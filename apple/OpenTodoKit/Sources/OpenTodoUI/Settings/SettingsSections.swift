@@ -254,6 +254,10 @@ struct AboutSection: View {
             LabeledContent("源代码") {
                 Link("github.com/kadaliao/opentodo", destination: URL(string: AboutInfo.repository)!)
             }
+            LabeledContent("隐私政策") {
+                Link("在网页上查看", destination: URL(string: AboutInfo.privacyPolicy)!)
+            }
+            .accessibilityIdentifier("privacy-policy")
         } header: {
             Group {
                 if showsVersion { Text("关于") }

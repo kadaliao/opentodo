@@ -255,6 +255,73 @@ private typealias C = ScriptedLLMClient
         #expect(m.notices.current?.text == "已存进收集箱")
     }
 
+    @Test("before the person agrees, a command waits for consent: nothing is sent; 暂不使用 gives the words back")
+    func consentDeclined() async throws {
+        let (m, client) = try await makeAssistantModel([C.say("好。")])
+        var agreed = false
+        let a = m.assistant
+        a.recordConsent = { agreed = $0 }
+        a.makeClient = { _, _ in
+            guard agreed else { throw AssistantError.needsConsent }
+            return client
+        }
+        a.input = "明天下午3点开会 #工作"
+        a.submit()
+        #expect(a.consentRequest != nil && !a.isRunning && a.turns.isEmpty && a.input.isEmpty)
+        // Waiting: another command doesn't slip past it.
+        a.send("再加一个")
+        #expect(a.turns.isEmpty)
+        a.declineConsent()
+        #expect(a.consentRequest == nil && !agreed && a.turns.isEmpty)
+        #expect(a.input == "明天下午3点开会 #工作")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(client.requests.isEmpty)
+        #expect(!m.data.tasks.contains { $0.title == "开会" })
+        // Closing the panel declines too.
+        a.submit()
+        #expect(a.consentRequest != nil)
+        a.closed()
+        #expect(a.consentRequest == nil && client.requests.isEmpty)
+    }
+
+    @Test("同意: the consent is recorded and the waiting command goes")
+    func consentAccepted() async throws {
+        let (m, client) = try await makeAssistantModel([
+            .events(C.call("create_tasks", #"{"tasks":[{"title":"开会","when":"明天下午3点"}]}"#) + [.finished("tool_calls")]),
+            C.say("已添加“开会”。"),
+        ])
+        var agreed = false
+        let a = m.assistant
+        a.recordConsent = { agreed = $0 }
+        a.makeClient = { _, _ in
+            guard agreed else { throw AssistantError.needsConsent }
+            return client
+        }
+        a.send("明天下午3点开会")
+        #expect(a.consentRequest != nil)
+        a.acceptConsent()
+        #expect(agreed && a.consentRequest == nil)
+        #expect(a.current?.command == "明天下午3点开会")
+        try await assistantWait("finished") { a.phase == .result }
+        #expect(client.requests.count == 2)
+        #expect(m.data.tasks.contains { $0.title == "开会" } || a.current?.changes.count == 1)
+        // Agreed once: the next command just goes.
+        a.send("好")
+        #expect(a.consentRequest == nil)
+    }
+
+    @Test("a button's request (拆成子任务) waits for consent too, and doesn't fill the field when declined")
+    func consentForButtons() async throws {
+        let (m, client) = try await makeAssistantModel([C.say("好。")])
+        let a = m.assistant
+        a.recordConsent = { _ in }
+        a.makeClient = { _, _ in throw AssistantError.needsConsent }
+        a.ask("把“写周报”拆成子任务", shown: "拆成子任务")
+        #expect(a.consentRequest != nil)
+        a.declineConsent()
+        #expect(a.input.isEmpty && a.turns.isEmpty && client.requests.isEmpty)
+    }
+
     @Test("cancelled or too many steps: nothing goes to 收集箱")
     func noFallbackWhenTheAssistantWorked() async throws {
         let (m, _) = try await makeAssistantModel([.hang])

@@ -137,6 +137,14 @@ import OpenTodoDomain
         #expect(try await f.tasks() == before)
     }
 
+    @Test("before the person agreed to the server's AI, nothing is sent: Siri says to agree in the app")
+    func needsConsent() async throws {
+        let f = try await Fixture()
+        let outcome = try await run(f, "明天下午3点开会 #工作", nil, error: .needsConsent)
+        #expect(outcome == .needsApp(reply: BackgroundCommand.needsConsentReply))
+        #expect(try await f.tasks().contains { $0.title.contains("开会") } == false)
+    }
+
     @Test(arguments: [AssistantError.signedOut, .notConfigured])
     func notSetUpSavesToInbox(_ error: AssistantError) async throws {
         let f = try await Fixture()

@@ -122,13 +122,17 @@ import OpenTodoDomain
         let account = Account(serverUrl: "https://todo.example.com", token: "tok", email: "a@b.c", userId: "u")
         #expect(throws: AssistantError.signedOut) { try makeLLMClient(config: AIConfig(), account: nil, keys: nil) }
         #expect(throws: AssistantError.notConfigured) { try makeLLMClient(config: AIConfig(enabled: false), account: account, keys: nil) }
-        let server = try makeLLMClient(config: AIConfig(), account: account, keys: nil)
+        #expect(throws: AssistantError.needsConsent) {
+            try makeLLMClient(config: AIConfig(), account: account, keys: nil, consent: { false })
+        }
+        let server = try makeLLMClient(config: AIConfig(), account: account, keys: nil, consent: { true })
         #expect(server.endpoint == .server(url: "https://todo.example.com", token: "tok"))
 
         var custom = AIConfig(provider: .custom, customBaseURL: "https://api.example.com/v1", customFastModel: "m")
         #expect(throws: AssistantError.notConfigured) { try makeLLMClient(config: custom, account: account, keys: InMemoryKeyStore()) }
         custom.customSmartExtra = #"{"thinking":{"type":"enabled"}}"#
-        let c = try makeLLMClient(config: custom, account: nil, keys: InMemoryKeyStore("sk"))
+        // One's own service needs no consent to the server's.
+        let c = try makeLLMClient(config: custom, account: nil, keys: InMemoryKeyStore("sk"), consent: { false })
         guard case .custom(let base, let key, let fast, let smart, _, let smartExtra) = c.endpoint else { Issue.record("not custom"); return }
         #expect(base == "https://api.example.com/v1" && key == "sk" && fast == "m" && smart == "")
         #expect(smartExtra["thinking"] != nil)

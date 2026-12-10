@@ -14,6 +14,9 @@
 //     assistant:confirm     moving 工作's tasks: the confirmation card
 //     assistant:question    which one did you mean?
 //     assistant:error       offline: the words kept in 收集箱
+//     assistant:consent     the first command through the server: the
+//                           consent sheet (iOS) / box (Mac); 同意 runs the
+//                           result's script (agreeing is kept in memory)
 //     assistant:bar         (iOS) just the bar above the tab bar
 //     assistant:hold        (iOS) the bar while holding to talk
 //     assistant:settings    设置 → AI 助手 (macOS: the 设置 window's tab,
@@ -172,7 +175,7 @@ public nonisolated final class ScriptedLLMClient: LLMClient {
 }
 
 enum AssistantDebugState: String, CaseIterable {
-    case idle, listening, thinking, result, single, confirm, question, error, bar, hold, settings, plan, planned
+    case idle, listening, thinking, result, single, confirm, question, error, bar, hold, settings, plan, planned, consent
     case planDetail = "plan-detail"
 }
 
@@ -246,8 +249,8 @@ extension AssistantModel {
             ])
         case .error:
             return ("下午 3:00 给王老师回电话", [.fail(.network)])
-        case .idle:
-            // Whatever is typed gets the result's answer.
+        case .idle, .consent:
+            // Whatever is typed (or agreed to) gets the result's answer.
             return debugScript(.result)
         case .listening, .bar, .hold, .settings, .plan, .planned, .planDetail:
             return nil
@@ -270,7 +273,17 @@ extension AssistantModel {
         let script = Self.debugScript(state)
         if let script {
             let client = ScriptedLLMClient(script.steps, latency: ScriptedLLMClient.launchLatency)
-            makeClient = { _, _ in client }
+            if state == .consent {
+                // As the server's client: nothing until agreed.
+                var agreed = false
+                recordConsent = { agreed = $0 }
+                makeClient = { _, _ in
+                    guard agreed else { throw AssistantError.needsConsent }
+                    return client
+                }
+            } else {
+                makeClient = { _, _ in client }
+            }
         }
         switch state {
         case .settings:

@@ -14,6 +14,7 @@
 //     account:syncing     the first sync running (iOS/Mac sheet)
 //     account:syncError   a network error         account:authError  登录已失效
 //     account:signOut     the sign-out confirmation
+//     account:delete      the account deletion confirmation
 //     account:sidebar     the Mac sidebar's row, in each state
 
 import OpenTodoData
@@ -36,7 +37,7 @@ enum SettingsDebugState: String, CaseIterable {
 }
 
 enum AccountDebugState: String, CaseIterable {
-    case signedOut, register, error, signedIn, syncing, syncError, authError, signOut, sidebar
+    case signedOut, register, error, signedIn, syncing, syncError, authError, signOut, delete, sidebar
 }
 
 /// The demo objects a route shows.
@@ -65,7 +66,7 @@ struct DebugServices {
         switch state {
         case nil, .signedOut, .register, .error:
             sync.setPreviewState(account: nil, status: SyncStatus(.signedOut))
-        case .signedIn, .signOut, .sidebar:
+        case .signedIn, .signOut, .delete, .sidebar:
             sync.setPreviewState(account: account, status: SyncStatus(.idle, lastSyncedAt: now - 5 * 60), pendingChanges: 3)
         case .syncing:
             sync.setPreviewState(account: account, status: SyncStatus(.syncing, lastSyncedAt: nil), progress: SyncReport(pushed: 4, pulled: 128))
@@ -172,11 +173,13 @@ private struct AccountDebugScreen: View {
             sidebarRows
         default:
             #if os(macOS)
-            AccountPane(sync: services.sync, confirmingSignOut: state == .signOut, error: formError, register: state == .register)
+            AccountPane(sync: services.sync, confirmingSignOut: state == .signOut, confirmingDelete: state == .delete,
+                        error: formError, register: state == .register)
                 .frame(width: 520, height: 420)
             #else
             NavigationStack {
-                AccountPane(sync: services.sync, confirmingSignOut: state == .signOut, error: formError, register: state == .register)
+                AccountPane(sync: services.sync, confirmingSignOut: state == .signOut, confirmingDelete: state == .delete,
+                            error: formError, register: state == .register)
                     .navigationBarTitleDisplayMode(.inline)
             }
             #endif

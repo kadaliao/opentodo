@@ -121,9 +121,16 @@ let deviceName: String = {
 /// Posts JSON and returns the status and body; transport failures become
 /// `networkError`.
 func post(_ session: URLSession, _ url: String, body: JSONValue?, token: String?, timeout: TimeInterval) async throws -> (Int, Data) {
+    try await send(session, "POST", url, body: body, token: token, timeout: timeout)
+}
+
+/// Sends a request and returns the status and body; transport failures
+/// become `networkError`.
+func send(_ session: URLSession, _ method: String, _ url: String, body: JSONValue?, token: String?,
+          timeout: TimeInterval) async throws -> (Int, Data) {
     guard let u = URL(string: url) else { throw SyncError("network", "服务器地址不对（\(url)）") }
     var request = URLRequest(url: u, timeoutInterval: timeout)
-    request.httpMethod = "POST"
+    request.httpMethod = method
     if let body {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body.encodedData
@@ -169,5 +176,14 @@ public struct AuthApi: Sendable {
     /// reached.
     public func signOut(_ account: Account) async {
         _ = try? await post(session, "\(account.serverUrl)/v1/auth/logout", body: nil, token: account.token, timeout: 10)
+    }
+
+    /// Deletes the account on its server (`DELETE /v1/me`): its synced
+    /// data, its sign-ins on every device and its AI usage go with it.
+    /// Throws `SyncError` when the server didn't confirm it; then nothing
+    /// was deleted.
+    public func deleteAccount(_ account: Account) async throws {
+        let (status, data) = try await send(session, "DELETE", "\(account.serverUrl)/v1/me", body: nil, token: account.token, timeout: 20)
+        guard status == 204 || status == 200 else { throw errorFrom(status: status, body: data) }
     }
 }

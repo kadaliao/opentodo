@@ -162,6 +162,10 @@ public enum AssistantError: Error, Sendable, Hashable, LocalizedError, CustomStr
     case inProgress
     /// The model kept calling tools past the step limit.
     case tooManySteps
+    /// The person hasn't agreed yet to their words and tasks going through
+    /// the OpenTodo server to its model provider (`AIConsent`): nothing was
+    /// sent.
+    case needsConsent
 
     public var message: String {
         switch self {
@@ -185,6 +189,7 @@ public enum AssistantError: Error, Sendable, Hashable, LocalizedError, CustomStr
         case .badResponse: "AI 服务的回复看不懂，请稍后再试"
         case .inProgress: "上一句还没处理完"
         case .tooManySteps: "步骤太多，先停在这里了"
+        case .needsConsent: "使用 AI 助手前，要先同意把内容经 \(AIConsent.relay) 发给 \(AIConsent.provider)"
         }
     }
 
@@ -323,11 +328,16 @@ public struct OpenAICompatibleClient: LLMClient {
     public let session: URLSession
     /// Seconds to wait for the next bytes.
     public var timeout: TimeInterval
+    /// Asked before each request to `.server`: the person still agrees to
+    /// it (`AIConsent`); no: `.needsConsent`, nothing sent.
+    public let consent: @Sendable () -> Bool
 
-    public init(endpoint: Endpoint, session: URLSession = .shared, timeout: TimeInterval = 60) {
+    public init(endpoint: Endpoint, session: URLSession = .shared, timeout: TimeInterval = 60,
+                consent: @escaping @Sendable () -> Bool = { true }) {
         self.endpoint = endpoint
         self.session = session
         self.timeout = timeout
+        self.consent = consent
     }
 
     public func stream(_ request: LLMRequest) -> AsyncThrowingStream<LLMEvent, Error> {
@@ -350,6 +360,7 @@ public struct OpenAICompatibleClient: LLMClient {
         var body: [(String, JSONValue)]
         switch endpoint {
         case .server(let server, let t):
+            guard consent() else { throw .needsConsent }
             url = normalizeServerUrl(server) + "/v1/ai/chat"
             token = t
             body = [("tier", .string(request.tier.rawValue)), ("max_tokens", .int(request.maxTokens))]

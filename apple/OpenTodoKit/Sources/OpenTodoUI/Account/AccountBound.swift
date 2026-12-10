@@ -30,16 +30,23 @@ public struct AccountPane: View {
     @State private var busy = false
     @State private var error: String?
     @State private var signingInAgain = false
+    @State private var deleting = false
+    @State private var deleteError: String?
+    /// The account was just deleted: said above the sign-in form.
+    @State private var deleted: String?
     private let confirmingSignOut: Bool
+    private let confirmingDelete: Bool
 
     public init(sync: SyncController) {
         self.init(sync: sync, confirmingSignOut: false)
     }
 
-    /// For debug routes: open on the sign-out confirmation, or a form error.
-    init(sync: SyncController, confirmingSignOut: Bool, error: String? = nil, register: Bool = false) {
+    /// For debug routes: open on the sign-out or delete confirmation, or a
+    /// form error.
+    init(sync: SyncController, confirmingSignOut: Bool, confirmingDelete: Bool = false, error: String? = nil, register: Bool = false) {
         self.sync = sync
         self.confirmingSignOut = confirmingSignOut
+        self.confirmingDelete = confirmingDelete
         _request = State(initialValue: SignInRequest(email: error == nil ? "" : "me@example.com", password: "",
                                                      server: defaultServerUrl, register: register))
         _error = State(initialValue: error)
@@ -55,9 +62,19 @@ public struct AccountPane: View {
                         onSyncNow: { Task { await sync.syncNow() } },
                         onSignInAgain: { signingInAgain = true },
                         onSignOut: { Task { await sync.signOut() } },
-                        confirming: confirmingSignOut
+                        deleting: deleting,
+                        deleteError: deleteError,
+                        onDeleteAccount: deleteAccount,
+                        confirming: confirmingSignOut,
+                        confirmingDelete: confirmingDelete
                     )
                 } else {
+                    if let deleted {
+                        Section {
+                            Label(deleted, systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(Palette.accent)
+                        }
+                    }
                     SignInFields(request: $request, busy: busy, error: error, onSubmit: submit)
                     #if os(macOS)
                     Section {} footer: {
@@ -86,10 +103,29 @@ public struct AccountPane: View {
         guard !busy else { return }
         busy = true
         error = nil
+        deleted = nil
         Task {
             error = await send(request, to: sync)
             busy = false
             if error == nil { request.password = "" }
+        }
+    }
+
+    private func deleteAccount() {
+        guard !deleting else { return }
+        let email = sync.account?.email ?? ""
+        deleting = true
+        deleteError = nil
+        Task {
+            do {
+                try await sync.deleteAccount()
+                deleted = "账号 \(email) 已删除"
+            } catch let e as SyncError {
+                deleteError = e.message
+            } catch {
+                deleteError = error.localizedDescription
+            }
+            deleting = false
         }
     }
 }

@@ -21,6 +21,8 @@
 //   the app (the question itself included). What the turn wrote before
 //   that stays and is mentioned. Suggestions (采纳前什么都不写) are the
 //   same: they're taken in the app.
+// - Before the person agreed to the server's AI (`AIConsent`) nothing is
+//   sent: the reply says it needs the app, where agreeing is asked first.
 // - When the assistant can't be used at all — not set up, signed out, the
 //   day's requests used up, the server off, offline, the provider failing —
 //   and nothing was changed, the words go to 收集箱 by quick add, as the
@@ -56,6 +58,9 @@ public enum BackgroundOutcome: Sendable, Hashable {
 public enum BackgroundCommand {
     /// What Siri says when the words went to 收集箱.
     public static let savedReply = "AI 暂时用不了，已经存进收集箱"
+    /// What Siri says before the person agreed to the server's AI
+    /// (`AIConsent`): nothing was sent.
+    public static let needsConsentReply = "第一次用 AI 助手，要先在应用里看一下说明并同意。"
     /// How long a turn may take: Siri gives up on an intent after about
     /// half a minute.
     public static let defaultTimeout: Duration = .seconds(25)
@@ -79,6 +84,10 @@ public enum BackgroundCommand {
         let client: any LLMClient
         do {
             client = try makeClient()
+        } catch AssistantError.needsConsent {
+            // Agreeing takes the app: Siri offers to open it, the words in
+            // the panel, where sending them asks first.
+            return .needsApp(reply: needsConsentReply)
         } catch {
             return await saveToInbox(words, reason: error as? AssistantError ?? .notConfigured,
                                      repo: repo, now: context.now, defaults: defaults)
@@ -164,7 +173,8 @@ public enum BackgroundCommand {
     /// used at all.
     public static func fallsBack(_ error: AssistantError) -> Bool {
         switch error {
-        case .notConfigured, .signedOut, .quota, .busy, .disabled, .upstream, .network, .badResponse, .badRequest, .tooLarge:
+        case .notConfigured, .signedOut, .quota, .busy, .disabled, .upstream, .network, .badResponse, .badRequest, .tooLarge,
+             .needsConsent:
             true
         case .cancelled, .inProgress, .tooManySteps:
             false

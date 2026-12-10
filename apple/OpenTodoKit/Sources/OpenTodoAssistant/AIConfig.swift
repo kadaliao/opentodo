@@ -113,6 +113,44 @@ public enum AIPrefs {
     public static let confirmThreshold = "OTAIConfirmThreshold"
 }
 
+/// The person's consent to the OpenTodo server's AI: before the first
+/// request through it, the app says what is sent where — what the person
+/// says or types and the tasks the command needs, through the sync server
+/// to DeepSeek — and nothing goes until they agree. Kept in UserDefaults
+/// beside `AIConfig` (signing out doesn't take it back); 设置 → AI 助手
+/// shows it and can take it back. Their own service (`.custom`) is theirs
+/// to choose and needs none.
+///
+///     AIConsent.isGranted()        // makeLLMClient's default
+///     AIConsent.grant()            // 同意 in the consent sheet
+///     AIConsent.revoke()           // 设置 → AI 助手
+public enum AIConsent {
+    /// The model provider behind the OpenTodo server.
+    public static let provider = "DeepSeek"
+    /// The server the requests go through.
+    public static let relay = "todo.liaoxingyi.com"
+    /// Double (seconds since 1970): when the person agreed; absent: not yet,
+    /// or taken back.
+    public static let defaultsKey = "OTAIServerConsentAt"
+
+    public static func grantedAt(in defaults: UserDefaults = .standard) -> Date? {
+        guard let t = defaults.object(forKey: defaultsKey) as? Double else { return nil }
+        return Date(timeIntervalSince1970: t)
+    }
+
+    public static func isGranted(in defaults: UserDefaults = .standard) -> Bool {
+        grantedAt(in: defaults) != nil
+    }
+
+    public static func grant(in defaults: UserDefaults = .standard, at date: Date = Date()) {
+        defaults.set(date.timeIntervalSince1970, forKey: defaultsKey)
+    }
+
+    public static func revoke(in defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: defaultsKey)
+    }
+}
+
 /// Where the person's own API key is kept: the keychain, service
 /// `<bundle id>.ai`, account `key`. Never the database: `KeyValueTokenStore`
 /// is where the sign-in token falls back to, and the key would overwrite it.
@@ -154,14 +192,20 @@ public final class InMemoryKeyStore: TokenStore {
 }
 
 /// The client `config` calls for: through the server with `account`'s
-/// sign-in, or the custom address with the key in `keys`.
+/// sign-in, or the custom address with the key in `keys`. The server's
+/// needs the person's consent (`consent`, `AIConsent`): `.needsConsent`
+/// before they agreed, and the client asks again before each request, so
+/// taking it back in 设置 stops the next one.
 public func makeLLMClient(config: AIConfig, account: Account?, keys: (any TokenStore)?,
+                          consent: @escaping @Sendable () -> Bool = { AIConsent.isGranted() },
                           session: URLSession = .shared) throws(AssistantError) -> OpenAICompatibleClient {
     guard config.enabled else { throw .notConfigured }
     switch config.provider {
     case .server:
         guard let account, !account.token.isEmpty else { throw .signedOut }
-        return OpenAICompatibleClient(endpoint: .server(url: account.serverUrl, token: account.token), session: session)
+        guard consent() else { throw .needsConsent }
+        return OpenAICompatibleClient(endpoint: .server(url: account.serverUrl, token: account.token), session: session,
+                                      consent: consent)
     case .custom:
         guard config.isCustomComplete, let key = (try? keys?.token()) ?? nil, !key.isEmpty else { throw .notConfigured }
         return OpenAICompatibleClient(

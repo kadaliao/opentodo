@@ -227,6 +227,52 @@ func (s *Store) DeleteSession(ctx context.Context, token string) error {
 	return err
 }
 
+// DeleteUser removes a user and everything kept for them, in one
+// transaction: their synced records, their sessions (every device is
+// signed out), their AI usage counts and the account itself. ErrNotFound
+// if there is no such user. The foreign keys cascade as well; each table
+// is cleared by name so a table added later without ON DELETE CASCADE
+// fails here (and gets added) rather than keeping data behind.
+func (s *Store) DeleteUser(ctx context.Context, userID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		`DELETE FROM records WHERE user_id = ?`,
+		`DELETE FROM ai_usage WHERE user_id = ?`,
+		`DELETE FROM sessions WHERE user_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, userID); err != nil {
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, userID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// UserData counts what is kept for userID in each table (tests and checks).
+func (s *Store) UserData(ctx context.Context, userID string) (map[string]int, error) {
+	out := map[string]int{}
+	for table, col := range map[string]string{"users": "id", "sessions": "user_id", "records": "user_id", "ai_usage": "user_id"} {
+		var n int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table+` WHERE `+col+` = ?`, userID).Scan(&n); err != nil {
+			return nil, err
+		}
+		out[table] = n
+	}
+	return out, nil
+}
+
 // ---- sync ----
 
 // Change is one record as a client sends it.

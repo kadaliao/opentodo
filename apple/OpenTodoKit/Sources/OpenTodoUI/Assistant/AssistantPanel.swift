@@ -87,6 +87,21 @@ public struct AssistantPanel: View {
                 a.submit()
             }
         }
+        #if os(iOS)
+        // The consent the server's AI asks first, over the assistant's sheet.
+        .sheet(item: consentItem) { _ in
+            AIConsentView(style: .sheet, onAgree: { a.acceptConsent() }, onDecline: { a.declineConsent() })
+                .presentationDetents([.large])
+        }
+        .onChange(of: a.consentRequest?.id) { _, id in
+            if id != nil { focused = false }
+        }
+        #endif
+    }
+
+    /// The consent request, for the iOS sheet (swiped away: declined).
+    private var consentItem: Binding<AssistantModel.ConsentRequest?> {
+        Binding(get: { style == .sheet ? a.consentRequest : nil }, set: { if $0 == nil { a.declineConsent() } })
     }
 
     // MARK: Floating (macOS)
@@ -102,11 +117,14 @@ public struct AssistantPanel: View {
                     .padding(.horizontal, 18 * s)
                     .padding(.bottom, 10 * s)
             }
-            if a.turns.isEmpty && a.phase == .idle && a.input.isEmpty {
+            if a.consentRequest != nil {
+                Divider()
+                AIConsentView(style: .inline, onAgree: { a.acceptConsent() }, onDecline: { a.declineConsent() })
+            } else if a.turns.isEmpty && a.phase == .idle && a.input.isEmpty {
                 Divider()
                 floatingExamples
             }
-            if !a.turns.isEmpty {
+            if !a.turns.isEmpty && a.consentRequest == nil {
                 Divider()
                 ScrollViewReader { proxy in
                     ScrollView {

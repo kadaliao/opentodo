@@ -83,6 +83,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, opt Options) http.Handler
 	mux.HandleFunc("POST /v1/auth/login", s.limited(auth, s.login))
 	mux.HandleFunc("POST /v1/auth/logout", s.authed(s.logout))
 	mux.HandleFunc("GET /v1/me", s.authed(s.me))
+	mux.HandleFunc("DELETE /v1/me", s.authed(s.deleteMe))
 	mux.HandleFunc("POST /v1/sync", s.authed(s.sync))
 	mux.HandleFunc("POST /v1/ai/chat", s.authed(s.aiChat))
 	mux.HandleFunc("GET /v1/ai/status", s.authed(s.aiStatus))
@@ -253,6 +254,25 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	writeJSON(w, http.StatusOK, userJSON{ID: u.ID, Email: u.Email})
+}
+
+// deleteMe deletes the signed-in account and all its data (records,
+// sessions on every device, AI usage). The email can be registered again
+// afterwards, as a new, empty account.
+func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	err := s.store.DeleteUser(r.Context(), u.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		// Deleted by a request that won the race: gone either way.
+		writeError(w, http.StatusUnauthorized, "unauthorized", "invalid or expired token")
+		return
+	}
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.log.Info("account deleted", "user", u.ID)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ---- sync ----

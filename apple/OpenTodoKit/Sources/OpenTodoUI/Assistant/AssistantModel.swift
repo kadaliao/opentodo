@@ -12,6 +12,11 @@
 //     model.assistant.confirm() / decline() / answer("写周报")
 //     await model.assistant.undo(turn)                 // 撤销全部 (also the toast and ⌘Z)
 //
+// Before the first command through the OpenTodo server the person is asked
+// (`consentRequest`, the panel shows `AIConsentView`): what is sent, through
+// the server, to DeepSeek. The command waits; 同意 records it (`AIConsent`)
+// and sends it, 暂不使用 sends nothing and puts typed words back.
+//
 // When the assistant can't be used — no sign-in and no key, offline, the
 // day's requests used up, the provider failing — the words go to 收集箱 by
 // quick add (`QuickAddTarget(listId: inboxListId)`, whatever the view's
@@ -93,6 +98,20 @@ public final class AssistantModel: UIBridge {
     public private(set) var voice: VoiceCapture?
     /// Today's requests left on the server, as it last said.
     public private(set) var remaining: Int?
+    /// A command waiting for the person to agree to the server's AI
+    /// (`AIConsent`); the panel asks.
+    public private(set) var consentRequest: ConsentRequest?
+
+    /// A command held back until the person agrees.
+    public struct ConsentRequest: Identifiable {
+        public let id = UUID()
+        let turn: AssistantTurn
+        let tier: LLMTier
+        let context: AssistantContext?
+        let start: (@Sendable (AssistantSession, String, AssistantContext, LLMTier) async -> AsyncStream<AgentEvent>)?
+        /// Typed or said in the panel: 暂不使用 puts the words back.
+        let fromInput: Bool
+    }
 
     // MARK: Wiring
 
@@ -109,6 +128,10 @@ public final class AssistantModel: UIBridge {
         try makeLLMClient(config: config, account: account, keys: AIKeyStore.default())
     }
     @ObservationIgnored public var loadConfig: () -> AIConfig = { AIConfig.load() }
+    /// Records the answer to the consent request (tests keep it in memory).
+    @ObservationIgnored public var recordConsent: (Bool) -> Void = { agreed in
+        if agreed { AIConsent.grant() } else { AIConsent.revoke() }
+    }
     @ObservationIgnored public var makeVoice: () -> VoiceCapture = { VoiceCapture.forLaunch(nil) }
     /// Opens an `opentodo://` link (the global panel's navigation).
     @ObservationIgnored public var openLink: (URL) -> Void = { url in
@@ -133,6 +156,8 @@ public final class AssistantModel: UIBridge {
     private struct SessionKey: Hashable {
         var config: AIConfig
         var account: Account?
+        /// Consent taken back (or given) in 设置: a new client, which asks.
+        var consented: Bool
     }
 
     public init() {}
@@ -223,6 +248,8 @@ public final class AssistantModel: UIBridge {
     /// The conversation stays (and a running command goes on).
     public func closed() {
         if voice?.isActive == true { voice?.cancel() }
+        // Closed without agreeing: nothing is sent.
+        if consentRequest != nil { declineConsent() }
         contextDismissed = false
         voiceFailure = nil
     }
@@ -231,6 +258,7 @@ public final class AssistantModel: UIBridge {
     /// Returns whether it did something short of closing.
     @discardableResult
     public func escape() -> Bool {
+        if consentRequest != nil { declineConsent(); return true }
         if current?.confirmation != nil { decline(); return true }
         if voice?.isActive == true { cancelListening(); return true }
         return false
@@ -268,9 +296,9 @@ public final class AssistantModel: UIBridge {
             decline()
             return
         }
-        guard !isRunning else { return }
+        guard !isRunning, consentRequest == nil else { return }
         input = ""
-        run(AssistantTurn(command: words, fromVoice: fromVoice), tier: .fast, context: snapshot())
+        run(AssistantTurn(command: words, fromVoice: fromVoice), tier: .fast, context: snapshot(), fromInput: true)
     }
 
     /// A request made by a button rather than typed — 拆成子任务, 下一步做什么,
@@ -284,7 +312,7 @@ public final class AssistantModel: UIBridge {
     public func ask(_ request: String, shown: String? = nil, taskId: String? = nil, tier: LLMTier = .fast) {
         // (The Mac's global panel is shown by its controller first.)
         if !isAccessory { app?.presentAssistant(typing: false) }
-        guard !isRunning else { return }
+        guard !isRunning, consentRequest == nil else { return }
         // A fresh conversation: the button's request stands on its own.
         if !turns.isEmpty { newConversation(focus: false) }
         var turn = AssistantTurn(command: shown ?? request)
@@ -304,7 +332,7 @@ public final class AssistantModel: UIBridge {
     /// happens while a command runs.
     public func plan(_ kind: LocalPlanKind, shown: String) {
         if !isAccessory { app?.presentAssistant(typing: false) }
-        guard !isRunning else { return }
+        guard !isRunning, consentRequest == nil else { return }
         if !turns.isEmpty { newConversation(focus: false) }
         run(AssistantTurn(command: shown), tier: .fast, context: snapshot()) { session, words, context, _ in
             await session.offer(kind, command: words, context: context)
@@ -313,7 +341,8 @@ public final class AssistantModel: UIBridge {
 
     /// Runs `turn` on the conversation's session.
     /// `start`: how the session takes it (nil: `send`, to the model).
-    private func run(_ turn: AssistantTurn, tier: LLMTier, context: AssistantContext?,
+    /// `fromInput`: typed or said in the panel (not a button's request).
+    private func run(_ turn: AssistantTurn, tier: LLMTier, context: AssistantContext?, fromInput: Bool = false,
                      start: (@Sendable (AssistantSession, String, AssistantContext, LLMTier) async -> AsyncStream<AgentEvent>)? = nil) {
         var turn = turn
         voiceFailure = nil
@@ -325,6 +354,10 @@ public final class AssistantModel: UIBridge {
         let session: AssistantSession
         do {
             session = try self.session(for: config)
+        } catch AssistantError.needsConsent {
+            // Nothing is sent until the person agrees; the panel asks.
+            consentRequest = ConsentRequest(turn: turn, tier: tier, context: context, start: start, fromInput: fromInput)
+            return
         } catch {
             turn.finished = true
             turn.error = AssistantError(error)
@@ -400,7 +433,8 @@ public final class AssistantModel: UIBridge {
     /// another command).
     public static func fallsBack(_ error: AssistantError) -> Bool {
         switch error {
-        case .notConfigured, .signedOut, .quota, .busy, .disabled, .upstream, .network, .badResponse, .badRequest, .tooLarge:
+        case .notConfigured, .signedOut, .quota, .busy, .disabled, .upstream, .network, .badResponse, .badRequest, .tooLarge,
+             .needsConsent:
             true
         case .cancelled, .inProgress, .tooManySteps:
             false
@@ -424,7 +458,7 @@ public final class AssistantModel: UIBridge {
         var keyConfig = config
         keyConfig.confirmThreshold = 0
         let account = app?.services?.sync.account
-        let key = SessionKey(config: keyConfig, account: account)
+        let key = SessionKey(config: keyConfig, account: account, consented: AIConsent.isGranted())
         if let session, key == sessionKey { return session }
         guard let app else { throw AssistantError.notConfigured }
         let client = try makeClient(config, account)
@@ -432,6 +466,28 @@ public final class AssistantModel: UIBridge {
         self.session = session
         sessionKey = key
         return session
+    }
+
+    // MARK: Consent
+
+    /// 同意 in the consent sheet: recorded, and the waiting command goes.
+    public func acceptConsent() {
+        guard let pending = consentRequest else { return }
+        consentRequest = nil
+        recordConsent(true)
+        session = nil
+        sessionKey = nil
+        run(pending.turn, tier: pending.tier, context: pending.context, fromInput: pending.fromInput, start: pending.start)
+    }
+
+    /// 暂不使用 (or the sheet swiped away): nothing is sent; typed or said
+    /// words go back in the field.
+    public func declineConsent() {
+        guard let pending = consentRequest else { return }
+        consentRequest = nil
+        if pending.fromInput, input.isEmpty {
+            input = pending.turn.command
+        }
     }
 
     /// Stops the running command (what's written stays, with its undo) and
