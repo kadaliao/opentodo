@@ -7,6 +7,7 @@
   "license": "AGPL-3.0-only",
   "out": "build",
   "i18n": { "dir": "locales", "source": "zh-Hans" },
+  "updates": { "publicKey": "6iUqlt5v0jlaJXn0duiVs4pudD9rTWS/8Lh8kM4LmzY=", "github": "kadaliao/opentodo" },
   "windows": { "installerInclude": "packaging/windows/installer.nsh" },
   "linux": {
     "maintainer": "Kada Liao <kadaliao@gmail.com>",

@@ -460,7 +460,7 @@ mygo/scripts/release.sh --publish   # 打包后传到 GitHub Release v<版本>�
 | `MYGO_ANDROID_KEYSTORE_PASSWORD`、`MYGO_ANDROID_KEY_PASSWORD` | 它的两个密码 |
 | `WINDOWS_SIGN_COMMAND` 或 `WINDOWS_CERTIFICATE_FILE` + `MYGO_WINDOWS_CERTIFICATE_PASSWORD` | Windows 代码签名，可选：前者是一条签 `%1` 的命令（比如 Azure Trusted Signing 的 `signtool sign … %1`），后者是 .pfx（在 Mac 上要 `brew install osslsigncode`）。签的是 exe、卸载程序和安装程序 |
 
-第一次正式发布前，只有维护者能做的几件事：
+第一次正式发布前，只有维护者能做的几件事（1、2 两步 2026-12-10 做过了：公钥在 `mygo.json` 的 `updates.publicKey`，私钥、密钥库和密码在维护者机器的 `~/.config/opentodo/`，不在仓库里；换机器或重做时照这个来）：
 
 ```sh
 # 1. 更新用的密钥：私钥放进 release.env（和 GitHub 的 secret），公钥提交
