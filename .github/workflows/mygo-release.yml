@@ -1,8 +1,7 @@
-# MyGo 版（mygo/）的测试和打包：推版本标签 v* 时跑，也可以手动运行。
+# MyGo 版（mygo/）的测试和打包：推版本标签 v* 时跑，mygo 分支上改了 mygo/ 也跑，
+# 也可以手动运行（手动运行要这个文件已经在默认分支上）。
 # 只编、只测，不发布：产物挂在这次运行上（mygo-release），发布仍由
 # mygo/scripts/release.sh --publish 在本机做（docs/mygo.md「打包和发布」）。
-#
-# 还没在 GitHub 上跑过：第一次跑时盯着看。
 #
 # 要的 secrets（没有时打包退回 --dry-run，用临时密钥，产物不能发）：
 #   MYGO_UPDATER_PRIVATE_KEY        go tool mygo keygen 的私钥（文件内容）
@@ -14,6 +13,8 @@ name: MyGo 版打包
 on:
   push:
     tags: ["v*"]
+    branches: [mygo]
+    paths: ["mygo/**", ".github/workflows/mygo-release.yml"]
   workflow_dispatch:
 
 permissions:
