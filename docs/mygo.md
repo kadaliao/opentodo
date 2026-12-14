@@ -394,6 +394,8 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - Ctrl 点击、Shift 点击的修饰键在 `OnClick` 里用 `mui.Current().Modifiers()` 读，`mui.Cmd` 在 Mac 上是 ⌘、别处是 Ctrl；测试里用 `Tester.HoldModifiers`。
 - `DynamicOn` 的键要能比较：带切片的结构体（一个回合、回顾的数字）先用 `reflect.DeepEqual` 换成版本号（`ui/assistant_panel.go` 的 `versionOf`），按版本号重建、里面 `Untrack` 读值。
 - `DialogBase` 的 open 信号：点外面或 Esc 会把它设成 false；要拦住（确认还在等时先当成“取消”）就在 `Watch` 里马上设回 true。
+- `Watch` 建立时就先跑一次，这次的 `prev` 是零值：用“和 `prev` 不一样”判断用户改了什么，一建立就会成立。日期框和批量面板的月历原来这样写，一打开就当成选了日期、自己关上，批量面板还把选中的任务都改到了今天（issue #1）。点了才做的事放在 `OnClick` 里（`drawMonth` 的 `picked`），点已经选中的那天也算数。
+- 弹出面板（`Popover`）最高只有锚点上面或下面剩下的地方，放不下的直接裁掉：日期面板在默认的 1100×720 窗口里“确定”就没了。面板里可能比这高的，中间放 `ScrollView`（`MinHeight(0)`，外面包着的列也要 `MinHeight(0)` 才会缩），底下的按钮留在外面；测试里看按钮的 `Bounds`，被裁掉的是 0（`date_field_test.go`）。`ScrollView` 的滚动条平时指针移上去才显示，要让人看出下面还有就 `KeepScrollbars(true)`。
 - `s.Padding` 里给了函数（跟着窗口高度变的）就不能再给别的值，会 panic：只把会变的那一边写成 `s.PaddingTop(func…)`。
 - 安装程序的语言来自 i18n 目录：`mygo.json` 有 `"i18n"` 且 `locales/en.json` 有 `mygo.appName`、`mygo.appDescription`，安装程序才有中文和英文两种，版本信息也才有两套；但这样应用会跟着系统语言选英文目录，`main.go` 用 `App.SetLanguages("zh-Hans")` 定成中文。`locales/catalog_gen.go` 由 `go tool mygo generate` 生成，要提交。
 - MyGo 的安装程序结束页只有“运行”和“桌面快捷方式”，加不了“开机时启动”的勾：开机启动用应用里的开关，卸载程序会把它删掉。
@@ -545,6 +547,7 @@ keytool -genkeypair -keystore ~/.config/opentodo/upload.jks -storetype PKCS12 \
 | 装饰 | ✓ 系统标题栏（xfwm4），Wayland 下 xdg-shell、app_id `opentodo` 和桌面文件的 `StartupWMClass` 一样 |
 | 快捷键 | ✓ 键位表里的都试过（Ctrl+N、Ctrl+F、Ctrl+K、Ctrl+Shift+N、Ctrl+Shift+1/2/4、Ctrl+Enter、Ctrl+D、Ctrl+Backspace、Ctrl+Z、Ctrl+,…）；修：看板和时间线里 Ctrl+N 和托盘的“快速添加”不管用；Ctrl+Alt+T 在 GNOME、Ubuntu 被终端占了（第 7 节） |
 | 输入法 | ✓ IBus libpinyin：预编辑和候选框在光标处，组合中点快速添加的 + 加的是汉字，对话框里已有字时组合中点“添加”加的是整个名字；只有组合中的字时“添加”是灰的（MyGo 的，第 7 节）；Fcitx 5 拼音 ✓（它的预编辑是拼音字母，组合中点 + 加的是字母） |
+| 选日期 | 修：日期框的月历一打开就关上、默认窗口里日期面板没有“确定”（2026-12-15，X11 上用鼠标点过：选一天、时间段的结束，`GDK_SCALE=2` 也看了；Wayland 上没有指针，没点） |
 | 剪贴板、右键、滚轮 | ✓ 中文复制进出；右键是 GTK 的弹出菜单；滚轮 |
 | 拖动 | ✓ 列表拖到侧栏“明天”、日历月视图改日期、看板拖到别的列、时间线拖动改日期（时间不变） |
 | 通知、提醒 | ✓ 到点经 org.freedesktop.Notifications 弹出（标题是任务，正文是时间）；点通知打开窗口和任务（dunst 10 秒后自己关掉，要在那之前点） |

@@ -108,7 +108,7 @@ func ScheduleEditor(p ScheduleEditorProps) mui.Element {
 	if p.Phone {
 		return phoneSchedule(st, m, commit, clear, p.OnCancel, openReminders, openCustom)
 	}
-	panel := mui.Column().Style(s.Width(320), s.Gap(0)).Label("日期")
+	panel := mui.Column().Style(s.Width(320), s.Gap(0), s.MinHeight(0)).Label("日期")
 	panel.Children(func() {
 		mui.DynamicOn(st.page.Get, func(page int) {
 			back := func() { st.page.Set(schedMain) }
@@ -140,54 +140,59 @@ func scheduleMain(st *scheduleState, m *Metrics, commit, clear, cancel, openRemi
 	mui.Box().Style(s.Padding(14, 14, 8, 14), s.NoShrink(true)).Children(func() {
 		mui.Segmented(span, "日期", "时间段").FillEqually().Label("类型")
 	})
-	mui.DynamicOn(func() bool { return st.v().Span }, func(on bool) {
-		if on {
-			spanRows(st, m, false)
-		} else {
-			quickDatesRow(st, m)
-			monthCalendar(st, false).Style(s.Margin(4, 10, 6, 10))
-			Hairline().Style(s.Margin(0, 14))
-			timeRow(st, m)
-		}
-	})
-	Hairline().Style(s.Margin(0, 14))
-
-	// 提醒: a page of its own.
-	mui.Row().Style(schedRow).Children(func() {
-		Icon("bell", 15, s.Color{}).Style(s.TextColor(func() s.Color { return tinted(len(st.v().Reminders) > 0) }))
-		mui.Text("提醒").Style(s.Grow(1), s.FontSize(m.Body), s.TextColor(TextPrimary))
-		mui.ButtonBase().Label("提醒").Style(schedValue).OnClick(openReminders).Children(func() {
-			mui.Text(func() string { return orNone(st.v().RemindersText, "无") }).Style(s.FontSize(m.Body), s.SingleLine(true), s.MaxWidth(170),
-				s.TextColor(func() s.Color {
-					if len(st.v().Reminders) == 0 {
-						return TextSecondary
-					}
-					return TextPrimary
-				}))
-			Icon("chevron-right", 12, TextTertiary)
-		})
-	})
-
-	// 重复: the presets, then 自定义….
-	mui.Row().Style(schedRow, s.Margin(0, 0, 4, 0)).Children(func() {
-		Icon("repeat", 15, s.Color{}).Style(s.TextColor(func() s.Color { return tinted(st.v().Repeat != "") }))
-		mui.Text("重复").Style(s.Grow(1), s.FontSize(m.Body), s.TextColor(TextPrimary))
-		mui.ButtonBase().Label("重复").Style(schedValue).Menu(func(menu *mui.Menu) {
-			v := st.view.Peek()
-			for i, c := range v.Repeats {
-				menu.Item(c.Title).Checked(c.Checked).OnClick(func() { st.do(func() { st.sess.ChooseRepeat(i) }); st.b.sync() })
+	// A panel is no taller than the window has room for beside the task's
+	// 日期: what is between the switch and the buttons scrolls there, so
+	// that 确定 always shows, its bar saying there is more (提醒, 重复).
+	mui.ScrollView().KeepScrollbars(true).Style(s.Gap(0), s.MinHeight(0), s.Shrink(1)).Children(func() {
+		mui.DynamicOn(func() bool { return st.v().Span }, func(on bool) {
+			if on {
+				spanRows(st, m, false)
+			} else {
+				quickDatesRow(st, m)
+				monthCalendar(st, false).Style(s.Margin(4, 10, 6, 10))
+				Hairline().Style(s.Margin(0, 14))
+				timeRow(st, m)
 			}
-			menu.Separator()
-			menu.Item("自定义…").Checked(v.CustomRepeat).OnClick(openCustom)
-		}).Children(func() {
-			mui.Text(func() string { return orNone(st.v().Repeat, "不重复") }).Style(s.FontSize(m.Body), s.SingleLine(true), s.MaxWidth(170),
-				s.TextColor(func() s.Color {
-					if st.v().Repeat == "" {
-						return TextSecondary
-					}
-					return Accent
-				}))
-			Icon("chevrons-up-down", 12, TextTertiary)
+		})
+		Hairline().Style(s.Margin(0, 14))
+
+		// 提醒: a page of its own.
+		mui.Row().Style(schedRow).Children(func() {
+			Icon("bell", 15, s.Color{}).Style(s.TextColor(func() s.Color { return tinted(len(st.v().Reminders) > 0) }))
+			mui.Text("提醒").Style(s.Grow(1), s.FontSize(m.Body), s.TextColor(TextPrimary))
+			mui.ButtonBase().Label("提醒").Style(schedValue).OnClick(openReminders).Children(func() {
+				mui.Text(func() string { return orNone(st.v().RemindersText, "无") }).Style(s.FontSize(m.Body), s.SingleLine(true), s.MaxWidth(170),
+					s.TextColor(func() s.Color {
+						if len(st.v().Reminders) == 0 {
+							return TextSecondary
+						}
+						return TextPrimary
+					}))
+				Icon("chevron-right", 12, TextTertiary)
+			})
+		})
+
+		// 重复: the presets, then 自定义….
+		mui.Row().Style(schedRow, s.Margin(0, 0, 4, 0)).Children(func() {
+			Icon("repeat", 15, s.Color{}).Style(s.TextColor(func() s.Color { return tinted(st.v().Repeat != "") }))
+			mui.Text("重复").Style(s.Grow(1), s.FontSize(m.Body), s.TextColor(TextPrimary))
+			mui.ButtonBase().Label("重复").Style(schedValue).Menu(func(menu *mui.Menu) {
+				v := st.view.Peek()
+				for i, c := range v.Repeats {
+					menu.Item(c.Title).Checked(c.Checked).OnClick(func() { st.do(func() { st.sess.ChooseRepeat(i) }); st.b.sync() })
+				}
+				menu.Separator()
+				menu.Item("自定义…").Checked(v.CustomRepeat).OnClick(openCustom)
+			}).Children(func() {
+				mui.Text(func() string { return orNone(st.v().Repeat, "不重复") }).Style(s.FontSize(m.Body), s.SingleLine(true), s.MaxWidth(170),
+					s.TextColor(func() s.Color {
+						if st.v().Repeat == "" {
+							return TextSecondary
+						}
+						return Accent
+					}))
+				Icon("chevrons-up-down", 12, TextTertiary)
+			})
 		})
 	})
 	Hairline()

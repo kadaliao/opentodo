@@ -81,14 +81,10 @@ func (c *batchContext) popovers(anchor mui.Element, side mui.Side) {
 	mui.Popover(anchor, c.pickDay, func(panel mui.Element) {
 		panel.Style(s.Padding(10), s.Width(300))
 		today := mui.Untrack(c.st).Today
-		day := mui.NewSignal(today)
-		MonthCalendar(day, today, false).Label("选择日期")
-		mui.Watch(day.Get, func(d, prev time.Time) {
-			if !d.Equal(prev) {
-				c.pickDay.Set(false)
-				c.b.SetDue(d)
-			}
-		})
+		drawMonth(mui.NewSignal(today), today, monthLook{first: time.Monday, notes: true}, func(d time.Time) {
+			c.pickDay.Set(false)
+			c.b.SetDue(d)
+		}).Label("选择日期")
 	}, mui.Placement{Side: side, Align: s.Start, Offset: 4})
 	mui.Popover(anchor, c.editTags, func(panel mui.Element) {
 		panel.Style(s.Padding(0), s.Width(280))
