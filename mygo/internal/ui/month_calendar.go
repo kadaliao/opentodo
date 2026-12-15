@@ -93,10 +93,14 @@ type monthLook struct {
 // weeks from Monday, the lunar notes; today is today's. phone makes the
 // cells the iPhone's size.
 func MonthCalendar(sel *mui.Signal[time.Time], today time.Time, phone bool) mui.Element {
-	return drawMonth(sel, today, monthLook{phone: phone, first: time.Monday, notes: true})
+	return drawMonth(sel, today, monthLook{phone: phone, first: time.Monday, notes: true}, nil)
 }
 
-func drawMonth(sel *mui.Signal[time.Time], today time.Time, look monthLook) mui.Element {
+// drawMonth is the month; a click on a day chooses it and runs picked
+// (nil for none) with it, the day chosen already too. What closes as a
+// day is picked does it in picked, not in a Watch of sel: a Watch runs as
+// it is made too, with no click.
+func drawMonth(sel *mui.Signal[time.Time], today time.Time, look monthLook, picked func(day time.Time)) mui.Element {
 	cell := float32(36)
 	if look.phone {
 		cell = 44
@@ -140,7 +144,7 @@ func drawMonth(sel *mui.Signal[time.Time], today time.Time, look monthLook) mui.
 								mui.Box().Style(s.Grow(1), s.Basis(0), s.Height(cell))
 								continue
 							}
-							dayCell(d, sel, sameDay(d, today), cell, look.notes)
+							dayCell(d, sel, sameDay(d, today), cell, look.notes, picked)
 						}
 					})
 				}
@@ -151,8 +155,8 @@ func drawMonth(sel *mui.Signal[time.Time], today time.Time, look monthLook) mui.
 }
 
 // dayCell is a day of the month: its number, its note under it, 休 or 班
-// at its corner; a click chooses it.
-func dayCell(d time.Time, sel *mui.Signal[time.Time], today bool, cell float32, notes bool) {
+// at its corner; a click chooses it and runs picked.
+func dayCell(d time.Time, sel *mui.Signal[time.Time], today bool, cell float32, notes bool, picked func(day time.Time)) {
 	var note DayNote
 	if DayNotes != nil && notes {
 		note = DayNotes(d)
@@ -175,7 +179,12 @@ func dayCell(d time.Time, sel *mui.Signal[time.Time], today bool, cell float32, 
 	case -1:
 		label += "，班"
 	}
-	mui.ButtonBase().Label(label).Checked(selected).OnClick(func() { sel.Set(d) }).
+	mui.ButtonBase().Label(label).Checked(selected).OnClick(func() {
+		sel.Set(d)
+		if picked != nil {
+			picked(d)
+		}
+	}).
 		Style(s.Grow(1), s.Basis(0), s.Height(cell), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
 		Children(func() {
 			size := cell - 4
@@ -302,17 +311,14 @@ func dateField(date *mui.Signal[time.Time], label string, today func() time.Time
 		mui.Text(func() string { return dayInputText(date.Get()) }).Style(s.FontSize(13), s.TextColor(TextPrimary), s.NoWrap(true))
 	})
 	mui.Popover(b, open, func(panel mui.Element) {
-		panel.Style(s.Padding(10), s.Width(300))
+		panel.Style(s.Padding(10), s.Width(300), s.Overflow(s.Scroll)) // where the window is too short for it
 		day := mui.NewSignal(midnight(date.Peek()))
-		mui.Watch(day.Get, func(d, prev time.Time) {
-			if !d.Equal(prev) {
-				open.Set(false)
-				// The day changes, the time of day stays.
-				t := date.Peek()
-				date.Set(time.Date(d.Year(), d.Month(), d.Day(), t.Hour(), t.Minute(), t.Second(), 0, t.Location()))
-			}
+		drawMonth(day, mui.Untrack(today), monthLook{first: look.first, notes: look.notes}, func(d time.Time) {
+			open.Set(false)
+			// The day changes, the time of day stays.
+			t := date.Peek()
+			date.Set(time.Date(d.Year(), d.Month(), d.Day(), t.Hour(), t.Minute(), t.Second(), 0, t.Location()))
 		})
-		drawMonth(day, mui.Untrack(today), monthLook{first: look.first, notes: look.notes})
 	}, mui.Placement{Side: mui.SideBottom, Align: s.Start, Offset: 4, EdgeMargin: dateEdgeMargin})
 	return b
 }

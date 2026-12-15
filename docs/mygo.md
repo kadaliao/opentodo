@@ -394,6 +394,8 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - Ctrl 点击、Shift 点击的修饰键在 `OnClick` 里用 `mui.Current().Modifiers()` 读，`mui.Cmd` 在 Mac 上是 ⌘、别处是 Ctrl；测试里用 `Tester.HoldModifiers`。
 - `DynamicOn` 的键要能比较：带切片的结构体（一个回合、回顾的数字）先用 `reflect.DeepEqual` 换成版本号（`ui/assistant_panel.go` 的 `versionOf`），按版本号重建、里面 `Untrack` 读值。
 - `DialogBase` 的 open 信号：点外面或 Esc 会把它设成 false；要拦住（确认还在等时先当成“取消”）就在 `Watch` 里马上设回 true。
+- `Watch` 建立时就先跑一次，这次的 `prev` 是零值：用“和 `prev` 不一样”判断用户改了什么，一建立就会成立。日期框和批量面板的月历原来这样写，一打开就当成选了日期、自己关上，批量面板还把选中的任务都改到了今天（issue #1）。点了才做的事放在 `OnClick` 里（`drawMonth` 的 `picked`），点已经选中的那天也算数。
+- 弹出面板（`Popover`）最高只有锚点上面或下面剩下的地方，放不下的直接裁掉：日期面板在默认的 1100×720 窗口里“确定”就没了。面板里可能比这高的，中间放 `ScrollView`（`MinHeight(0)`，外面包着的列也要 `MinHeight(0)` 才会缩），底下的按钮留在外面；测试里看按钮的 `Bounds`，被裁掉的是 0（`date_field_test.go`）。`ScrollView` 的滚动条平时指针移上去才显示，要让人看出下面还有就 `KeepScrollbars(true)`。
 - `s.Padding` 里给了函数（跟着窗口高度变的）就不能再给别的值，会 panic：只把会变的那一边写成 `s.PaddingTop(func…)`。
 - 安装程序的语言来自 i18n 目录：`mygo.json` 有 `"i18n"` 且 `locales/en.json` 有 `mygo.appName`、`mygo.appDescription`，安装程序才有中文和英文两种，版本信息也才有两套；但这样应用会跟着系统语言选英文目录，`main.go` 用 `App.SetLanguages("zh-Hans")` 定成中文。`locales/catalog_gen.go` 由 `go tool mygo generate` 生成，要提交。
 - MyGo 的安装程序结束页只有“运行”和“桌面快捷方式”，加不了“开机时启动”的勾：开机启动用应用里的开关，卸载程序会把它删掉。
@@ -521,6 +523,7 @@ keytool -genkeypair -keystore ~/.config/opentodo/upload.jks -storetype PKCS12 \
 - 对照截图（`testdata/*.png`）是 macOS 上画的，别的系统字体不一样，逐像素比一定不同：Actions 上带 `MYGO_UPDATE_GOLDEN=1` 跑，界面照样画、其余断言照样查，不比像素；Windows 上画出来的图挂在运行上（`windows-screens`），改了界面可以下载来看。本机（macOS）跑测试才比像素。
 - Windows 的检出会把行尾换成 CRLF：测试里读仓库中文本文件的地方要认（拼音表的测试踩过）。
 - 测试通过不等于装到 Windows 上用过：安装程序、托盘、通知、全局快捷键、输入法、开机启动、凭据管理器、自动更新，还没有人在真的 Windows 桌面上点过。
+- 选日期（#1）2026-12-15 在 Windows 11 虚拟机里用鼠标点过：Mac 上的 QEMU 跑 arm64 的 Windows 11，amd64 版靠系统的仿真运行，显卡没有 3D 加速（D3D 走软件渲染），1920×1080、125% 缩放、默认大小的窗口，和报告里的录屏一样。修之前能看到录屏里的两个现象（日期框点了没有月历，日期面板底下没有“确定”）；修之后任务的日期面板、时间段的开始和结束、新建纪念日的日期、自定义重复的截止日期、批量的“选择日期…”都能选上。虚拟机的区域格式是美国，所以倒数日、习惯这些日期框的月历从周日开始（`regionDayInput` 照系统的区域格式），这是对的。
 
 ## 10. Linux 实机验证
 
@@ -545,6 +548,7 @@ keytool -genkeypair -keystore ~/.config/opentodo/upload.jks -storetype PKCS12 \
 | 装饰 | ✓ 系统标题栏（xfwm4），Wayland 下 xdg-shell、app_id `opentodo` 和桌面文件的 `StartupWMClass` 一样 |
 | 快捷键 | ✓ 键位表里的都试过（Ctrl+N、Ctrl+F、Ctrl+K、Ctrl+Shift+N、Ctrl+Shift+1/2/4、Ctrl+Enter、Ctrl+D、Ctrl+Backspace、Ctrl+Z、Ctrl+,…）；修：看板和时间线里 Ctrl+N 和托盘的“快速添加”不管用；Ctrl+Alt+T 在 GNOME、Ubuntu 被终端占了（第 7 节） |
 | 输入法 | ✓ IBus libpinyin：预编辑和候选框在光标处，组合中点快速添加的 + 加的是汉字，对话框里已有字时组合中点“添加”加的是整个名字；只有组合中的字时“添加”是灰的（MyGo 的，第 7 节）；Fcitx 5 拼音 ✓（它的预编辑是拼音字母，组合中点 + 加的是字母） |
+| 选日期 | 修：日期框的月历一打开就关上、默认窗口里日期面板没有“确定”（2026-12-15，X11 上用鼠标点过：选一天、时间段的结束，`GDK_SCALE=2` 也看了；Wayland 上没有指针，没点） |
 | 剪贴板、右键、滚轮 | ✓ 中文复制进出；右键是 GTK 的弹出菜单；滚轮 |
 | 拖动 | ✓ 列表拖到侧栏“明天”、日历月视图改日期、看板拖到别的列、时间线拖动改日期（时间不变） |
 | 通知、提醒 | ✓ 到点经 org.freedesktop.Notifications 弹出（标题是任务，正文是时间）；点通知打开窗口和任务（dunst 10 秒后自己关掉，要在那之前点） |

@@ -183,7 +183,7 @@ func (d *Dialogs) make() {
 			ScheduleEditor(props)
 			return
 		}
-		panel.Style(dialogPanel, s.Width(320))
+		panel.Style(dialogPanel, s.Width(320), s.MinHeight(0))
 		mui.Text("日期").Style(dialogTitle, s.Padding(14, 16, 0, 16))
 		ScheduleEditor(props)
 	})
