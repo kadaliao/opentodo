@@ -147,7 +147,18 @@ func (e *efficiency) settingsChanged() {
 		if fs, err := s.FocusSettings(context.Background()); err == nil {
 			e.focusSettings.Set(fs)
 		}
+		e.syncAmbient()
 	})
+}
+
+// syncAmbient plays the background sound the timer and the settings call
+// for (focus_sound.go), on the main thread.
+func (e *efficiency) syncAmbient() {
+	play, st := e.l.opts.Sounds, e.store.Load()
+	if play == nil || st == nil {
+		return
+	}
+	play.Ambient(ambientFor(st.Timer(), e.focusSettings.Peek()))
 }
 
 // on reports whether module is on, read in a binding.

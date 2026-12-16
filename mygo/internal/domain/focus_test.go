@@ -509,3 +509,24 @@ func TestFocusAdditionsEndSoundDefaultsOn(t *testing.T) {
 	off.EndSound = false
 	expectTrue(t, !DecodeFocusSettings(Some(off.JSON())).EndSound, "off reads back off")
 }
+
+// FocusAdditionsTests.soundsReadBack
+func TestFocusAdditionsSoundsReadBack(t *testing.T) {
+	d := DecodeFocusSettings(Some("{}"))
+	expectEqual(t, d.FocusEndSound, "bowl")
+	expectEqual(t, d.BreakEndSound, "marimba")
+	expectEqual(t, d.AmbientSound, "")
+	expectEqual(t, d.AmbientVolume, 50)
+	s := StandardFocusSettings()
+	s.FocusEndSound, s.BreakEndSound, s.AmbientSound, s.AmbientVolume = "harp", FocusSoundNone, "rain", 80
+	expectEqual(t, DecodeFocusSettings(Some(s.JSON())), s)
+	// What a later version might write is kept as it is (it plays the
+	// default); a volume out of range takes the default or 100.
+	odd := DecodeFocusSettings(Some(`{"focusEndSound":"gong","ambientVolume":0,"breakEndSound":3}`))
+	expectEqual(t, odd.FocusEndSound, "gong")
+	expectEqual(t, odd.BreakEndSound, "marimba")
+	expectEqual(t, odd.AmbientVolume, 50)
+	expectEqual(t, DecodeFocusSettings(Some(`{"ambientVolume":250}`)).AmbientVolume, 100)
+	expectEqual(t, s.JSON(), `{"ambientSound":"rain","ambientVolume":80,"autoStartNext":false,"breakEndSound":"none",`+
+		`"endSound":true,"focusEndSound":"harp","longBreakEvery":4,"longBreakMinutes":15,"pomodoroMinutes":25,"shortBreakMinutes":5}`)
+}

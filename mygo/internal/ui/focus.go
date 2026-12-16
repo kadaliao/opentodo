@@ -19,6 +19,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
+	"github.com/kadaliao/opentodo/mygo/internal/sounds"
 )
 
 // FocusProps are FocusView's.
@@ -460,7 +461,8 @@ func focusDurationText(seconds int) string {
 
 // MARK: - Settings
 
-// settings is 专注设置: the lengths, 自动开始下一个, 结束提示音.
+// settings is 专注设置: the lengths, 自动开始下一个, the chimes and the
+// background sound (each played as it is picked).
 func (fv *focusView) settings() {
 	fm := fv.fm
 	effBar(fv.phone, func() { fv.page.Set("") }, func() { pageTitle("专注设置", fv.m) }, nil)
@@ -471,10 +473,31 @@ func (fv *focusView) settings() {
 	every := mui.NewSignal(start.LongBreakEvery)
 	auto := mui.NewSignal(start.AutoStartNext)
 	sound := mui.NewSignal(start.EndSound)
+	focusEnd := mui.NewSignal(knownChime(start.FocusEndSound, sounds.DefaultFocusEndChime))
+	breakEnd := mui.NewSignal(knownChime(start.BreakEndSound, sounds.DefaultBreakEndChime))
+	ambient := mui.NewSignal(start.AmbientSound)
+	if _, ok := sounds.AmbientByID(start.AmbientSound); !ok {
+		ambient.Set("")
+	}
+	volume := mui.NewSignal(float64(start.AmbientVolume) / 100)
 	draft := func() FocusSettingsView {
 		return FocusSettingsView{Pomodoro: pomodoro.Get(), ShortBreak: short.Get(), LongBreak: long.Get(), LongBreakEvery: every.Get(),
-			AutoStartNext: auto.Get(), EndSound: sound.Get()}
+			AutoStartNext: auto.Get(), EndSound: sound.Get(), FocusEndSound: focusEnd.Get(), BreakEndSound: breakEnd.Get(),
+			AmbientSound: ambient.Get(), AmbientVolume: max(1, min(100, int(volume.Get()*100+0.5)))}
 	}
+	// What is picked plays, so it can be heard before it's kept.
+	preview := func(v, old string) {
+		if v != old && v != chimeNone && fm.PreviewChime != nil {
+			fm.PreviewChime(v)
+		}
+	}
+	mui.Watch(focusEnd.Get, preview)
+	mui.Watch(breakEnd.Get, preview)
+	mui.Watch(ambient.Get, func(v, old string) {
+		if v != old && fm.PreviewAmbient != nil {
+			fm.PreviewAmbient(v, draft().AmbientVolume)
+		}
+	})
 	mui.Watch(draft, func(v, _ FocusSettingsView) {
 		if v != mui.Untrack(fm.Settings) {
 			fm.SetSettings(v)
@@ -496,11 +519,56 @@ func (fv *focusView) settings() {
 			})
 			sheetSection("", "自动开始：番茄结束后直接开始休息，休息结束后直接开始下一个番茄。不足5分钟的专注不会记录。", func() {
 				sheetRow("自动开始下一个", func() { boolSwitch("自动开始下一个", auto.Get, auto.Set) })
-				Hairline()
+			})
+			sheetSection("声音", "", func() {
 				sheetRow("结束提示音", func() { boolSwitch("结束提示音", sound.Get, sound.Set) })
+				mui.Show(sound.Get, func() {
+					Hairline()
+					sheetRow("番茄结束", func() { selectOf("番茄结束", focusEnd, chimeChoices()) })
+					Hairline()
+					sheetRow("休息结束", func() { selectOf("休息结束", breakEnd, chimeChoices()) })
+				})
+			})
+			sheetSection("", "背景音在专注时循环播放，暂停、休息和结束时停下。", func() {
+				sheetRow("背景音", func() { selectOf("背景音", ambient, ambientChoices()) })
+				mui.Show(func() bool { return ambient.Get() != "" }, func() {
+					Hairline()
+					sheetRow("音量", func() {
+						mui.Slider(volume, 0.05, 1).Label("背景音音量").Style(s.Width(160))
+					})
+				})
 			})
 		})
 	})
+}
+
+// chimeNone is the chime that is silence (domain.FocusSoundNone).
+const chimeNone = "none"
+
+// knownChime is id if it is a chime this version has (or 无), else def.
+func knownChime(id, def string) string {
+	if _, ok := sounds.ChimeByID(id); ok || id == chimeNone {
+		return id
+	}
+	return def
+}
+
+// chimeChoices are the chimes, then 无.
+func chimeChoices() []Choice {
+	out := make([]Choice, 0, len(sounds.Chimes)+1)
+	for _, c := range sounds.Chimes {
+		out = append(out, Choice{ID: c.ID, Title: c.Name})
+	}
+	return append(out, Choice{ID: chimeNone, Title: "无"})
+}
+
+// ambientChoices are 无, then the background sounds.
+func ambientChoices() []Choice {
+	out := []Choice{{ID: "", Title: "无"}}
+	for _, a := range sounds.Ambients {
+		out = append(out, Choice{ID: a.ID, Title: a.Name})
+	}
+	return out
 }
 
 // MARK: - Dialogs

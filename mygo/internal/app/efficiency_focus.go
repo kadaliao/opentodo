@@ -77,6 +77,9 @@ func (e *efficiency) startFocus() {
 		})
 	}
 	mui.OnCleanup(func() {
+		if play := l.opts.Sounds; play != nil {
+			play.Ambient("", 0)
+		}
 		life.mu.Lock()
 		life.closed = true
 		st, own, n, cancel := life.store, life.own, life.notifier, life.cancel
@@ -104,6 +107,7 @@ func (e *efficiency) timerChanged() {
 		if st := e.store.Load(); st != nil {
 			e.timer.Set(st.Timer())
 		}
+		e.syncAmbient()
 	})
 }
 
@@ -209,7 +213,18 @@ func (e *efficiency) focusModel() *ui.FocusModel {
 		Settings: func() ui.FocusSettingsView {
 			fs := e.focusSettings.Get()
 			return ui.FocusSettingsView{Pomodoro: fs.PomodoroMinutes, ShortBreak: fs.ShortBreakMinutes, LongBreak: fs.LongBreakMinutes,
-				LongBreakEvery: fs.LongBreakEvery, AutoStartNext: fs.AutoStartNext, EndSound: fs.EndSound}
+				LongBreakEvery: fs.LongBreakEvery, AutoStartNext: fs.AutoStartNext, EndSound: fs.EndSound,
+				FocusEndSound: fs.FocusEndSound, BreakEndSound: fs.BreakEndSound, AmbientSound: fs.AmbientSound, AmbientVolume: fs.AmbientVolume}
+		},
+		PreviewChime: func(id string) {
+			if play := e.l.opts.Sounds; play != nil {
+				play.PreviewChime(id)
+			}
+		},
+		PreviewAmbient: func(id string, volume int) {
+			if play := e.l.opts.Sounds; play != nil {
+				play.PreviewAmbient(id, float64(volume)/100)
+			}
 		},
 		Pick:  e.focusPick,
 		Tasks: e.focusTasks,
@@ -248,7 +263,9 @@ func (e *efficiency) focusModel() *ui.FocusModel {
 			fs := e.focusSettings.Peek()
 			fs.PomodoroMinutes, fs.ShortBreakMinutes, fs.LongBreakMinutes, fs.LongBreakEvery = v.Pomodoro, v.ShortBreak, v.LongBreak, v.LongBreakEvery
 			fs.AutoStartNext, fs.EndSound = v.AutoStartNext, v.EndSound
+			fs.FocusEndSound, fs.BreakEndSound, fs.AmbientSound, fs.AmbientVolume = v.FocusEndSound, v.BreakEndSound, v.AmbientSound, v.AmbientVolume
 			e.focusSettings.Set(fs)
+			e.syncAmbient()
 			st := e.store.Load()
 			s := e.l.opts.Settings
 			e.l.write(func(ctx context.Context) error {

@@ -168,7 +168,7 @@ func settle(t *testing.T, s *FocusTimerStore) {
 func TestEfficiencySharedTimerRecordsByItself(t *testing.T) {
 	f := newTimerFixture(t)
 	var ended atomic.Int32
-	store := f.store(t, FocusTimerStoreOptions{OnStretchEnded: func() { ended.Add(1) }})
+	store := f.store(t, FocusTimerStoreOptions{OnStretchEnded: func(domain.FocusStep) { ended.Add(1) }})
 	tm := store.Timer()
 	tm.Start(f.ms(0), domain.None[string](), domain.None[string]())
 	store.Update(tm)
@@ -349,7 +349,7 @@ func TestFocusTimerStoreCatchesUpWhenMade(t *testing.T) {
 	// started then on its own.
 	f.clock.advance(27 * time.Minute)
 	var ended atomic.Int32
-	store := f.store(t, FocusTimerStoreOptions{OnStretchEnded: func() { ended.Add(1) }})
+	store := f.store(t, FocusTimerStoreOptions{OnStretchEnded: func(domain.FocusStep) { ended.Add(1) }})
 	expectEqual(t, len(focusSessionsOf(t, f.db)), 1)
 	expectEqual(t, store.Timer().Phase(), domain.RestingPhase(domain.FocusStepShortBreak))
 	expectEqual(t, f.saved(t), some(store.Timer()))
@@ -385,7 +385,8 @@ func TestFocusTimerStoreStoredJSON(t *testing.T) {
 	text, err := db.GetValue(ctx, KeyFocusTimer)
 	must(t, err)
 	expectEqual(t, text, some(`{"banked":0,"cycleCount":0,"mode":0,"phase":{"focusing":{}},"runningSince":1000000,`+
-		`"settings":{"autoStartNext":false,"endSound":true,"longBreakEvery":4,"longBreakMinutes":15,"pomodoroMinutes":25,"shortBreakMinutes":5},`+
+		`"settings":{"ambientSound":"","ambientVolume":50,"autoStartNext":false,"breakEndSound":"marimba","endSound":true,"focusEndSound":"bowl",`+
+		`"longBreakEvery":4,"longBreakMinutes":15,"pomodoroMinutes":25,"shortBreakMinutes":5},`+
 		`"startedAt":1000000,"taskId":"t","upNext":1}`))
 	back, err := settings.FocusTimer(ctx)
 	must(t, err)
@@ -551,14 +552,17 @@ func tickerDone(t *testing.T, s *FocusTimerStore) {
 // storeOnABreak is Swift's helper of the same name: the store after a
 // pomodoro ran out (at 25) and its break started, by itself with autoStart,
 // otherwise by hand at 26. ended counts OnStretchEnded, told the changes
-// of the timer.
-func storeOnABreak(t *testing.T, f timerFixture, autoStart bool) (store *FocusTimerStore, ended, told *atomic.Int32) {
+// of the timer; lastEnded is the last step OnStretchEnded was told of.
+func storeOnABreak(t *testing.T, f timerFixture, autoStart bool) (store *FocusTimerStore, ended, told, lastEnded *atomic.Int32) {
 	t.Helper()
 	fs := domain.StandardFocusSettings()
 	fs.AutoStartNext = autoStart
 	must(t, NewKeyValueFocusTimerSettings(f.db).SetFocusSettings(ctx, fs))
-	ended, told = &atomic.Int32{}, &atomic.Int32{}
-	store = f.store(t, FocusTimerStoreOptions{OnStretchEnded: func() { ended.Add(1) }})
+	ended, told, lastEnded = &atomic.Int32{}, &atomic.Int32{}, &atomic.Int32{}
+	store = f.store(t, FocusTimerStoreOptions{OnStretchEnded: func(step domain.FocusStep) {
+		lastEnded.Store(int32(step))
+		ended.Add(1)
+	}})
 	store.Subscribe(func() { told.Add(1) })
 	store.Change(func(tm *domain.FocusTimer) { tm.Start(f.ms(0), domain.None[string](), domain.None[string]()) })
 	f.clock.advance(26 * time.Minute)
@@ -571,13 +575,14 @@ func storeOnABreak(t *testing.T, f timerFixture, autoStart bool) (store *FocusTi
 	eventually(t, "on a break", func() bool { return store.Timer().Phase() == domain.RestingPhase(domain.FocusStepShortBreak) })
 	expectEqual(t, store.Timer().CycleCount(), 1)
 	eventually(t, "the pomodoro chimed", func() bool { return ended.Load() == 1 })
-	return store, ended, told
+	expectEqual(t, domain.FocusStep(lastEnded.Load()), domain.FocusStepFocus)
+	return store, ended, told, lastEnded
 }
 
 // EfficiencySharedTimerTests: "a break that runs out leaves the timer ready to focus"
 func TestEfficiencySharedTimerBreakRunsOutReadyToFocus(t *testing.T) {
 	f := newTimerFixture(t)
-	store, ended, told := storeOnABreak(t, f, false)
+	store, ended, told, lastEnded := storeOnABreak(t, f, false)
 	bookings, tells := f.booked.count(), told.Load()
 	f.clock.advance(6 * time.Minute)
 	f.ticker.tick(t)
@@ -587,9 +592,10 @@ func TestEfficiencySharedTimerBreakRunsOutReadyToFocus(t *testing.T) {
 		tm.Remaining(f.ms(32)) == some(1500), "ready for the next focus, the cycle kept")
 	expectEqual(t, f.saved(t), some(tm))
 	expectTrue(t, told.Load() > tells, "subscribers told")
-	// No sound for a break, and the break's own notification, due now, is
-	// left alone.
-	expectEqual(t, ended.Load(), 1)
+	// The break's end is told (its own sound), and its notification, due
+	// now, is left alone.
+	expectEqual(t, ended.Load(), 2)
+	expectEqual(t, domain.FocusStep(lastEnded.Load()), domain.FocusStepShortBreak)
 	expectEqual(t, f.booked.count(), bookings)
 	again := f.store(t, FocusTimerStoreOptions{})
 	expectEqual(t, again.Timer(), tm)
@@ -598,7 +604,7 @@ func TestEfficiencySharedTimerBreakRunsOutReadyToFocus(t *testing.T) {
 // EfficiencySharedTimerTests: "a break that runs out starts the next focus with auto start"
 func TestEfficiencySharedTimerBreakRunsOutAutoStart(t *testing.T) {
 	f := newTimerFixture(t)
-	store, ended, told := storeOnABreak(t, f, true)
+	store, ended, told, lastEnded := storeOnABreak(t, f, true)
 	tells := told.Load()
 	f.clock.advance(5 * time.Minute)
 	f.ticker.tick(t)
@@ -612,7 +618,8 @@ func TestEfficiencySharedTimerBreakRunsOutAutoStart(t *testing.T) {
 	})
 	expectEqual(t, f.saved(t), some(tm))
 	expectTrue(t, told.Load() > tells, "subscribers told")
-	expectEqual(t, ended.Load(), 1)
+	expectEqual(t, ended.Load(), 2)
+	expectEqual(t, domain.FocusStep(lastEnded.Load()), domain.FocusStepShortBreak)
 	expectEqual(t, len(focusSessionsOf(t, f.db)), 1)
 }
 

@@ -156,10 +156,12 @@ type FocusTimerStoreOptions struct {
 	// which defaults to the system's notifications; nil books nothing.
 	ScheduleEnd func(end domain.Opt[time.Time], message string)
 	// OnStretchEnded is called when CatchUp, or the store's own ticker,
-	// records what ran out (the UI plays a sound). Not for what ran out
-	// while the app was closed, caught up as the store is made (Swift's
-	// isn't set yet then).
-	OnStretchEnded func()
+	// finds that a pomodoro or a break ran out (the UI plays its sound),
+	// with which: FocusStepFocus for a pomodoro, the break's step for a
+	// break. When both ran out since the last look (auto start), it is told
+	// the last. Not for what ran out while the app was closed, caught up as
+	// the store is made (Swift's isn't set yet then).
+	OnStretchEnded func(ended domain.FocusStep)
 	// OnError is told of a write that failed: a recorded session, the saved
 	// timer or settings, or a read of the timer's task.
 	OnError func(error)
@@ -174,7 +176,7 @@ type FocusTimerStore struct {
 	interval       time.Duration
 	newTicker      func(time.Duration) (<-chan time.Time, func())
 	scheduleEnd    func(domain.Opt[time.Time], string)
-	onStretchEnded func()
+	onStretchEnded func(domain.FocusStep)
 	onError        func(error)
 
 	mu    sync.Mutex
@@ -334,6 +336,7 @@ func (s *FocusTimerStore) catchUp(tell bool) []domain.FocusSession {
 	now := s.NowMillis()
 	s.mu.Lock()
 	t := s.timer
+	was := t.Phase()
 	recorded := t.Tick(now)
 	// A break that ran out records nothing but still moves the timer on (to
 	// idle, or to the next focus with AutoStartNext): kept too.
@@ -355,10 +358,26 @@ func (s *FocusTimerStore) catchUp(tell bool) []domain.FocusSession {
 		}
 	}
 	s.passOn()
-	if tell && len(recorded) > 0 && s.onStretchEnded != nil {
-		s.onStretchEnded()
+	if ended, ok := stretchEnded(was, t, len(recorded) > 0).Get(); tell && ok && s.onStretchEnded != nil {
+		s.onStretchEnded(ended)
 	}
 	return recorded
+}
+
+// stretchEnded is what ran out last when the timer went from was to now,
+// having recorded a pomodoro or not: a pomodoro if it now rests or waits
+// for its break, a break if it was resting (or recorded a pomodoro and has
+// gone on past its break to the next). None when nothing ran out.
+func stretchEnded(was domain.FocusPhase, now domain.FocusTimer, recorded bool) domain.Opt[domain.FocusStep] {
+	switch {
+	case recorded && (now.Phase().Kind == domain.FocusResting || now.Phase().Kind == domain.FocusIdle && now.UpNext() != domain.FocusStepFocus):
+		return domain.Some(domain.FocusStepFocus)
+	case was.Kind == domain.FocusResting:
+		return domain.Some(was.Break)
+	case recorded:
+		return domain.Some(domain.FocusStepShortBreak)
+	}
+	return domain.None[domain.FocusStep]()
 }
 
 // BookEnd books the notification for the end of what's running, or cancels

@@ -953,6 +953,7 @@ func TestFocusScreens(t *testing.T) {
 		{"focus-stats-390-light", 390, 844, false, "stats"},
 		{"focus-records-1280-light", 1280, 800, false, "records"},
 		{"focus-settings-1280-light", 1280, 800, false, "settings"},
+		{"focus-settings-ambient-1280-dark", 1280, 800, true, "settings-ambient"},
 	} {
 		f := newFixture(t, c.w, c.h, c.dark, seedAll)
 		f.setModules(domain.FeatureModuleFocus)
@@ -966,6 +967,14 @@ func TestFocusScreens(t *testing.T) {
 		case "records":
 			f.click("专注记录")
 		case "settings":
+			f.click("专注设置")
+		case "settings-ambient":
+			fs, _ := f.settings.FocusSettings(context.Background())
+			fs.AmbientSound = "rain"
+			if err := f.settings.SetFocusSettings(context.Background(), fs); err != nil {
+				t.Fatal(err)
+			}
+			f.settle()
 			f.click("专注设置")
 		}
 		f.clean()

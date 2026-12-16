@@ -1,106 +1,129 @@
 package app
 
-// 结束提示音: the chime is short, soft and made of two notes; it sounds once
-// for each pomodoro that runs out, and not while the setting is off or the
-// phone is set to do not disturb.
+// 结束提示音 sounds once for each pomodoro or break that runs out, each
+// its own chime, and not while the setting is off or the phone is set to
+// do not disturb; the background sound plays while a pomodoro runs. (How
+// the sounds themselves sound is internal/sounds' to test.)
 
 import (
 	"context"
-	"math"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/kadaliao/opentodo/mygo/internal/data"
+	"github.com/kadaliao/opentodo/mygo/internal/domain"
 )
 
-func TestChimeIsShortAndSoft(t *testing.T) {
-	s := ChimeSamples()
-	if d := time.Duration(len(s)) * time.Second / chimeRate; d < 500*time.Millisecond || d > time.Second {
-		t.Errorf("lasts %v", d)
-	}
-	peak, first, last := 0.0, -1, 0
-	for i, v := range s {
-		a := math.Abs(float64(v))
-		peak = max(peak, a)
-		if a > 0.01 {
-			if first < 0 {
-				first = i
-			}
-			last = i
-		}
-	}
-	if peak > 0.5 || peak < 0.1 {
-		t.Errorf("peak %v", peak)
-	}
-	// No click at either end.
-	if math.Abs(float64(s[0])) > 0.01 || math.Abs(float64(s[len(s)-1])) > 0.001 {
-		t.Errorf("ends %v %v", s[0], s[len(s)-1])
-	}
-	if first > chimeRate/100 || last < len(s)/2 {
-		t.Errorf("sounds from %d to %d of %d", first, last, len(s))
-	}
-	// The second note comes in after the first.
-	energy := func(from, to float64) (e float64) {
-		for _, v := range s[int(from*chimeRate):int(to*chimeRate)] {
-			e += float64(v) * float64(v)
-		}
-		return e
-	}
-	if before, after := energy(0.12, 0.155), energy(0.165, 0.2); after < before*1.5 {
-		t.Errorf("no second note: %v then %v", before, after)
+// heard stands in for the speakers: what was asked to play.
+type heard struct {
+	mu       sync.Mutex
+	chimes   []string
+	ambients []string
+	previews []string
+}
+
+func (h *heard) Chime(id, fallback string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.chimes = append(h.chimes, id)
+}
+
+func (h *heard) Ambient(id string, volume float64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.ambients) == 0 || h.ambients[len(h.ambients)-1] != id {
+		h.ambients = append(h.ambients, id)
 	}
 }
 
-// chimeFixture opens the window on a moving clock, counting the chimes.
-func chimeFixture(t *testing.T, played *atomic.Int32) (*fixture, *movingClock) {
+func (h *heard) PreviewChime(id string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.previews = append(h.previews, id)
+}
+
+func (h *heard) PreviewAmbient(id string, volume float64) { h.PreviewChime("ambient:" + id) }
+
+func (h *heard) got() (chimes, ambients []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.chimes), slices.Clone(h.ambients)
+}
+
+// chimeFixture opens the window on a moving clock, listening.
+func chimeFixture(t *testing.T, h *heard) (*fixture, *movingClock) {
 	t.Helper()
 	mc := &movingClock{t: testNow}
 	f := newFixtureWith(t, fixtureOptions{w: 1280, h: 800, seed: seedScreens, options: func(o *Options) {
 		o.Now = mc.Now
-		o.FocusSound = func() { played.Add(1) }
+		o.Sounds = h
 	}})
 	return f, mc
 }
 
-func TestChimeOncePerPomodoroEnd(t *testing.T) {
-	var played atomic.Int32
-	f, mc := chimeFixture(t, &played)
+func setFocusSettings(t *testing.T, f *fixture, change func(fs *domain.FocusSettings)) {
+	t.Helper()
+	fs, _ := f.settings.FocusSettings(context.Background())
+	change(&fs)
+	if err := f.settings.SetFocusSettings(context.Background(), fs); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChimeOncePerEnd(t *testing.T) {
+	var h heard
+	f, mc := chimeFixture(t, &h)
+	setFocusSettings(t, f, func(fs *domain.FocusSettings) { fs.FocusEndSound = "harp" })
 	f.rightClick("写第四季度工作总结")
 	f.choose("开始专注")
 	f.tick(mc, 10*time.Minute)
-	if n := played.Load(); n != 0 {
-		t.Fatalf("chimed %d times while running", n)
+	if c, _ := h.got(); len(c) != 0 {
+		t.Fatalf("chimed %v while running", c)
 	}
 	f.tick(mc, 20*time.Minute) // runs out
 	f.tick(mc, time.Minute)    // and nothing more
-	if n := played.Load(); n != 1 {
-		t.Fatalf("chimed %d times for one end", n)
+	if c, _ := h.got(); !slices.Equal(c, []string{"harp"}) {
+		t.Fatalf("chimed %v for one end", c)
 	}
-	// A break that runs out records nothing: silent, as in Swift.
+	// A break that runs out has its own chime (the default, marimba).
 	f.click("开始休息")
 	f.tick(mc, 10*time.Minute)
-	if n := played.Load(); n != 1 {
-		t.Errorf("chimed %d times after the break", n)
+	if c, _ := h.got(); !slices.Equal(c, []string{"harp", "marimba"}) {
+		t.Errorf("chimed %v after the break", c)
 	}
 }
 
 func TestNoChimeWhileTheSettingIsOff(t *testing.T) {
-	var played atomic.Int32
-	f, mc := chimeFixture(t, &played)
-	fs, _ := f.settings.FocusSettings(context.Background())
-	fs.EndSound = false
-	if err := f.settings.SetFocusSettings(context.Background(), fs); err != nil {
-		t.Fatal(err)
-	}
+	var h heard
+	f, mc := chimeFixture(t, &h)
+	setFocusSettings(t, f, func(fs *domain.FocusSettings) { fs.EndSound = false })
 	f.rightClick("写第四季度工作总结")
 	f.choose("开始专注")
 	f.tick(mc, 30*time.Minute)
 	if len(f.effData().FocusSessions) != 1 {
 		t.Fatal("the pomodoro didn't run out")
 	}
-	if n := played.Load(); n != 0 {
-		t.Errorf("chimed %d times with 结束提示音 off", n)
+	if c, _ := h.got(); len(c) != 0 {
+		t.Errorf("chimed %v with 结束提示音 off", c)
+	}
+}
+
+func TestAmbientPlaysWhileFocusing(t *testing.T) {
+	var h heard
+	f, mc := chimeFixture(t, &h)
+	setFocusSettings(t, f, func(fs *domain.FocusSettings) { fs.AmbientSound = "rain" })
+	f.rightClick("写第四季度工作总结")
+	f.choose("开始专注")
+	f.tick(mc, time.Minute)
+	if _, a := h.got(); len(a) == 0 || a[len(a)-1] != "rain" {
+		t.Fatalf("background sounds %v once focusing", a)
+	}
+	f.tick(mc, 30*time.Minute) // runs out: the break is quiet
+	if _, a := h.got(); a[len(a)-1] != "" {
+		t.Errorf("background sounds %v after the pomodoro", a)
 	}
 }
 
@@ -115,12 +138,13 @@ func TestNoChimeWhileTheSystemIsQuiet(t *testing.T) {
 	repo := data.NewTaskRepo(db, data.TaskRepoOptions{Now: clock, Defaults: settings.DefaultsProvider()})
 	r := NewReminders(db, repo, settings, ReminderOptions{Backend: quiet})
 	asked := 0
-	play := PlayFocusChime(func() bool { asked++; return r.Quiet() })
-	play() // quiet: nothing plays (and nothing to hear in a test)
+	play := NewFocusSounds(func() bool { asked++; return r.Quiet() }).(*focusSounds)
+	play.Chime("bowl", "bowl") // quiet: nothing plays (and nothing to hear in a test)
+	play.Chime(domain.FocusSoundNone, "bowl")
 	if asked != 1 {
 		t.Errorf("asked %d times", asked)
 	}
-	if chimeSound != nil {
+	if len(play.chimes) != 0 {
 		t.Error("the chime was made to play")
 	}
 	quiet.quiet = false

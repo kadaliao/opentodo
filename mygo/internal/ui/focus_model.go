@@ -41,6 +41,10 @@ type FocusModel struct {
 	// DeleteRecord deletes a record, with 撤销.
 	DeleteRecord func(id string)
 	SetSettings  func(s FocusSettingsView)
+	// PreviewChime plays a chime, PreviewAmbient a few seconds of a
+	// background sound at a volume (1 to 100), as they are picked.
+	PreviewChime   func(id string)
+	PreviewAmbient func(id string, volume int)
 }
 
 // FocusTimerView is the timer without its clock.
@@ -146,6 +150,10 @@ type FocusSpan struct {
 type FocusSettingsView struct {
 	Pomodoro, ShortBreak, LongBreak, LongBreakEvery int
 	AutoStartNext, EndSound                         bool
+	// The chimes (internal/sounds' IDs, or "none"), the background sound
+	// ("" none) and its volume, 1 to 100.
+	FocusEndSound, BreakEndSound, AmbientSound string
+	AmbientVolume                              int
 }
 
 // FocusPick is what the task picker lists.

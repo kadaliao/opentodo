@@ -159,16 +159,40 @@ type FocusSettings struct {
 	AutoStartNext bool
 	// EndSound: play a sound when a pomodoro or a break ends.
 	EndSound bool
+	// FocusEndSound and BreakEndSound are the chimes for the end of a
+	// pomodoro and of a break: an ID from internal/sounds (Swift's
+	// `FocusChime`), or FocusSoundNone. An ID this version doesn't know
+	// plays the default.
+	FocusEndSound, BreakEndSound string
+	// AmbientSound is what plays, looping, while a pomodoro or the
+	// stopwatch runs: an ID from internal/sounds, or "" for nothing.
+	AmbientSound string
+	// AmbientVolume is its volume, 1 to 100.
+	AmbientVolume int
 }
+
+// FocusSoundNone is the chime that is silence: that end makes no sound.
+const FocusSoundNone = "none"
+
+// The chimes the settings start with (internal/sounds' defaults), and the
+// background sound's volume.
+const (
+	DefaultFocusEndSound = "bowl"
+	DefaultBreakEndSound = "marimba"
+	DefaultAmbientVolume = 50
+)
 
 // StandardFocusSettings returns the defaults (Swift's
 // `FocusSettings.standard`, and `FocusSettings()`): 25-minute pomodoros,
 // 5- and 15-minute breaks, a long one every 4, no auto start, a sound at
-// the end.
+// the end (the bowl after a pomodoro, the marimba after a break), no
+// background sound.
 func StandardFocusSettings() FocusSettings {
 	return FocusSettings{
 		PomodoroMinutes: 25, ShortBreakMinutes: 5, LongBreakMinutes: 15, LongBreakEvery: 4,
 		AutoStartNext: false, EndSound: true,
+		FocusEndSound: DefaultFocusEndSound, BreakEndSound: DefaultBreakEndSound,
+		AmbientSound: "", AmbientVolume: DefaultAmbientVolume,
 	}
 }
 
@@ -181,6 +205,12 @@ func FocusSettingsFromJSON(v JSONValue) Opt[FocusSettings] {
 		return None[FocusSettings]()
 	}
 	d := StandardFocusSettings()
+	text := func(key, def string) string {
+		if s, ok := o.Get(key).V.StringValue().Get(); ok {
+			return s
+		}
+		return def
+	}
 	number := func(key string, def int) int {
 		if n, ok := swiftDecodedInt(o.Get(key).V).Get(); ok && n > 0 && int64(int(n)) == n {
 			return int(n)
@@ -194,6 +224,10 @@ func FocusSettingsFromJSON(v JSONValue) Opt[FocusSettings] {
 		LongBreakEvery:    number("longBreakEvery", d.LongBreakEvery),
 		AutoStartNext:     o.Get("autoStartNext").V.BoolValue().Or(d.AutoStartNext),
 		EndSound:          o.Get("endSound").V.BoolValue().Or(d.EndSound),
+		FocusEndSound:     text("focusEndSound", d.FocusEndSound),
+		BreakEndSound:     text("breakEndSound", d.BreakEndSound),
+		AmbientSound:      text("ambientSound", d.AmbientSound),
+		AmbientVolume:     min(number("ambientVolume", d.AmbientVolume), 100),
 	})
 }
 
@@ -211,8 +245,12 @@ func DecodeFocusSettings(json Opt[string]) FocusSettings {
 // ToJSON returns the settings as an object, keys sorted.
 func (s FocusSettings) ToJSON() JSONValue {
 	return JSONFields(
+		JSONField("ambientSound", JSONString(s.AmbientSound)),
+		JSONField("ambientVolume", JSONInt(s.AmbientVolume)),
 		JSONField("autoStartNext", JSONBool(s.AutoStartNext)),
+		JSONField("breakEndSound", JSONString(s.BreakEndSound)),
 		JSONField("endSound", JSONBool(s.EndSound)),
+		JSONField("focusEndSound", JSONString(s.FocusEndSound)),
 		JSONField("longBreakEvery", JSONInt(s.LongBreakEvery)),
 		JSONField("longBreakMinutes", JSONInt(s.LongBreakMinutes)),
 		JSONField("pomodoroMinutes", JSONInt(s.PomodoroMinutes)),
