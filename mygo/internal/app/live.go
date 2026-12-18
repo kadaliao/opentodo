@@ -82,6 +82,10 @@ type Options struct {
 	// Updates is the app updating itself (updates.go), for 设置 › 关于;
 	// nil on phones, in development builds and in most tests.
 	Updates *Updates
+	// Widgets are Android's home-screen widgets (widgets.go): what they
+	// show follows the data and the focus timer, their buttons and clicks
+	// come here. Nil elsewhere and in most tests.
+	Widgets *Widgets
 }
 
 // Live is the task screens' state over a database. Make it in a view.
@@ -133,6 +137,8 @@ type Live struct {
 	updates *mui.Signal[UpdateState]
 	// ai is the assistant, 今日计划 and 回顾 (assistant.go).
 	ai *assistantState
+	// wid follows the home-screen widgets, nil without them (widgets.go).
+	wid *widgetView
 }
 
 // viewPrefs are a view's 显示选项.
@@ -188,7 +194,11 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 	l.tick()
 	l.watchData()
 	l.cal = newCalendar(l)
+	// Before the efficiency modules: the widgets' presses are taken before
+	// the focus timer is made (widgets.go).
+	l.wid = newWidgetView(l, opts.Widgets)
 	l.eff = newEfficiency(l)
+	l.wid.follow(l.eff)
 	l.lay = newLayouts(l)
 	l.ai = newAssistant(l, opts.AI)
 	l.actions = &ui.ShellActions{}

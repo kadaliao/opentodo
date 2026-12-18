@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="opentodo_widget_background">#1C1C1E</color>
+    <color name="opentodo_widget_primary">#F2F2F7</color>
+    <color name="opentodo_widget_secondary">#98989F</color>
+    <color name="opentodo_widget_accent_soft">#3314A38B</color>
+    <color name="opentodo_widget_divider">#24FFFFFF</color>
+</resources>

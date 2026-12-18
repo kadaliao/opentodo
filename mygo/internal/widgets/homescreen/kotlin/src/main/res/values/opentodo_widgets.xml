@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widgets' colours (Swift's WidgetLook) and the words Android needs
+     before the app has run once: the widget picker's, and the placeholder.
+     Everything a widget shows once the app has run comes from Go. -->
+<resources>
+    <color name="opentodo_widget_accent">#14A38B</color>
+    <color name="opentodo_widget_accent_soft">#2614A38B</color>
+    <color name="opentodo_widget_high">#E5484D</color>
+    <color name="opentodo_widget_medium">#F2A516</color>
+    <color name="opentodo_widget_low">#3E8BFF</color>
+    <color name="opentodo_widget_background">#FFFFFF</color>
+    <color name="opentodo_widget_primary">#1C1C1E</color>
+    <color name="opentodo_widget_secondary">#8A8A8E</color>
+    <color name="opentodo_widget_divider">#1F000000</color>
+
+    <string name="opentodo_widget_today_name">今天</string>
+    <string name="opentodo_widget_today_description">今天要做的任务，点圆圈完成。</string>
+    <string name="opentodo_widget_focus_name">专注</string>
+    <string name="opentodo_widget_focus_description">番茄专注：开始、暂停，看今天专注了多久。</string>
+    <string name="opentodo_widget_today_placeholder">打开 OpenTodo 后这里显示今天的任务</string>
+    <string name="opentodo_widget_focus_placeholder">打开 OpenTodo 后可以在这里开始专注</string>
+</resources>

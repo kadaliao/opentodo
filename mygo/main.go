@@ -111,9 +111,15 @@ func main() {
 		// window back.
 		mygo.App.OnActivate(func(bool) { desk.ShowWindow() })
 	}
+	// Android's home-screen widgets (nil elsewhere): a click on one opens
+	// the app with an ID of its own, as a notification's.
+	widgets := app.SystemWidgets()
 	mygo.App.OnNotificationClick(func(id string) {
 		if desk != nil {
 			desk.ShowWindow()
+		}
+		if widgets.Click(id) {
+			return
 		}
 		// It may wait for the controller's start: off the main thread.
 		go reminders.Click(id)
@@ -141,8 +147,8 @@ func main() {
 			// posted as the reminders are (and no more once they stop).
 			app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, TokensInDatabase: app.TokensInDatabase(tokens), Version: cfg.Version,
 				Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places,
-				Sounds:     app.NewFocusSounds(reminders.Quiet),
-				AI:         app.AIOptions{Keys: aiKeys}, Updates: updates})
+				Sounds:  app.NewFocusSounds(reminders.Quiet),
+				AI:      app.AIOptions{Keys: aiKeys}, Updates: updates, Widgets: widgets})
 		})
 		win := mygo.NewWindow(opts)
 		if desk != nil {
@@ -162,6 +168,7 @@ func main() {
 		}()
 		// Reminders read the database and may ask for the permission.
 		go reminders.Start(ctx)
+		go widgets.Start()
 		if updates != nil {
 			go updates.Start(ctx)
 		}
@@ -175,6 +182,7 @@ func main() {
 		updates.Stop()
 	}
 	reminders.Stop()
+	widgets.Stop()
 	sync.Stop()
 	if err != nil {
 		log.Fatal(err)

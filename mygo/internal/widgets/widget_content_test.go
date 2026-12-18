@@ -1,0 +1,179 @@
+package widgets
+
+// Ported from apple/OpenTodoKit/Tests/OpenTodoSystemTests/SystemTests.swift:
+// TodayWidgetContent, WidgetRefresh and OtherWidgets.focusText.
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/kadaliao/opentodo/mygo/internal/domain"
+)
+
+// Thursday 26 November 2026, 14:20.
+var (
+	now   = domain.NewLocalDateTime(2026, 11, 26, 14, 20)
+	today = now.Day()
+)
+
+type taskOpt func(*domain.Task)
+
+func due(d domain.Day) taskOpt       { return func(t *domain.Task) { t.DueDate = domain.Some(d) } }
+func at(m int) taskOpt               { return func(t *domain.Task) { t.DueTime = domain.Some(m) } }
+func lasting(m int) taskOpt          { return func(t *domain.Task) { t.Duration = domain.Some(m) } }
+func prio(p domain.Priority) taskOpt { return func(t *domain.Task) { t.Priority = p } }
+func inList(id string) taskOpt       { return func(t *domain.Task) { t.ListID = id } }
+func rule(r string) taskOpt          { return func(t *domain.Task) { t.RepeatRule = domain.Some(r) } }
+func done() taskOpt                  { return func(t *domain.Task) { t.Status = domain.TaskStatusDone } }
+func trashed() taskOpt               { return func(t *domain.Task) { t.TrashedAt = domain.Some[int64](1) } }
+func titled(s string) taskOpt        { return func(t *domain.Task) { t.Title = s } }
+func task(id string, opts ...taskOpt) domain.Task {
+	t := domain.Task{ID: id, ListID: domain.InboxListID, Title: id}
+	for _, o := range opts {
+		o(&t)
+	}
+	return t
+}
+
+func ids(tasks []Task) []string {
+	out := make([]string, len(tasks))
+	for i, t := range tasks {
+		out[i] = t.ID
+	}
+	return out
+}
+
+// TodayWidgetContent.inTheTodayViewsOrderOnlyOpenOnes
+func TestTodayWidgetInTheTodayViewsOrderOnlyOpenOnes(t *testing.T) {
+	lists := []domain.TaskList{{ID: "work", Name: "工作"}}
+	tasks := []domain.Task{
+		task("later", due(today), at(18*60), inList("work")),
+		task("allday", due(today)),
+		task("old", due(today-2), prio(domain.PriorityHigh)),
+		task("morning", due(today), at(9*60)),
+		task("done", due(today), done()),
+		task("trashed", due(today), trashed()),
+		task("tomorrow", due(today+1)),
+		task("undated"),
+	}
+	w := TodayWidget(tasks, lists, now, 10, time.UTC)
+	// The 今天 view's order: earlier days, then today's all-day ones, then by time.
+	if got := ids(w.Tasks); !slices.Equal(got, []string{"old", "allday", "morning", "later"}) {
+		t.Fatalf("order %v", got)
+	}
+	if w.Total != 4 || w.Overdue != 2 { // 2 days ago, and 9:00 has passed
+		t.Fatalf("total %d overdue %d", w.Total, w.Overdue)
+	}
+	by := map[string]Task{}
+	for _, x := range w.Tasks {
+		by[x.ID] = x
+	}
+	if by["old"].TimeText != domain.Some("11月24日") || by["old"].Priority != domain.PriorityHigh {
+		t.Errorf("old %+v", by["old"])
+	}
+	if by["morning"].TimeText != domain.Some("上午9:00") || !by["morning"].Overdue {
+		t.Errorf("morning %+v", by["morning"])
+	}
+	if by["allday"].TimeText.OK {
+		t.Errorf("allday %+v", by["allday"])
+	}
+	if by["later"].ListName != "工作" || by["allday"].ListName != "收集箱" {
+		t.Errorf("lists %q %q", by["later"].ListName, by["allday"].ListName)
+	}
+}
+
+// TodayWidgetContent.limitAndMore
+func TestTodayWidgetLimitAndMore(t *testing.T) {
+	var tasks []domain.Task
+	for i := range 8 {
+		tasks = append(tasks, task("t"+string(rune('0'+i)), due(today), at(15*60+i)))
+	}
+	w := TodayWidget(tasks, nil, now, 3, time.UTC)
+	if got := ids(w.Tasks); !slices.Equal(got, []string{"t0", "t1", "t2"}) {
+		t.Fatalf("lines %v", got)
+	}
+	if w.Total != 8 || w.More() != 5 {
+		t.Fatalf("total %d more %d", w.Total, w.More())
+	}
+	if e := TodayWidget(nil, nil, now, 3, time.UTC); e.Total != 0 || len(e.Tasks) != 0 || e.Today != today {
+		t.Fatalf("empty %+v", e)
+	}
+}
+
+// TodayWidgetContent.spansThatHaveStarted
+func TestTodayWidgetSpansThatHaveStarted(t *testing.T) {
+	// Started yesterday evening, still going: today's, by its time.
+	s := task("span", due(today-1), at(22*60), lasting(24*60))
+	w := TodayWidget([]domain.Task{s}, nil, now, 5, time.UTC)
+	if got := ids(w.Tasks); !slices.Equal(got, []string{"span"}) {
+		t.Fatalf("lines %v", got)
+	}
+	if w.Tasks[0].Overdue || w.Tasks[0].TimeText != domain.Some("下午10:00-10:00") {
+		t.Fatalf("span %+v", w.Tasks[0])
+	}
+	if got := WidgetTimeText(task("x", due(today), at(600), lasting(90)), now); got != domain.Some("上午10:00-11:30") {
+		t.Errorf("x %v", got)
+	}
+	if got := WidgetTimeText(task("y", due(today-1), at(600)), now); got != domain.Some("昨天") {
+		t.Errorf("y %v", got)
+	}
+}
+
+// TodayWidgetContent.repeatsMarked
+func TestTodayWidgetRepeatsMarked(t *testing.T) {
+	w := TodayWidget([]domain.Task{task("r", due(today), rule("FREQ=DAILY"))}, nil, now, 5, time.UTC)
+	if !w.Tasks[0].Repeats {
+		t.Fatal("not marked")
+	}
+}
+
+// An empty title reads 无标题.
+func TestTodayWidgetUntitled(t *testing.T) {
+	w := TodayWidget([]domain.Task{task("u", due(today), titled(""))}, nil, now, 5, time.UTC)
+	if w.Tasks[0].Title != "无标题" {
+		t.Fatalf("title %q", w.Tasks[0].Title)
+	}
+}
+
+// WidgetRefresh.atTheNextDueMomentsAndMidnight
+func TestWidgetRefreshTimes(t *testing.T) {
+	tasks := []domain.Task{
+		task("past", due(today), at(9*60)), // already due
+		task("soon", due(today), at(15*60)),
+		task("span", due(today), at(16*60), lasting(90)), // due when it ends
+		task("same", due(today), at(15*60)),              // the same moment once
+		task("tomorrow", due(today+1), at(8*60)),
+		task("later", due(today+3), at(8*60)), // beyond the timeline
+		task("done", due(today), at(20*60), done()),
+		task("allday", due(today)),
+	}
+	want := []domain.LocalDateTime{today.AtMinute(15 * 60), today.AtMinute(17*60 + 30), (today + 1).AtMinute(0), (today + 1).AtMinute(8 * 60)}
+	if got := WidgetRefreshTimes(tasks, now, RefreshLimit); !slices.Equal(got, want) {
+		t.Fatalf("times %v", got)
+	}
+	if got := WidgetRefreshTimes(nil, now, RefreshLimit); !slices.Equal(got, []domain.LocalDateTime{(today + 1).AtMinute(0)}) {
+		t.Fatalf("empty %v", got)
+	}
+	if got := WidgetRefreshTimes(tasks, now, 2); len(got) != 2 {
+		t.Fatalf("limit %v", got)
+	}
+}
+
+// OtherWidgets.focusText
+func TestFocusDurationText(t *testing.T) {
+	for _, c := range []struct {
+		s    int
+		want string
+	}{{0, "0分钟"}, {25*60 + 59, "25分钟"}, {3600, "1小时"}, {85 * 60, "1小时25分钟"}, {-5, "0分钟"}} {
+		if got := FocusDurationText(c.s); got != c.want {
+			t.Errorf("%d: %q", c.s, got)
+		}
+	}
+}
+
+func TestDayTitle(t *testing.T) {
+	if got := DayTitle(today); got != "11月26日 周四" {
+		t.Fatal(got)
+	}
+}

@@ -1,0 +1,31 @@
+<!-- The home-screen widgets, merged into the app's manifest: 今天 and 专注,
+     and the receiver of their buttons and of their own wake-ups. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="com.github.kadaliao.opentodo.mygo.internal.widgets.homescreen.TodayWidgetProvider"
+            android:exported="true"
+            android:label="@string/opentodo_widget_today_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/opentodo_widget_today" />
+        </receiver>
+        <receiver
+            android:name="com.github.kadaliao.opentodo.mygo.internal.widgets.homescreen.FocusWidgetProvider"
+            android:exported="true"
+            android:label="@string/opentodo_widget_focus_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/opentodo_widget_focus" />
+        </receiver>
+        <receiver
+            android:name="com.github.kadaliao.opentodo.mygo.internal.widgets.homescreen.WidgetPressReceiver"
+            android:exported="false" />
+    </application>
+</manifest>
