@@ -207,7 +207,7 @@ func (d *Dialogs) make() {
 		if m.TagSuggestions != nil {
 			suggest = func(typed string) []string { return m.TagSuggestions(id, typed) }
 		}
-		textPrompt(panel, d.tag, "添加标签", "标签名称", "确定", suggest, func(text string) { m.AddTag(id, text) })
+		textPrompt(panel, d.tag, "添加标签", "标签名称，多个用空格隔开", "确定", suggest, func(text string) { m.AddTag(id, text) })
 	})
 
 	// 添加分组.

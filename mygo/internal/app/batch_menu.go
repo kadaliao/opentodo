@@ -10,7 +10,6 @@ package app
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/kadaliao/opentodo/mygo/internal/domain"
 )
@@ -40,19 +39,25 @@ func (l *Live) batchToggleTag(tag string) {
 	l.eachTask(order, func(ctx context.Context, id string) error { return l.repo.SetTags(ctx, id, change[id]) }, nil)
 }
 
-// batchAddTag is 新标签… for the picked tasks: the tag typed (# dropped;
-// one typed like a tag in use but in other case is that tag) goes on each
-// one that hasn't got it.
+// batchAddTag is 新标签… for the picked tasks: the tags typed (one or
+// several, domain.TagsTyped; one typed like a tag in use but in other case
+// is that tag) go on each one that hasn't got them.
 func (l *Live) batchAddTag(typed string) {
-	tag := knownTag(l.derived.Peek().tags, typed)
-	if tag == "" {
+	add := domain.TagsTyped(typed, l.derived.Peek().tags)
+	if len(add) == 0 {
 		return
 	}
 	var order []string
 	change := map[string][]string{}
 	for _, t := range l.pickedNow() {
-		if !slices.Contains(t.Tags, tag) {
-			change[t.ID] = append(slices.Clone(t.Tags), tag)
+		tags := slices.Clone(t.Tags)
+		for _, tag := range add {
+			if !slices.Contains(tags, tag) {
+				tags = append(tags, tag)
+			}
+		}
+		if len(tags) > len(t.Tags) {
+			change[t.ID] = tags
 			order = append(order, t.ID)
 		}
 	}
@@ -70,16 +75,4 @@ func (l *Live) batchTagSuggestions(typed string) []string {
 		}
 	}
 	return domain.TagSuggestions(known, typed)
-}
-
-// knownTag is the tag typed, # and spaces dropped, spelled as the tag in
-// use it matches regardless of case; "" for none.
-func knownTag(known []string, typed string) string {
-	typed = strings.TrimSpace(strings.Trim(strings.TrimSpace(typed), "#"))
-	for _, k := range known {
-		if strings.EqualFold(k, typed) {
-			return k
-		}
-	}
-	return typed
 }

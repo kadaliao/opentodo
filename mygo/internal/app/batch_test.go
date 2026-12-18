@@ -150,7 +150,7 @@ func TestBatchTagsAndPin(t *testing.T) {
 	if err := f.tt.Focus("新标签"); err != nil {
 		t.Fatal(err)
 	}
-	f.tt.Type("#季度")
+	f.tt.Type("#季度 紧急")
 	f.tt.Key(0, mui.KeyEnter)
 	f.settle()
 	// 工作 is on one: a dash; ticking puts it on all, again takes it off all.
@@ -158,7 +158,7 @@ func TestBatchTagsAndPin(t *testing.T) {
 	f.click("工作")
 	f.click("确定")
 	for _, id := range []string{"t05", "t06", "t07"} {
-		if got := f.task(id).Tags; !slices.Equal(got, []string{"出行", "季度"}) {
+		if got := f.task(id).Tags; !slices.Equal(got, []string{"出行", "季度", "紧急"}) {
 			t.Errorf("%s: %v", id, got)
 		}
 	}

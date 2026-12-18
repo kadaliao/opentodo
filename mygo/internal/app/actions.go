@@ -195,19 +195,16 @@ func (l *Live) addTag(id, typed string) {
 	if !ok {
 		return
 	}
-	typed = strings.Trim(strings.TrimSpace(typed), "#")
-	typed = strings.TrimSpace(typed)
-	tag := typed
-	for _, known := range l.derived.Peek().tags {
-		if strings.EqualFold(known, typed) {
-			tag = known
-			break
+	// Several may be typed at once (工作 紧急, #工作 #紧急, 工作，紧急).
+	tags := slices.Clone(t.Tags)
+	for _, tag := range domain.TagsTyped(typed, l.derived.Peek().tags) {
+		if !slices.Contains(tags, tag) {
+			tags = append(tags, tag)
 		}
 	}
-	if tag == "" || slices.Contains(t.Tags, tag) {
+	if len(tags) == len(t.Tags) {
 		return
 	}
-	tags := append(slices.Clone(t.Tags), tag)
 	l.write(func(ctx context.Context) error { return l.repo.SetTags(ctx, id, tags) }, nil)
 }
 

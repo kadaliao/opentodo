@@ -111,19 +111,23 @@ func TestNewTagFromThePickedTasksMenuGoesOnAll(t *testing.T) {
 			t.Errorf("%s: %v", id, f.task(id).Tags)
 		}
 	}
-	// 新标签…: 财务 isn't on all of them yet, so it's offered.
+	// 新标签…: 财务 isn't on all of them yet, so it's offered. Several tags
+	// separated by spaces go on all at once.
 	f.rightClick("官网改版上线")
 	f.choose("标签", "新标签…")
 	f.has("添加标签", "财务")
-	if err := f.tt.Focus("标签名称"); err != nil {
+	if err := f.tt.Focus("标签名称，多个用空格隔开"); err != nil {
 		t.Fatal(err)
 	}
-	f.tt.Type("#财务")
+	f.tt.Type("#财务 紧急")
 	f.tt.Key(0, mui.KeyEnter)
 	f.settle()
 	for _, id := range []string{"t03", "t04", "t05"} {
 		if n := strings.Count(strings.Join(f.task(id).Tags, ","), "财务"); n != 1 {
 			t.Errorf("%s: %v", id, f.task(id).Tags)
+		}
+		if !slices.Contains(f.task(id).Tags, "紧急") {
+			t.Errorf("%s missing 紧急: %v", id, f.task(id).Tags)
 		}
 	}
 	f.clean()

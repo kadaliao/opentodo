@@ -546,13 +546,14 @@ func TestDetailEditsWriteThrough(t *testing.T) {
 	}
 	f.has("设置日期")
 
-	// Tags: 添加标签 offers the ones in use; × takes one off.
+	// Tags: 添加标签 offers the ones in use and takes several at once; × takes one off.
 	f.click("添加标签")
 	f.has("已有标签", "工作", "财务")
-	f.typeIn("标签名称", "体检")
-	if got := f.task("t12"); !slices.Equal(got.Tags, []string{"体检"}) {
+	f.typeIn("标签名称，多个用空格隔开", "体检 健康")
+	if got := f.task("t12"); !slices.Equal(got.Tags, []string{"体检", "健康"}) {
 		t.Errorf("tags: %v", got.Tags)
 	}
+	f.click("标签 健康")
 	f.click("标签 体检")
 	if got := f.task("t12"); len(got.Tags) != 0 {
 		t.Errorf("tags after removing: %v", got.Tags)

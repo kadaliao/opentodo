@@ -196,6 +196,20 @@ struct BarActsOnPicked {
         #expect(e.changes.first?.tags == ["读书", "x"])
     }
 
+    @Test func severalNewTagsAtOnce() {
+        var e = BatchTagsEditor(tasks: fourTasks(), known: ["Work"])
+        let added = e.addNew("work #读书，运动")
+        #expect(added)
+        #expect(e.tags == ["Work", "读书", "运动"])
+        #expect(e.changes.first?.tags == ["Work", "读书", "运动"])
+        var tasks = fourTasks()
+        tasks[0].tags = ["读书"]
+        let picked = BatchSelection(ids: Set(tasks.map(\.id)), tasks: tasks)
+        guard case .setTags(let changes) = picked.addTags(["读书", "运动"]) else { Issue.record("not tags"); return }
+        #expect(changes.first { $0.id == tasks[0].id }?.tags == ["读书", "运动"])
+        #expect(changes.count == tasks.count)
+    }
+
     @Test func noChangeWithoutTouching() {
         var tasks = fourTasks()
         tasks[0].tags = ["x"]

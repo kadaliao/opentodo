@@ -445,18 +445,17 @@ func (b *batchTags) Toggle(tag string) {
 }
 
 func (b *batchTags) AddNew(text string) bool {
-	tag := strings.TrimLeft(strings.TrimSpace(text), "#")
-	if tag == "" {
-		return false
+	typed := domain.TagsTyped(text, b.tags)
+	for _, tag := range typed {
+		if !slices.Contains(b.tags, tag) {
+			b.tags = append(b.tags, tag)
+		}
+		delete(b.remove, tag)
+		if !slices.Contains(b.add, tag) {
+			b.add = append(b.add, tag)
+		}
 	}
-	if !slices.Contains(b.tags, tag) {
-		b.tags = append(b.tags, tag)
-	}
-	delete(b.remove, tag)
-	if !slices.Contains(b.add, tag) {
-		b.add = append(b.add, tag)
-	}
-	return true
+	return len(typed) > 0
 }
 
 // changes are each task's tags without the removed ones, then the added

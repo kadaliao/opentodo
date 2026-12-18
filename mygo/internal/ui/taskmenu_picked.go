@@ -173,6 +173,6 @@ func (d *Dialogs) makePickedDialogs() {
 		}, func() { d.picked.day.Set(false) })
 	})
 	mui.DialogFor(d.picked.tag, func(_ string, panel mui.Element) {
-		textPrompt(panel, d.picked.tag, "添加标签", "标签名称", "确定", b.TagSuggestions, b.AddTag)
+		textPrompt(panel, d.picked.tag, "添加标签", "标签名称，多个用空格隔开", "确定", b.TagSuggestions, b.AddTag)
 	})
 }

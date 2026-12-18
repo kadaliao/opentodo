@@ -181,8 +181,15 @@ public struct BatchSelection: Hashable, Sendable {
     }
 
     /// 新标签… from a menu: `tag` for each one that hasn't got it.
-    public func addTag(_ tag: String) -> BatchAction {
-        .setTags(tasks.filter { !$0.tags.contains(tag) }.map { BatchTagChange(id: $0.id, tags: $0.tags + [tag]) })
+    public func addTag(_ tag: String) -> BatchAction { addTags([tag]) }
+
+    /// The same for several tags typed at once: each task gets the ones it
+    /// hasn't got, in the order typed; only tasks that change.
+    public func addTags(_ tags: [String]) -> BatchAction {
+        .setTags(tasks.compactMap { t in
+            let new = tags.filter { !t.tags.contains($0) }
+            return new.isEmpty ? nil : BatchTagChange(id: t.id, tags: t.tags + new)
+        })
     }
 
     /// One title per line, for the pasteboard.
@@ -227,13 +234,13 @@ public struct BatchTagsEditor: Hashable, Sendable {
     /// A tag typed in (leading #s dropped), ticked. False if there was nothing.
     @discardableResult
     public mutating func addNew(_ text: String) -> Bool {
-        var tag = Substring(text.trimmingCharacters(in: .whitespacesAndNewlines))
-        while tag.hasPrefix("#") { tag = tag.dropFirst() }
-        guard !tag.isEmpty else { return false }
-        let t = String(tag)
-        if !tags.contains(t) { tags.append(t) }
-        remove.remove(t)
-        if !add.contains(t) { add.append(t) }
+        let typed = tagsTyped(text, known: tags)
+        guard !typed.isEmpty else { return false }
+        for t in typed {
+            if !tags.contains(t) { tags.append(t) }
+            remove.remove(t)
+            if !add.contains(t) { add.append(t) }
+        }
         return true
     }
 

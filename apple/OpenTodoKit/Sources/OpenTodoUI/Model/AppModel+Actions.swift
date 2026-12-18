@@ -107,21 +107,21 @@ extension AppModel {
         await attempt { try await repo.setTags(task.id, tags) }
     }
 
-    /// Asks for a tag and adds it, offering the tags already in use that
-    /// the task doesn't have. One typed like an existing tag but in other
-    /// case (`opentodo` for OpenTodo) is taken as that tag.
+    /// Asks for tags and adds them, offering the tags already in use that
+    /// the task doesn't have. Several can be typed at once (`工作 紧急`,
+    /// `#工作 #紧急`, `工作，紧急`: `tagsTyped`); one typed like an existing
+    /// tag but in other case (`opentodo` for OpenTodo) is taken as that tag.
     public func askNewTag(_ task: TodoTask) { askNewTag([task]) }
 
-    /// The same for several tasks (the menu of picked tasks): the tag goes
-    /// on each one that hasn't got it; the tags they all have aren't offered.
+    /// The same for several tasks (the menu of picked tasks): the tags go
+    /// on each one that hasn't got them; the tags they all have aren't offered.
     public func askNewTag(_ tasks: [TodoTask]) {
         let known = tags
         let picked = BatchSelection(ids: Set(tasks.map(\.id)), tasks: tasks)
-        present.textPrompt = TextPromptRequest(title: "添加标签", placeholder: "标签名称",
+        present.textPrompt = TextPromptRequest(title: "添加标签", placeholder: "标签名称，多个用空格隔开",
                                                suggestions: known.filter { tag in !tasks.allSatisfy { $0.tags.contains(tag) } }) { [self] text in
-            let typed = text.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-            let tag = known.first { $0.caseInsensitiveCompare(typed) == .orderedSame } ?? typed
-            guard !tag.isEmpty, case .setTags(let changes) = picked.addTag(tag), !changes.isEmpty else { return }
+            let typed = tagsTyped(text, known: known)
+            guard case .setTags(let changes) = picked.addTags(typed), !changes.isEmpty else { return }
             run { await self.performBatch(.setTags(changes)) }
         }
     }
