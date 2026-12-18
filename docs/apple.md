@@ -275,7 +275,8 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
 - `FocusSession`：`startedAt` / `endedAt`（毫秒）、`duration`（秒，有效专注时长，不含暂停）、`kind`（0 番茄 / 1 正计时）、`completed`、`taskId` / `habitId`（可空）、`note`。**ID = UUID v5(`focusSessionNamespace`, 开始的毫秒数)**：同一次计时不管保存几次都是一条。
 - **怎么算有效**：有效时长不足 5 分钟（`focusMinimumSeconds`）的放弃或提前完成不记录；番茄走满设定时长的总是记录（哪怕设成了 2 分钟）。放弃的番茄（满 5 分钟）记一条 `completed = false`，算专注时长、不算番茄数；“番茄数”只数 `kind = 0` 且 `completed` 的。正计时结束就是完成。
 - 计时器 `FocusTimer` 是纯值（`Codable`，存本机），时间由调用方传入；只存“这段从什么时候开始跑”和“之前累计了多少毫秒”，不存“还剩几秒”，应用被杀掉后读回来调 `tick(at:)` 就能补上：走完的番茄按它走完的那一刻记录，打开了自动开始的话下一段从那一刻接着开始。每 `longBreakEvery` 个番茄后是长休息，休息不能暂停。休息走完时 `tick` 不记录什么，但计时器变了（没开自动开始：回到空闲、下一个是专注，番茄数不变；开了：下一个番茄从休息结束那一刻开始）：`FocusTimerStore.catchUp` 照样保留、存下、通知界面，只是不响提示音，也不动已经排好的通知（休息结束那条正该弹出）。0.7.6 及以前这一下被丢掉，休息走完后界面一直停在“休息中”。
-- `FocusSettings`：番茄 25、短休息 5、长休息 15（分钟），每 4 个一次长休息，自动开始下一个默认关；存 `key_values` 的 `focus.settings`。
+- `FocusSettings`：番茄 25、短休息 5、长休息 15（分钟），每 4 个一次长休息，自动开始下一个默认关；另有声音设置 `chime`（番茄结束提示音）、`breakChime`（休息结束提示音，可选颂钵 / 木琴 / 竖琴 / 八音盒 / 风铃 / 水滴或“无”）、`ambient`（专注背景音，可选雨声 / 溪流 / 海浪 / 篝火 / 棕噪音 / 时钟或“无”）、`ambientVolume`（0…1，默认 0.5）；存 `key_values` 的 `focus.settings`，JSON 键名和 MyGo 版一致。
+- 声音（`FocusSounds`、`FocusSoundPlayer`、`apple/App/Sounds/`）：提示音 `.caf` 和循环背景音 `.m4a` 由 `apple/scripts/sounds.sh` 从 MyGo 版的合成器（`mygo/internal/sounds/cmd/gensounds`）导出，打进应用包根目录（`UNNotificationSound(named:)` 要求在根目录）。`FocusSoundPlayer.shared.install` 在应用启动时挂到 `FocusTimerStore`：番茄或休息走完时播放对应提示音（10 秒前的旧结束不补响；iPhone 在前台时通知不带系统音，免得和应用里的提示音叠在一起，退到后台则由通知发声）；专注或正计时运行中循环播放背景音并渐入渐出，iOS 上开 `UIBackgroundModes: [audio]` 锁屏继续播放；设置页里切换声音会试听。
 - 统计按开始时刻所在的那一天算（跨午夜的算前一天），时区由调用方传入。按天 / 周（周一起）/ 月的柱状图序列包括空的那几格；按任务 / 清单的分布从大到小，没有任务的归到 nil；某天的时间轴把跨午夜的截到当天。
 
 ### 倒数纪念日

@@ -163,8 +163,29 @@ func (st *shellState) openResult(id string) {
 	if st.m.OpenResult == nil {
 		return
 	}
-	st.m.OpenResult(id)
 	st.searchOpen.Set(false)
+	if st.mode.Peek() == layoutPhone {
+		if id == "module:calendar" {
+			st.tab.Set(tabCalendar)
+			return
+		}
+		if mod, ok := strings.CutPrefix(id, "module:"); ok {
+			if i := moduleIndex(mod); i >= 0 {
+				if e := st.m.Efficiency; e != nil && e.Modules != nil {
+					if e.Last != nil {
+						e.Last.Set(mod)
+					}
+					tab := tabEfficiency
+					if len(mui.Untrack(e.Modules)) <= 2 {
+						tab = tabModule + i
+					}
+					st.tab.Set(tab)
+					return
+				}
+			}
+		}
+	}
+	st.m.OpenResult(id)
 	task := strings.HasPrefix(id, "task:")
 	switch st.mode.Peek() {
 	case layoutPhone:

@@ -291,9 +291,7 @@ func TestWidgetsClicksOpen(t *testing.T) {
 	}
 	w.Click(widgets.ClickFocus)
 	f.settle()
-	if got := mui.Untrack(f.live.current.Get); got != "module:focus" {
-		t.Fatalf("focus: view %q", got)
-	}
+	f.has("开始专注")
 	var nilWidgets *Widgets
 	if nilWidgets.Click(widgets.ClickToday) {
 		t.Fatal("nil took a click")
