@@ -22,6 +22,9 @@ struct OpenTodoApp: App {
         // The focus timer's chimes and background sound, whatever screen
         // (or none, or the menu bar) started it.
         FocusSoundPlayer.shared.install(services.focusTimer, settings: services.settings)
+        // The focus timer outside the windows: Live Activity, the 专注 widget
+        // and control, and their buttons (run in this process).
+        FocusSystem.shared.start(services: services)
         #if os(macOS)
         // The global quick-add shortcut, and the model the menu bar window
         // and the quick-add panel share.

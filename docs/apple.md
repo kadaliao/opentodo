@@ -340,7 +340,7 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
 | 目标 | 包名（调试版 / 正式版） | 内容 |
 |---|---|---|
 | `OpenTodo` | `com.liaoxingyi.opentodo.dev` / `com.liaoxingyi.opentodo` | 应用；`Intents/`、`App/AppShortcuts.swift` 和 `App/AssistantIntent.swift`（Siri 的“记一下”，只在应用里） |
-| `OpenTodoWidgets` | `….widgets` | 小组件：今天（小 / 中 / 大，中大号带麦克风）、快速添加、倒数日（可选哪个）、习惯；控件“和 OpenTodo 说”；`Intents/` |
+| `OpenTodoWidgets` | `….widgets` | 小组件：今天（小 / 中 / 大，中大号带麦克风）、快速添加、倒数日（可选哪个）、习惯、专注（小 / 中）；iPhone 上今天、倒数日、习惯、专注另有锁屏 / StandBy 的尺寸；专注的实时活动（只 iPhone）；控件“和 OpenTodo 说”“专注”；`Intents/` |
 | `OpenTodoShare` | `….share` | 分享扩展：文字 / 链接存成任务 |
 
 - 三个目标都有 App Group entitlement，组名是构建设置 `OT_APP_GROUP`（`project.yml` 顶上）：iOS 是 `group.com.liaoxingyi.opentodo`，调试版加 `.dev`；macOS 带团队前缀 `$(TeamIdentifierPrefix)group.com.liaoxingyi.opentodo(.dev)`。组名也写进各自 Info.plist 的 `OTAppGroup`，数据层的 `AppDatabase.defaultURL()` 读它。
@@ -353,7 +353,7 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
 - 小组件只读打开（`WidgetStore`，没有库时当作空的）。小组件上的勾选、分享扩展、快捷指令用 `SharedWriter` 经 `TaskRepo` 写，行照常标记待同步，应用下次同步时发出去。
 - 写完发一个 Darwin 通知（`ChangeSignal`，名字以组名开头，macOS 沙盒才放行）；应用收到、或回到前台时，进程级的 `SystemSync` 读一遍数据交给登记过的每个 `AppModel`（各窗口的、菜单栏小窗和快速添加面板共用的那个；GRDB 的观察看不到别的进程的提交）。窗口全关了也照样（macOS 上应用还开着菜单栏和快捷键）。iOS 退到后台时应用让 GRDB 放开文件（`AppServices.appDidEnterBackground`），否则会被系统杀掉（0xdead10cc）。
 - 同一个进程里所有窗口、菜单栏小窗、快速添加面板共用应用的 `AppServices`（一个数据库连接池），一处改了处处看得到。
-- 数据变了（应用里写的，或别的进程写的），1 秒后（防抖）`WidgetCenter.shared.reloadAllTimelines()`，同时重建 Spotlight 索引；这也在 `SystemSync` 里，盯的是数据库本身，不靠窗口（未完成的任务，标题、清单、日期、备注第一行，标签当关键词）。今天小组件的时间线按“今天的任务到点变红的时刻”和零点刷新（`widgetRefreshTimes`）。
+- 数据变了（应用里写的，或别的进程写的），1 秒后（防抖）`WidgetCenter.shared.reloadAllTimelines()`，同时重建 Spotlight 索引；这也在 `SystemSync` 里，盯的是数据库本身，不靠窗口（未完成的任务，标题、清单、日期、备注第一行，标签当关键词）。今天小组件的时间线按“今天的任务到点变红的时刻”和零点刷新（`widgetRefreshTimes`）。`SystemSync` 只看任务那几张表（`TaskData`），专注计时器（`key_values`）和专注记录变了不会经它刷新，专注小组件和控件由 `FocusSystem` 自己刷新（见下面“专注”）。
 
 ### 链接
 
@@ -394,6 +394,20 @@ AI 助手的面板（`opentodo://assistant`，由 `AppModel.openAssistant(listen
 **控制中心 / 锁屏控件“和 OpenTodo 说”**（`Widgets/AssistantControl.swift`，iOS 18+ / macOS 26 的 `ControlWidget`，kind `assistant`）：一个按钮，动作是 `ListenToAssistantIntent`（`Intents/AssistantIntents.swift`，`supportedModes = .foreground(.immediate)`：先把应用调到前台，在应用的进程里跑），它打开 `opentodo://assistant?listen=1`。iPhone 上可以放控制中心、锁屏底部、操作按钮；Mac 上放控制中心或菜单栏。
 
 **今天小组件的麦克风**：中号、大号的标题行右边一个麦克风（`Link` 到 `opentodo://assistant?listen=1`）；小号放不下，不加。
+
+### 专注：实时活动、小组件和控件
+
+番茄计时器整个应用只有一份（`AppServices.focusTimer`，第 8 节），系统里看得到它的地方都跟着它走，按钮也都改它，不在扩展里另存一份计时状态。
+
+- **一处驱动**：`FocusSystem`（`OpenTodoUI/System/FocusSystem.swift`），`OpenTodoApp.init` 里 `FocusSystem.shared.start(services:)`。它用 `Observations { store.timer }` 盯着计时器：不管是专注页、菜单栏、任务的“开始专注”还是下面的按钮改的，每次变化都 `reloadTimelines(ofKind: "focus")`、`ControlCenter.shared.reloadControls(ofKind: "focus")`，iPhone 上再同步实时活动；专注记录写进库时也刷新小组件（今天的番茄数）。启动时先同步一次，上次进程留下的实时活动在这里更新或结束。
+- **显示什么**在 `OpenTodoSystem/FocusWidgetContent.swift`（有测试，`FocusWidgetTests.swift`）：`focusLiveState(timer, taskTitle:, now:)` 是实时活动的内容（`FocusLiveState`：阶段 专注 / 短休息 / 长休息 / 正计时、暂停没有、计时的起止、暂停时停住的秒数和进度、任务标题、按钮）；空闲时为 nil。倒计时的起点按暂停挪后（`end - 时长`），所以 `ProgressView(timerInterval:)` 画出来的进度是去掉暂停的。
+- **按钮**（`Intents/FocusIntents.swift`）：`ToggleFocusIntent`（空闲开始一个番茄、专注中暂停、暂停时继续）、`EndFocusIntent`（和应用里第二个按钮一样：番茄是放弃，满 5 分钟记下专注时长、不算番茄；正计时是结束）、`SkipBreakIntent`、控件的 `SetFocusRunningIntent`（`SetValueIntent`：开 = 开始 / 继续，关 = 暂停；休息中关掉是结束休息，开了自动开始也不接着开番茄）。规则是纯函数 `applyFocusRemote`。iOS 上它们是 `LiveActivityIntent`：系统在**应用的进程**里跑（没运行就在后台启动它，不调到前台），经 `FocusRemote.handler`（`FocusSystem` 登记，和 `BackgroundAssistant.register` 一样的做法）拿到应用的 `FocusTimerStore`；整段在 `lifecycle.awake("专注")` 里（后台时数据库是挂起的），先存这一下结束的记录、再存计时器，最后同步实时活动和小组件，然后才返回。从外面开始专注而专注模块关着时，顺手把模块打开。
+- **macOS 没有 `LiveActivityIntent`**（SDK 里标着 `macOS, unavailable`，ActivityKit 也是），所以 Mac 上小组件和控件的按钮做不到“不打开应用就改计时器”：同样几个 intent 在 macOS 上是普通的 `AppIntent`，`supportedModes = .foreground(.immediate)`，把应用调到前台、在应用的进程里改计时器，再打开专注页（`opentodo://focus`）。万一在扩展里跑了（没有登记的 handler），也只是打开专注页。真桌面上还没点过。
+- **实时活动**（只 iPhone，`Widgets/FocusLiveActivity.swift`；属性 `FocusActivityAttributes` 在 `OpenTodoSystem`，`#if os(iOS)`，应用和扩展共用；`NSSupportsLiveActivities` 在 `project.yml` 的应用 Info.plist 里）：番茄、休息、正计时在跑（或暂停）时有一个，锁屏和灵动岛显示阶段、倒计时（`Text(timerInterval:)`，暂停时是停住的数字）、进度条、任务标题，按钮暂停 / 继续、放弃（正计时是结束），休息时只有跳过休息。同一时间只留一个，内容变了才 `update`。空闲了就结束：番茄走完（下一个是休息）留一句“番茄完成，休息一下吧”、休息走完留“休息结束”，10 分钟后消失（`focusLiveEnding`、`focusLiveLingerSeconds`）；手动放弃、跳过、结束的马上消失；下一段开始时留着的那句先撤掉。应用挂起时一段走完，没人更新它：`staleDate` 设成这段的结束时刻，过了这个点视图看 `context.isStale` 显示“番茄完成 / 休息结束”，应用下次运行时 `FocusTimerStore` 补算，`FocusSystem` 跟着更新或结束它。
+- **专注小组件**（`Widgets/FocusWidget.swift`，kind `focus`，iOS 主屏和 Mac 桌面的小 / 中号，iPhone 还有锁屏的圆形和矩形）：空闲时今天的番茄数、专注时长和“开始专注”；跑着时阶段、走着的倒计时、任务、进度条和暂停 / 继续（休息是跳过休息；中号另有放弃 / 结束）。只读：从 `key_values` 的 `focus.timer` 读计时器（`WidgetStore.focusTimer`），自己用 `tick` 算出后面几段：时间线在每段结束的时刻和零点各有一条（`focusWidgetEntries`，最多 8 条，`.atEnd`），应用没运行时也能接着走对（番茄走完、休息开始、今天的番茄数加一）。
+- **控件“专注”**（`Widgets/FocusControl.swift`，`ControlWidgetToggle`，kind `focus`）：iPhone 的控制中心、锁屏底部、操作按钮，Mac 的控制中心和菜单栏。开着 = 番茄、休息或正计时在跑（暂停算关）；值从存着的计时器补算（`focusControlValue`），旁边一行字是“专注中 / 短休息 / 已暂停 / 开始专注”。
+- **锁屏和 StandBy 的小组件**（只 iPhone，`Widgets/AccessoryWidgets.swift`，文字在 `OpenTodoSystem/AccessoryContent.swift`）：今天（圆形：剩下几件，外圈是今天完成的比例，`todayDoneCount`；矩形：接下来两件；一行：“今天还有 N 件”）、习惯（圆形：今天打卡的进度）、倒数日（圆形 / 矩形 / 一行）、专注（见上）。锁屏是单色的（`widgetRenderingMode == .vibrant`），意思靠形状和粗细，不靠颜色；圆形底下垫 `AccessoryWidgetBackground()`；该着色的部分 `widgetAccentable()`；只有全彩（`.fullColor`）时才用强调色和过期的红。StandBy 用的是主屏的小号小组件（背景系统会去掉）。
+- 截图和测试：`UITestsIOS/Efficiency/FocusLiveActivityUITests.swift` 在模拟器里开始专注，截灵动岛（收起、展开）和锁屏，再在锁屏的实时活动上点“暂停”，看应用的计时器停了（活动换成“继续”），点“放弃”活动消失；截图在测试结果的附件里（`xcrun xcresulttool export attachments`）。锁屏小组件模拟器里要手动摆上去才看得到。
 
 ### macOS：菜单栏和快捷键
 
@@ -455,7 +469,7 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 
 ### 测试和截图
 
-- `OpenTodoSystemTests`：链接解析（包括 `assistant` 的往返和编码）、今天小组件显示哪些任务和刷新时刻、习惯 / 倒数日 / 专注的内容、分享内容转任务、扩展写库、快捷键的显示和存储、两个快捷键重复时的判断（`HotKeyPlan`）、按住说话的判定（`PushToTalk`）、Spotlight 的内容。
+- `OpenTodoSystemTests`：链接解析（包括 `assistant` 的往返和编码）、今天小组件显示哪些任务和刷新时刻、习惯 / 倒数日 / 专注的内容、专注的实时活动内容和怎么结束、按钮的规则、专注小组件的时间线和控件的值、锁屏小组件的文字（`FocusWidgetTests.swift`）、分享内容转任务、扩展写库、快捷键的显示和存储、两个快捷键重复时的判断（`HotKeyPlan`）、按住说话的判定（`PushToTalk`）、Spotlight 的内容。
 - `OpenTodoUITests`：`AppLinkOpenTests`（链接打开哪个视图、日历的锚点和模式）、`VoiceTests`（语音）、`BackgroundAssistantTests`（Siri 那句在应用的服务上跑、提醒当场排上、后台时唤醒数据库再挂起、没登录存收集箱；`assistant` 链接打开面板开始听 / 放原话）。
 - `OpenTodoAssistantTests/BackgroundCommandTests`：Siri 一轮的各种结果（见第 10 节）。
 - Siri、控制中心控件、小组件的麦克风要在真机上试：模拟器里 Siri 不能用，控件和小组件只能手动摆上去看。

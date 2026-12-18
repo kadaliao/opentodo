@@ -1,6 +1,7 @@
 // 倒数日 (one countdown, picked in the widget's settings, as a big number)
 // and 习惯 (today's habits and how far each is). Both redraw at midnight;
-// the app reloads them when their data changes.
+// the app reloads them when their data changes. On iPhone both also come
+// in the lock screen's sizes (`AccessoryWidgets.swift`).
 
 import AppIntents
 import OpenTodoSystem
@@ -19,7 +20,11 @@ struct CountdownWidget: Widget {
         }
         .configurationDisplayName("倒数日")
         .description("离重要的日子还有几天。")
+        #if os(iOS)
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
+        #else
         .supportedFamilies([.systemSmall, .systemMedium])
+        #endif
     }
 }
 
@@ -54,6 +59,20 @@ struct CountdownWidgetView: View {
     let entry: CountdownEntry
 
     var body: some View {
+        #if os(iOS)
+        if family == .accessoryCircular || family == .accessoryRectangular || family == .accessoryInline {
+            CountdownAccessory(countdown: entry.countdown)
+                .widgetURL(WidgetLook.url(.countdowns))
+                .widgetBackground()
+        } else {
+            system
+        }
+        #else
+        system
+        #endif
+    }
+
+    private var system: some View {
         Group {
             if let c = entry.countdown {
                 if family == .systemSmall { small(c) } else { medium(c) }
@@ -128,7 +147,11 @@ struct HabitsTodayWidget: Widget {
         }
         .configurationDisplayName("习惯")
         .description("今天的习惯打卡了几个。")
+        #if os(iOS)
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular])
+        #else
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        #endif
     }
 }
 
@@ -170,9 +193,21 @@ struct HabitsWidgetView: View {
 
     private var content: HabitsWidget { entry.content }
 
+    private var isAccessory: Bool {
+        #if os(iOS)
+        family == .accessoryCircular
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         Group {
-            if content.habits.isEmpty {
+            if isAccessory {
+                #if os(iOS)
+                HabitsAccessory(content: content)
+                #endif
+            } else if content.habits.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "leaf").font(.title2).foregroundStyle(WidgetLook.accent)
                     Text("今天没有要打卡的习惯").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)

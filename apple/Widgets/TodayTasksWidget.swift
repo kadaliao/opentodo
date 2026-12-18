@@ -5,7 +5,9 @@
 // 今天 as a whole). Medium and large also have a mic in the header that
 // opens the AI assistant listening (`opentodo://assistant?listen=1`); the
 // small one has no room for it. The timeline redraws when a task turns due and at
-// midnight (`widgetRefreshTimes`).
+// midnight (`widgetRefreshTimes`). On iPhone it also comes in the lock
+// screen's sizes (`AccessoryWidgets.swift`): a ring of what's left, the next
+// two tasks, one line.
 
 import AppIntents
 import OpenTodoSystem
@@ -19,13 +21,20 @@ struct TodayTasksWidget: Widget {
         }
         .configurationDisplayName("今天")
         .description("今天要做的任务，点圆圈完成。")
+        #if os(iOS)
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
+                            .accessoryCircular, .accessoryRectangular, .accessoryInline])
+        #else
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        #endif
     }
 }
 
 struct TodayEntry: TimelineEntry {
     let date: Date
     let content: TodayWidget
+    /// Finished today (the lock-screen ring).
+    var done: Int = 0
 }
 
 struct TodayProvider: TimelineProvider {
@@ -33,6 +42,9 @@ struct TodayProvider: TimelineProvider {
         switch family {
         case .systemSmall: 3
         case .systemMedium: 4
+        #if os(iOS)
+        case .accessoryRectangular, .accessoryCircular, .accessoryInline: 2
+        #endif
         default: 10
         }
     }
@@ -62,7 +74,8 @@ struct TodayProvider: TimelineProvider {
         let data = await WidgetStore.taskData(WidgetStore.open())
         let now = LocalDateTime.now()
         return ([now] + widgetRefreshTimes(data.tasks, now: now)).map { t in
-            TodayEntry(date: t.date(), content: todayWidget(data.tasks, lists: data.lists, now: t, limit: limit))
+            TodayEntry(date: t.date(), content: todayWidget(data.tasks, lists: data.lists, now: t, limit: limit),
+                       done: todayDoneCount(data.tasks, day: t.day, timeZone: .current))
         }
     }
 
@@ -85,6 +98,20 @@ struct TodayWidgetView: View {
     private var small: Bool { family == .systemSmall }
 
     var body: some View {
+        #if os(iOS)
+        if family == .accessoryCircular || family == .accessoryRectangular || family == .accessoryInline {
+            TodayAccessory(content: content, done: entry.done)
+                .widgetURL(WidgetLook.url(.today))
+                .widgetBackground()
+        } else {
+            system
+        }
+        #else
+        system
+        #endif
+    }
+
+    private var system: some View {
         VStack(alignment: .leading, spacing: small ? 6 : 8) {
             header
             if content.tasks.isEmpty {

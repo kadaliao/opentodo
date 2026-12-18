@@ -69,6 +69,10 @@ targets:
         NSSpeechRecognitionUsageDescription: 把你说的话在本机转成文字，交给 AI 助手。
         # The focus timer's background sound goes on with the phone locked.
         UIBackgroundModes: [audio]
+        # The focus timer's Live Activity (lock screen, Dynamic Island; iOS
+        # only, ignored on macOS). Started and updated by the app itself
+        # (`FocusSystem`), no push.
+        NSSupportsLiveActivities: true
         UILaunchScreen: {}
         OTAppGroup: $(OT_APP_GROUP)
         OTURLScheme: $(OT_URL_SCHEME)
