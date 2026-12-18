@@ -3,11 +3,6 @@
 
 import OpenTodoDomain
 import SwiftUI
-#if os(macOS)
-import AppKit
-#else
-import AudioToolbox
-#endif
 
 struct FocusRecordsView: View {
     var sessions: [FocusSession]
@@ -170,12 +165,44 @@ struct FocusSettingsView: View {
             }
             Section {
                 Toggle("自动开始下一个", isOn: $draft.autoStartNext)
-                Toggle("结束提示音", isOn: $draft.endSound)
             } footer: {
                 Group {
                     Text("自动开始：番茄结束后直接开始休息，休息结束后直接开始下一个番茄。不足\(focusMinimumSeconds / 60)分钟的专注不会记录。")
                 }
                 .uiDefaultFont(.subheadline)
+            }
+            Section {
+                Toggle("结束提示音", isOn: $draft.endSound)
+                if draft.endSound {
+                    chimePicker("番茄结束", $draft.focusEndSound, fallback: FocusSounds.defaultFocusEnd)
+                    chimePicker("休息结束", $draft.breakEndSound, fallback: FocusSounds.defaultBreakEnd)
+                }
+            } header: {
+                Text("声音").uiDefaultFont(.headline)
+            }
+            Section {
+                Picker("背景音", selection: ambient) {
+                    Text("无").tag("")
+                    ForEach(FocusSounds.ambients) { Text($0.name).tag($0.id) }
+                }
+                if !draft.ambientSound.isEmpty {
+                    LabeledContent("音量") {
+                        Slider(value: volume, in: 0.05...1) {
+                            Text("背景音音量")
+                        } minimumValueLabel: {
+                            Image(systemName: "speaker.fill")
+                        } maximumValueLabel: {
+                            Image(systemName: "speaker.wave.3.fill")
+                        }
+                        .labelsHidden()
+                        #if os(macOS)
+                        .frame(maxWidth: 220)
+                        #endif
+                    }
+                }
+            } footer: {
+                Text("背景音在专注时循环播放，暂停、休息和结束时停下。")
+                    .uiDefaultFont(.subheadline)
             }
         }
         .formStyle(.grouped)
@@ -185,13 +212,38 @@ struct FocusSettingsView: View {
         #endif
         .onChange(of: draft) { _, new in onChange(new) }
     }
+
+    /// A chime's picker; what is picked plays.
+    private func chimePicker(_ title: String, _ value: Binding<String>, fallback: String) -> some View {
+        let known = Binding<String>(
+            get: { FocusSounds.chime(value.wrappedValue, fallback: fallback)?.id ?? FocusSounds.none },
+            set: { new in
+                value.wrappedValue = new
+                if let c = FocusSounds.chime(new, fallback: fallback) { FocusSoundPlayer.shared.play(c) }
+            })
+        return Picker(title, selection: known) {
+            ForEach(FocusSounds.chimes) { Text($0.name).tag($0.id) }
+            Text("无").tag(FocusSounds.none)
+        }
+    }
+
+    /// The background sound; what is picked plays for a few seconds.
+    private var ambient: Binding<String> {
+        Binding(
+            get: { FocusSounds.ambient(draft.ambientSound)?.id ?? "" },
+            set: { new in
+                draft.ambientSound = new
+                FocusSoundPlayer.shared.preview(FocusSounds.ambient(new), volume: Double(draft.ambientVolume) / 100)
+            })
+    }
+
+    private var volume: Binding<Double> {
+        Binding(
+            get: { Double(draft.ambientVolume) / 100 },
+            set: {
+                draft.ambientVolume = max(1, min(100, Int(($0 * 100).rounded())))
+                FocusSoundPlayer.shared.setVolume(Double(draft.ambientVolume) / 100)
+            })
+    }
 }
 
-/// The sound when a pomodoro or a break ends.
-func playFocusEndSound() {
-    #if os(macOS)
-    (NSSound(named: "Glass") ?? NSSound(named: "Ping"))?.play()
-    #else
-    AudioServicesPlaySystemSound(1005)
-    #endif
-}

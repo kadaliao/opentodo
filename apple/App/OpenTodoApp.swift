@@ -19,6 +19,9 @@ struct OpenTodoApp: App {
         SystemSync.shared.start(database: services.database)
         // “用 OpenTodo 记一下” (Siri, Shortcuts) runs in this process on these.
         BackgroundAssistant.register(services)
+        // The focus timer's chimes and background sound, whatever screen
+        // (or none, or the menu bar) started it.
+        FocusSoundPlayer.shared.install(services.focusTimer, settings: services.settings)
         #if os(macOS)
         // The global quick-add shortcut, and the model the menu bar window
         // and the quick-add panel share.

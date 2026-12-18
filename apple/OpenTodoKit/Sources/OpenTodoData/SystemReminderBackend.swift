@@ -179,13 +179,16 @@ public final class SystemReminderBackend: NSObject, ReminderBackend, UNUserNotif
     // thread"): every tap on a notification killed the app (0.7.4 and
     // before). `respond(_:then:)` hands it back to the main thread.
 
-    /// Shown while the app is in front too.
+    /// Shown while the app is in front too. The end of a focus or a break
+    /// shows without its sound: the app runs, so it has played the chime
+    /// itself (`FocusTimerStore.onStretchEnded`), and would play it twice.
     public func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         onPresent?(notification.request.content.title)
-        completionHandler([.banner, .list, .sound])
+        let focus = notification.request.identifier == FocusEndNotifier.identifier
+        completionHandler(focus ? [.banner, .list] : [.banner, .list, .sound])
     }
 
     /// Calls the system's completion handler (on the main thread) only once

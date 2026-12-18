@@ -367,4 +367,66 @@ struct FocusAdditionsTests {
         #expect(FocusSettings.decode("{}").endSound)
         #expect(!FocusSettings.decode(FocusSettings(endSound: false).json).endSound)
     }
+
+    @Test func soundsReadBack() {
+        let d = FocusSettings.decode("{}")
+        #expect(d.focusEndSound == "bowl" && d.breakEndSound == "marimba" && d.ambientSound == "" && d.ambientVolume == 50)
+        let s = FocusSettings(focusEndSound: "harp", breakEndSound: FocusSounds.none, ambientSound: "rain", ambientVolume: 80)
+        #expect(FocusSettings.decode(s.json) == s)
+        // The same text MyGo writes (domain.FocusSettings.JSON).
+        #expect(s.json == #"{"ambientSound":"rain","ambientVolume":80,"autoStartNext":false,"breakEndSound":"none","#
+            + #""endSound":true,"focusEndSound":"harp","longBreakEvery":4,"longBreakMinutes":15,"pomodoroMinutes":25,"shortBreakMinutes":5}"#)
+        // What a later version might write is kept (it plays the default);
+        // a volume out of range takes the default or 100.
+        let odd = FocusSettings.decode(#"{"focusEndSound":"gong","ambientVolume":0,"breakEndSound":3}"#)
+        #expect(odd.focusEndSound == "gong" && odd.breakEndSound == "marimba" && odd.ambientVolume == 50)
+        #expect(FocusSettings.decode(#"{"ambientVolume":250}"#).ambientVolume == 100)
+    }
+
+    @Test func whichChimeSounds() {
+        var s = FocusSettings(focusEndSound: "gong", breakEndSound: "harp")
+        #expect(FocusSounds.chime(after: .focus, s)?.id == "bowl")
+        #expect(FocusSounds.chime(after: .shortBreak, s)?.id == "harp")
+        s.breakEndSound = FocusSounds.none
+        #expect(FocusSounds.chime(after: .longBreak, s) == nil)
+        s.endSound = false
+        #expect(FocusSounds.chime(after: .focus, s) == nil)
+    }
+
+    @Test func ambientOnlyWhileFocusing() {
+        let s = FocusSettings(ambientSound: "rain", ambientVolume: 30)
+        var t = FocusTimer(settings: s)
+        #expect(FocusSounds.ambient(for: t, s) == nil)
+        t.start(at: 0, taskId: nil, habitId: nil)
+        #expect(FocusSounds.ambient(for: t, s)?.sound.id == "rain")
+        #expect(FocusSounds.ambient(for: t, s)?.volume == 0.3)
+        t.pause(at: 1000)
+        #expect(FocusSounds.ambient(for: t, s) == nil)
+        #expect(FocusSounds.ambient(for: t, FocusSettings(ambientSound: "nope")) == nil)
+    }
+
+    /// The files apple/scripts/sounds.sh makes are there, one for each
+    /// sound, and no others.
+    @Test func soundFilesAreThere() throws {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appending(path: "../../../App/Sounds").standardized
+        let files = Set(try FileManager.default.contentsOfDirectory(atPath: dir.path))
+        let want = Set(FocusSounds.chimes.map { FocusSounds.fileName(chime: $0) } + FocusSounds.ambients.map { FocusSounds.fileName(ambient: $0) })
+        #expect(files == want)
+    }
+
+    @Test func whichStretchEnded() {
+        let s = FocusSettings()
+        var idle = FocusTimer(settings: s)
+        var resting = idle
+        resting.start(at: 0, taskId: nil, habitId: nil)
+        _ = resting.tick(at: 26 * 60_000)
+        // No auto start: idle, the break up next.
+        #expect(focusStretchEnded(was: .focusing, now: resting, recorded: true) == .focus)
+        idle.start(at: 0, taskId: nil, habitId: nil)
+        #expect(focusStretchEnded(was: .resting(.longBreak), now: FocusTimer(settings: s), recorded: false) == .longBreak)
+        #expect(focusStretchEnded(was: .focusing, now: idle, recorded: false) == nil)
+        // Auto start, a pomodoro and its break both ran out: the break last.
+        #expect(focusStretchEnded(was: .focusing, now: idle, recorded: true) == .shortBreak)
+    }
 }

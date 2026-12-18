@@ -308,7 +308,10 @@ public struct FocusRootView: View {
         // A break that ran out moves the timer on too (FocusTimerStore).
         guard current != was else { return }
         recorded.forEach(onSaveSession)
-        if !recorded.isEmpty, settings.endSound { playFocusEndSound() }
+        if let ended = focusStretchEnded(was: was.phase, now: current, recorded: !recorded.isEmpty),
+           let chime = FocusSounds.chime(after: ended, settings) {
+            FocusSoundPlayer.shared.play(chime)
+        }
         onTimerChange(current)
         if !recorded.isEmpty || current.isRunning { scheduleEnd() }
     }

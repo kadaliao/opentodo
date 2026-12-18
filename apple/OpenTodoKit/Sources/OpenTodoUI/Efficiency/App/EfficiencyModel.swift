@@ -51,7 +51,7 @@ public final class EfficiencyModel {
     @ObservationIgnored public var clock: @Sendable () -> Date = { Date() }
     /// For a timer of this model's own (no services): books the end
     /// notification. Tests replace it.
-    @ObservationIgnored public var scheduleEnd: (@MainActor (Date?, String) -> Void)?
+    @ObservationIgnored public var scheduleEnd: (@MainActor (Date?, String, String?) -> Void)?
 
     public init() {}
 
@@ -72,10 +72,9 @@ public final class EfficiencyModel {
             return own
         }()
         self.focus = focus
-        if focus.onStretchEnded == nil {
-            let settings = app.settings
-            focus.onStretchEnded = { if settings.focusSettings.endSound { playFocusEndSound() } }
-        }
+        // The app installs the sounds at launch; a timer of this model's own
+        // gets them here.
+        if focus.onStretchEnded == nil { FocusSoundPlayer.shared.install(focus, settings: app.settings) }
         focus.catchUp()
 
         let db = app.database

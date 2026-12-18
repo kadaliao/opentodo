@@ -120,6 +120,16 @@ public struct FocusSettings: Sendable, Hashable, Codable {
     public var autoStartNext: Bool
     /// Play a sound when a pomodoro or a break ends.
     public var endSound: Bool
+    /// The chimes for the end of a pomodoro and of a break: a
+    /// `FocusSounds.chimes` ID, or `FocusSounds.none`. An ID this version
+    /// doesn't know plays the default.
+    public var focusEndSound: String
+    public var breakEndSound: String
+    /// What plays, looping, while a pomodoro or the stopwatch runs: a
+    /// `FocusSounds.ambients` ID, or "" for nothing.
+    public var ambientSound: String
+    /// Its volume, 1 to 100.
+    public var ambientVolume: Int
 
     public init(
         pomodoroMinutes: Int = 25,
@@ -127,7 +137,11 @@ public struct FocusSettings: Sendable, Hashable, Codable {
         longBreakMinutes: Int = 15,
         longBreakEvery: Int = 4,
         autoStartNext: Bool = false,
-        endSound: Bool = true
+        endSound: Bool = true,
+        focusEndSound: String = FocusSounds.defaultFocusEnd,
+        breakEndSound: String = FocusSounds.defaultBreakEnd,
+        ambientSound: String = "",
+        ambientVolume: Int = FocusSounds.defaultAmbientVolume
     ) {
         self.pomodoroMinutes = pomodoroMinutes
         self.shortBreakMinutes = shortBreakMinutes
@@ -135,6 +149,10 @@ public struct FocusSettings: Sendable, Hashable, Codable {
         self.longBreakEvery = longBreakEvery
         self.autoStartNext = autoStartNext
         self.endSound = endSound
+        self.focusEndSound = focusEndSound
+        self.breakEndSound = breakEndSound
+        self.ambientSound = ambientSound
+        self.ambientVolume = ambientVolume
     }
 
     public static let standard = FocusSettings()
@@ -151,6 +169,13 @@ public struct FocusSettings: Sendable, Hashable, Codable {
         longBreakEvery = int(.longBreakEvery, d.longBreakEvery)
         autoStartNext = ((try? c.decodeIfPresent(Bool.self, forKey: .autoStartNext)) ?? nil) ?? d.autoStartNext
         endSound = ((try? c.decodeIfPresent(Bool.self, forKey: .endSound)) ?? nil) ?? d.endSound
+        func text(_ k: CodingKeys, _ def: String) -> String {
+            ((try? c.decodeIfPresent(String.self, forKey: k)) ?? nil) ?? def
+        }
+        focusEndSound = text(.focusEndSound, d.focusEndSound)
+        breakEndSound = text(.breakEndSound, d.breakEndSound)
+        ambientSound = text(.ambientSound, d.ambientSound)
+        ambientVolume = min(int(.ambientVolume, d.ambientVolume), 100)
     }
 
     /// The JSON text, or the defaults if it can't be read.
@@ -633,4 +658,17 @@ public func focusTimeline(_ sessions: [FocusSession], on day: Day, in timeZone: 
     }.sorted { a, b in
         a.startMinute != b.startMinute ? a.startMinute < b.startMinute : a.session.id < b.session.id
     }
+}
+
+/// What ran out last when the timer went from `was` to `now`, having
+/// recorded a pomodoro or not: the pomodoro if it now rests or waits for
+/// its break; a break if it was resting (or recorded a pomodoro and, with
+/// auto start, has gone on past the break to the next). nil when nothing
+/// ran out. (MyGo's `data.stretchEnded`.)
+public func focusStretchEnded(was: FocusPhase, now: FocusTimer, recorded: Bool) -> FocusStep? {
+    let resting = if case .resting = now.phase { true } else { false }
+    if recorded, resting || (now.phase == .idle && now.upNext != .focus) { return .focus }
+    if case .resting(let step) = was { return step }
+    if recorded { return .shortBreak }
+    return nil
 }

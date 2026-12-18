@@ -44,7 +44,7 @@ private func makeHarness(demoTasks: Bool = true, modules: [FeatureModule] = Feat
     try await waitUntil { model.loaded }
     let booked = Booked()
     model.efficiency.clock = { clock.date }
-    model.efficiency.scheduleEnd = { booked.ends.append(($0, $1)) }
+    model.efficiency.scheduleEnd = { d, m, _ in booked.ends.append((d, m)) }
     model.efficiency.start(model)
     try await waitUntil { model.efficiency.loaded }
     return Harness(model: model, eff: model.efficiency, clock: clock, booked: booked)
@@ -339,7 +339,7 @@ private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSinc
         // A new window over the same database picks the timer up.
         let again = EfficiencyModel()
         again.clock = { h.clock.date }
-        again.scheduleEnd = { _, _ in }
+        again.scheduleEnd = { _, _, _ in }
         again.start(m)
         #expect(again.timer == eff.timer)
         #expect(focusSummary(eff.sessions, on: today, in: tz).pomodoros == 1)
@@ -504,7 +504,7 @@ private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSinc
         let services = AppServices(database: db, tokens: KeyValueTokenStore(db), reminderBackend: MemoryReminderBackend(),
                                    clock: { clock.date })
         let booked = Booked()
-        services.focusTimer.scheduleEnd = { booked.ends.append(($0, $1)) }
+        services.focusTimer.scheduleEnd = { d, m, _ in booked.ends.append((d, m)) }
         try await DemoData.seed(services.repo, now: start)
         func window() async throws -> AppModel {
             let m = AppModel(repo: services.repo, settings: services.settings, services: services, now: start)
@@ -547,9 +547,12 @@ private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSinc
         let settings = LocalSettings(db)
         let repo = EfficiencyRepo(db, clock: { clock.date }, timeZone: tz)
         let store = FocusTimerStore(settings: settings, repo: repo, clock: { clock.date }, interval: .milliseconds(10))
-        store.scheduleEnd = { _, _ in }
+        store.scheduleEnd = { _, _, _ in }
         var ended = 0
-        store.onStretchEnded = { ended += 1 }
+        store.onStretchEnded = { step, _ in
+            #expect(step == .focus)
+            ended += 1
+        }
         var t = store.timer
         t.start(at: ms(0))
         store.update(t)
@@ -569,7 +572,7 @@ private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSinc
     /// The store on its own, ticking every 10 ms, after a pomodoro ran out
     /// (at 25) and, without autoStartNext, its break was started at 26.
     private func storeOnABreak(autoStart: Bool) async throws
-        -> (store: FocusTimerStore, db: AppDatabase, repo: EfficiencyRepo, clock: TestClock, booked: Booked, ended: () -> Int) {
+        -> (store: FocusTimerStore, db: AppDatabase, repo: EfficiencyRepo, clock: TestClock, booked: Booked, ended: () -> [FocusStep]) {
         let db = try AppDatabase.inMemory()
         let clock = TestClock()
         let settings = LocalSettings(db)
@@ -577,9 +580,9 @@ private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSinc
         let repo = EfficiencyRepo(db, clock: { clock.date }, timeZone: tz)
         let store = FocusTimerStore(settings: settings, repo: repo, clock: { clock.date }, interval: .milliseconds(10))
         let booked = Booked()
-        store.scheduleEnd = { booked.ends.append(($0, $1)) }
-        var ended = 0
-        store.onStretchEnded = { ended += 1 }
+        store.scheduleEnd = { d, m, _ in booked.ends.append((d, m)) }
+        var ended: [FocusStep] = []
+        store.onStretchEnded = { step, _ in ended.append(step) }
         var t = store.timer
         t.start(at: ms(0))
         store.update(t)
@@ -603,9 +606,9 @@ private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSinc
         try await waitUntil("the break ran out") { store.timer.phase == .idle }
         #expect(store.timer.upNext == .focus && store.timer.cycleCount == 1 && store.timer.remaining(at: ms(32)) == 1500)
         #expect(LocalSettings(db).focusTimer == store.timer)
-        // No sound for a break, and the break's own notification, due now,
+        // The break's end has its chime, and its own notification, due now,
         // is left alone.
-        #expect(ended() == 1)
+        #expect(ended() == [.focus, .shortBreak])
         #expect(booked.ends.count == bookings)
         #expect(FocusTimerStore(settings: LocalSettings(db), repo: repo, clock: { clock.date }).timer == store.timer)
     }
@@ -616,7 +619,7 @@ private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSinc
         try await waitUntil("the next focus started") { store.timer.phase == .focusing }
         #expect(store.timer.startedAt == ms(30) && store.timer.cycleCount == 1)
         #expect(LocalSettings(db).focusTimer == store.timer)
-        #expect(ended() == 1)
+        #expect(ended() == [.focus, .shortBreak])
         // The new pomodoro's end is booked.
         #expect(booked.ends.last?.0 == Date(timeIntervalSince1970: Double(ms(55)) / 1000))
         #expect(booked.ends.last?.1 == "番茄完成了，休息一下吧")

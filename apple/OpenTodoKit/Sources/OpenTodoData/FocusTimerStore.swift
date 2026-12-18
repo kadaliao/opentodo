@@ -16,7 +16,7 @@
 //
 //     services.focusTimer.update(t)        // after start / pause / abandon …
 //     services.focusTimer.timer            // what to show
-//     services.focusTimer.onStretchEnded   // the UI's end sound
+//     services.focusTimer.onStretchEnded   // the UI's end chime
 
 import Foundation
 import GRDB
@@ -31,12 +31,15 @@ public final class FocusTimerStore {
     @ObservationIgnored private let repo: EfficiencyRepo
     @ObservationIgnored private let clock: @Sendable () -> Date
     @ObservationIgnored private var ticker: Task<Void, Never>?
-    /// Books (nil: cancels) the notification for the end of what runs.
-    /// Tests replace it.
-    @ObservationIgnored public var scheduleEnd: @MainActor (Date?, String) -> Void = { FocusEndNotifier.schedule($0, $1) }
-    /// Called when a pomodoro runs out and is recorded (the UI plays a
-    /// sound); not for a break.
-    @ObservationIgnored public var onStretchEnded: (@MainActor () -> Void)?
+    /// Books (nil: cancels) the notification for the end of what runs,
+    /// with its text and its sound (a file in the app's bundle; nil:
+    /// silent). Tests replace it.
+    @ObservationIgnored public var scheduleEnd: @MainActor (Date?, String, String?) -> Void = { FocusEndNotifier.schedule($0, $1, sound: $2) }
+    /// Called when a pomodoro or a break runs out (the UI plays its
+    /// chime), with which ran out (`.focus` for a pomodoro; the last, when
+    /// both did since the last look) and when, in milliseconds. Not for
+    /// what ran out before the store was made (it isn't set yet then).
+    @ObservationIgnored public var onStretchEnded: (@MainActor (FocusStep, Int) -> Void)?
     /// A recorded session that couldn't be written.
     @ObservationIgnored public var onError: (@MainActor (any Error) -> Void)?
     /// How often a running timer is looked at.
@@ -88,7 +91,10 @@ public final class FocusTimerStore {
     @discardableResult
     public func catchUp() -> [FocusSession] {
         var t = timer
-        let recorded = t.tick(at: nowMillis)
+        let now = nowMillis
+        let was = t.phase
+        let due = t.endsAt(at: now)
+        let recorded = t.tick(at: now)
         // A break that ran out records nothing but still moves the timer on
         // (to idle, or to the next focus with `autoStartNext`): kept too.
         guard t != timer else { return [] }
@@ -102,7 +108,10 @@ public final class FocusTimerStore {
                     do { try await repo.saveFocusSession(s) } catch { report?(error) }
                 }
             }
-            onStretchEnded?()
+        }
+        if let ended = focusStretchEnded(was: was, now: t, recorded: !recorded.isEmpty) {
+            let at: Int? = if ended == .focus { recorded.last?.endedAt } else if case .resting = was { due } else { nil }
+            onStretchEnded?(ended, at ?? now)
         }
         // Nothing runs after a break that ran out: its notification is due
         // now, so it's left alone.
@@ -113,7 +122,9 @@ public final class FocusTimerStore {
     /// Books the notification for the end of what's running, or cancels it.
     public func bookEnd() {
         let end = timer.endsAt(at: nowMillis).map { Date(timeIntervalSince1970: Double($0) / 1000) }
-        scheduleEnd(end, focusEndMessage(timer))
+        let ending: FocusStep = if case .resting(let step) = timer.phase { step } else { .focus }
+        let sound = FocusSounds.chime(after: ending, settings.focusSettings).map { FocusSounds.fileName(chime: $0) }
+        scheduleEnd(end, focusEndMessage(timer), sound)
     }
 
     /// Watches the task the timer is on (again when it's another): once it

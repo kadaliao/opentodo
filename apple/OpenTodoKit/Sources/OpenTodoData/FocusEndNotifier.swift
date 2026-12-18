@@ -9,8 +9,9 @@ import UserNotifications
 enum FocusEndNotifier {
     static let identifier = "opentodo.focus.end"
 
-    /// Books the notification for `date` (nil cancels it).
-    static func schedule(_ date: Date?, _ body: String) {
+    /// Books the notification for `date` (nil cancels it), playing
+    /// `sound`, a file in the app's bundle (nil: silent).
+    static func schedule(_ date: Date?, _ body: String, sound: String?) {
         // No app bundle (unit tests): no notification center.
         guard Bundle.main.bundleIdentifier != nil else { return }
         let center = UNUserNotificationCenter.current()
@@ -19,7 +20,7 @@ enum FocusEndNotifier {
         let content = UNMutableNotificationContent()
         content.title = "专注"
         content.body = body
-        content.sound = .default
+        content.sound = sound.map { UNNotificationSound(named: UNNotificationSoundName($0)) }
         content.threadIdentifier = "focus"
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(date.timeIntervalSinceNow, 1), repeats: false)
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
