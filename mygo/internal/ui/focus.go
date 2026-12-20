@@ -475,10 +475,11 @@ func (fv *focusView) settings() {
 	sound := mui.NewSignal(start.EndSound)
 	focusEnd := mui.NewSignal(knownChime(start.FocusEndSound, sounds.DefaultFocusEndChime))
 	breakEnd := mui.NewSignal(knownChime(start.BreakEndSound, sounds.DefaultBreakEndChime))
-	ambient := mui.NewSignal(start.AmbientSound)
-	if _, ok := sounds.AmbientByID(start.AmbientSound); !ok {
-		ambient.Set("")
+	ambientStart := start.AmbientSound
+	if _, ok := sounds.AmbientByID(ambientStart); !ok {
+		ambientStart = ""
 	}
+	ambient := mui.NewSignal(ambientStart)
 	volume := mui.NewSignal(float64(start.AmbientVolume) / 100)
 	draft := func() FocusSettingsView {
 		return FocusSettingsView{Pomodoro: pomodoro.Get(), ShortBreak: short.Get(), LongBreak: long.Get(), LongBreakEvery: every.Get(),
