@@ -147,8 +147,8 @@ func main() {
 			// posted as the reminders are (and no more once they stop).
 			app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, TokensInDatabase: app.TokensInDatabase(tokens), Version: cfg.Version,
 				Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places,
-				Sounds:  app.NewFocusSounds(reminders.Quiet),
-				AI:      app.AIOptions{Keys: aiKeys}, Updates: updates, Widgets: widgets})
+				Sounds: app.NewFocusSounds(reminders.Quiet),
+				AI:     app.AIOptions{Keys: aiKeys}, Updates: updates, Widgets: widgets})
 		})
 		win := mygo.NewWindow(opts)
 		if desk != nil {
