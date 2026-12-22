@@ -2,6 +2,7 @@
 // (published with `.focusedSceneValue(\.appModel, …)` by the root view),
 // and are disabled when there's no window or nothing to act on.
 //
+//     OpenTodo  检查更新…   (a build that updates itself: SoftwareUpdates)
 //     文件   新建任务 ⌘N · 新建清单 ⇧⌘N
 //     编辑   搜索 ⌘F            (in place of the text Find menu; ⌘A and Esc
 //                               are the list's own) · AI 助手 ⌘K (while it's on)
@@ -48,6 +49,12 @@ public struct AppCommands: Commands {
     }
 
     public var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            if let state = SoftwareUpdates.shared.state {
+                Button("检查更新…") { SoftwareUpdates.shared.check() }
+                    .disabled(!state.canCheck)
+            }
+        }
         CommandGroup(replacing: .newItem) {
             Button("新建任务") { model?.requestQuickAdd() }
                 .keyboardShortcut("n")

@@ -90,3 +90,41 @@ import Testing
         #expect(r.submitTitle == "注册并登录")
     }
 }
+
+@MainActor @Suite struct SoftwareUpdatesTests {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test("a build without an updater shows nothing and does nothing")
+    func none() {
+        let updates = SoftwareUpdates()
+        updates.check()
+        updates.setChecksAutomatically(false)
+        #expect(updates.state == nil)
+    }
+
+    @Test("the switches and the button go to the updater, its state comes back")
+    func driver() {
+        let driver = MemoryUpdateDriver()
+        let updates = SoftwareUpdates()
+        updates.install(driver)
+        #expect(updates.state == .init())
+        updates.setDownloadsAutomatically(true)
+        updates.setChecksAutomatically(false)
+        #expect(updates.state == .init(checksAutomatically: false, downloadsAutomatically: true))
+        updates.check()
+        #expect(driver.checks == 1)
+        // A check is going on: not another one.
+        driver.state.canCheck = false
+        updates.changed()
+        updates.check()
+        #expect(driver.checks == 1)
+    }
+
+    @Test("when it last checked")
+    func line() {
+        let tz = TimeZone(identifier: "Asia/Shanghai")!
+        #expect(SoftwareUpdates.line(.init(), now: now) == "还没有检查过更新")
+        #expect(SoftwareUpdates.line(.init(lastCheck: now - 300), now: now) == "上次检查：5 分钟前")
+        #expect(SoftwareUpdates.line(.init(lastCheck: now - 26 * 3600), now: now, timeZone: tz) == "上次检查：昨天")
+    }
+}

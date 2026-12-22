@@ -23,9 +23,12 @@ let package = Package(
         // The AI assistant without its screens: the model client, the
         // agent loop, the tools, undo. Siri's intent uses it without the UI.
         .library(name: "OpenTodoAssistant", targets: ["OpenTodoAssistant"]),
+        // The Mac app updating itself (Sparkle); empty on iOS.
+        .library(name: "OpenTodoUpdates", targets: ["OpenTodoUpdates"]),
     ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift", from: "7.0.0"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0"),
     ],
     targets: [
         .target(name: "OpenTodoDomain", swiftSettings: concurrency),
@@ -47,6 +50,11 @@ let package = Package(
         .target(
             name: "OpenTodoUI",
             dependencies: ["OpenTodoDomain", "OpenTodoData", "OpenTodoSystem", "OpenTodoAssistant"],
+            swiftSettings: concurrency + [.defaultIsolation(MainActor.self)]
+        ),
+        .target(
+            name: "OpenTodoUpdates",
+            dependencies: ["OpenTodoUI", .product(name: "Sparkle", package: "Sparkle", condition: .when(platforms: [.macOS]))],
             swiftSettings: concurrency + [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(name: "OpenTodoDomainTests", dependencies: ["OpenTodoDomain"], swiftSettings: concurrency),

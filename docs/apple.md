@@ -13,7 +13,7 @@ apple/
   Widgets/  ShareExtension/ 小组件扩展、分享扩展（第 9 节）
   Intents/                  App Intents，应用和小组件扩展都编进去
   Extensions/               扩展的 entitlements
-  OpenTodoKit/              Swift 包，五个库
+  OpenTodoKit/              Swift 包，六个库
     Sources/OpenTodoDomain/ 纯逻辑，只依赖 Foundation：数据模型（Models.swift）、Day / LocalDateTime（Day.swift）、
                             日期工具（Dates.swift）、农历、节假日、重复、提醒、快速添加、过滤器、搜索、视图分组、排序、日历、时间线
     Sources/OpenTodoData/   GRDB（SQLite）：数据库和迁移、TaskRepo / EfficiencyRepo（所有写操作的入口）、TaskData（界面读的快照）、
@@ -23,9 +23,10 @@ apple/
                             Board/、Drag/、Timeline/、Calendar/、Efficiency/、Settings/、Account/、System/
     Sources/OpenTodoSystem/ 应用和扩展共用的系统集成部分：应用链接、小组件内容、扩展写库、分享转任务、全局快捷键的值
     Sources/OpenTodoAssistant/ AI 助手：模型客户端、工具、执行、撤销、会话循环（第 10 节），不含界面（界面在 OpenTodoUI/Assistant/）
+    Sources/OpenTodoUpdates/ Mac 版自动更新（Sparkle，第 9 节）；iOS 上是空的
     Tests/                  每个库一个测试目标（Swift Testing）：OpenTodoDomainTests / OpenTodoDataTests / OpenTodoUITests / OpenTodoSystemTests / OpenTodoAssistantTests
   UITestsIOS/               iOS 的 XCUITest（在模拟器里点界面）
-  scripts/                  generate.sh、build.sh、shot.sh（还有 shot.sh 用的 windowid.swift）、make_icon.swift（应用图标）、release.sh（发布，第 9 节）、ai-eval.sh（AI 助手评测，第 10 节）
+  scripts/                  generate.sh、build.sh、shot.sh（还有 shot.sh 用的 windowid.swift）、make_icon.swift（应用图标）、release.sh（发布，第 9 节；它用的 sign-sparkle.sh、update-key.swift）、ai-eval.sh（AI 助手评测，第 10 节）
   .derived/                 build.sh 的 DerivedData 和日志，不进仓库
 ```
 
@@ -41,6 +42,7 @@ apple/
 
 **SwiftUI**，一个多平台应用目标（macOS + iOS）。只在 SwiftUI 做不到时才用 AppKit / UIKit，包在很小的桥接里。
 - **GRDB 7**（SwiftPM 从 github.com/groue/GRDB.swift 取，`Package.resolved` 进仓库）读写 SQLite。界面用 `ValueObservation` 订阅数据库。
+- **Sparkle**（只有 macOS 版链接）做自动更新。理由：沙盒应用替换自己要经一个沙盒外的安装器，还要验签名、做增量包、出错能退回，自己写容易出安全问题；它是 Mac 上的通行做法，带简体中文。
 - **XcodeGen** 生成工程：改 `project.yml`，不手改工程文件。
 - **Swift Testing**（`import Testing`）写测试。
 - 界面文字直接写中文（开发语言 zh-Hans），和 Flutter 版一样，暂不做多语言。
@@ -454,11 +456,11 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 
 ### 发布（macOS）
 
-只发 macOS 版：GitHub Release 上放 `OpenTodo-<版本>.dmg`、`.zip` 和 `SHA256SUMS`，Homebrew 装的是 `kadaliao/tap` 里的 `opentodo` cask（用 DMG）。iOS 版不在这里发。
+只发 macOS 版：GitHub Release 上放 `OpenTodo-<版本>.dmg`、`.zip`、自动更新用的 `appcast.xml` 和 `.delta`（见下面“自动更新”）、`SHA256SUMS`，Homebrew 装的是 `kadaliao/tap` 里的 `opentodo` cask（用 DMG）。iOS 版不在这里发。
 
 1. 改动随手记进根目录 `CHANGELOG.md` 的“未发布”。发版时把它改成 `## [x.y.z] - 日期`，写给用户看的话：发布页的说明就是这一节。
 2. 改 `project.yml` 的 `MARKETING_VERSION`（三个 Info.plist 都引用它，改完跑 `generate.sh`），提交并推送。
-3. `cd apple && ./scripts/release.sh --publish`。它先检查：工作区干净、HEAD 就是 origin/main、标签 `v<版本>` 没被别的提交占、这个版本的 Release 还没有、更新记录里有这一节。然后编 Release、签名、公证并装订 App 和 DMG（要联网，几分钟），打出三个文件，打标签推上去，建 GitHub Release，最后触发 tap 的 `bump.yml`：它把 cask 的版本号和 sha256 改成新的（不触发也会在 6 小时内自己跑）。
+3. `cd apple && ./scripts/release.sh --publish`。它先检查：工作区干净、HEAD 就是 origin/main、标签 `v<版本>` 没被别的提交占、这个版本的 Release 还没有、更新记录里有这一节。然后编 Release、签名、公证并装订 App 和 DMG（要联网，几分钟），打出安装包和更新文件，打标签推上去，建 GitHub Release，最后触发 tap 的 `bump.yml`：它把 cask 的版本号和 sha256 改成新的（不触发也会在 6 小时内自己跑）。
 
 - 签名用 Developer ID Application 证书，开 Hardened Runtime，不带 `get-task-allow`，不要描述文件（macOS 的 App Group 带团队前缀）。没有描述文件就没有 `application-identifier`，同步登录的令牌存在登录钥匙串里（`TokenStore`）。从开发证书签的版本换过来，第一次打开时系统可能问能不能读这一项，点“始终允许”。
 - 公证用 App Store Connect 的 API key：`NOTARY_KEY`（.p8 文件）、`NOTARY_KEY_ID`、`NOTARY_ISSUER`，都没给时从 `~/.appstoreconnect/notary.env` 读（和 suck-my-disk 的发布脚本共用）；也可以用 notarytool 存在钥匙串里的配置（`NOTARY_PROFILE`，不在登录钥匙串里时再给 `NOTARY_KEYCHAIN`）。凭据在编译之前就先试一次。只想看看能不能签：`NOTARIZE=0 ./scripts/release.sh`，不公证、不能发布，产物在 `apple/build/release/`。
@@ -467,6 +469,20 @@ AI 助手的语音输入，设备上识别，音频不出设备。
 - 编出来的 App 不留在构建目录、也从 LaunchServices 注销：它是正式包名，一打开就用真实数据库。
 - cask 的 `zap` 会删掉 App Group 容器，数据库就在里面（同步过的服务器上还有）。
 - 产品网站（`site/`，推到 main 由 GitHub Pages 发布）的下载按钮和版本号在页面打开时从 GitHub 取最新一版，发版不用改网站；页面里写死的版本只是取不到时的后备（Windows、Linux、Android 的下载各自找带着它文件的最新一版，用这几个系统打开时顶上的按钮换成那个平台的）。有新功能要上网站时改 `site/index.html`，截图用 `site/scripts/images.sh` 重新截（Mac 的要在屏幕没锁、有屏幕录制权限的终端里跑）。
+
+### 自动更新（macOS，`OpenTodoUpdates/MacUpdater.swift`、`OpenTodoUI/Settings/SoftwareUpdates.swift`）
+
+用 [Sparkle](https://sparkle-project.org)（版本钉在 `OpenTodoKit/Package.swift`，只有 macOS 链接它）。它管检查、下载、验签名、替换、重新打开和那几个窗口；我们只写了接它的一层和设置里的一节。Sparkle 要放在包的依赖里，不要写进 `project.yml`：写在那里时，`xcodebuild` 往 `OpenTodoKit/Package.resolved` 里加它，`swift build` 又删掉，工作区总是脏的。
+
+- `MacUpdater` 启动 Sparkle（应用外壳在 macOS 上调它的 `start()`），把状态交给 `SoftwareUpdates`（`OpenTodoUI`，不依赖 Sparkle）；设置 → 关于的“软件更新”和菜单“检查更新…”都读写它。没有更新地址的构建（调试版、iOS）不启动，这两处也不出现。
+- 每 24 小时查一次，默认开着，不先问（`SUEnableAutomaticChecks`）。开关和上次检查时间由 Sparkle 存在应用自己的 UserDefaults（`SU…`），不进数据库、不同步。
+- 地址是 `releases/latest/download/appcast.xml`（`OT_UPDATE_FEED`）：标着 Latest 的那一版总是带 DMG 的那一版（MyGo 单独发版时用 `--latest=false`，见 [mygo.md](mygo.md) 第 9 节）。**每一版 Mac 版都要带 `appcast.xml`**，少了它，装好的应用就查不到更新；`release.sh` 会带上。
+- 更新包用 ed25519 签名：公钥是 `project.yml` 的 `OT_UPDATE_KEY`，私钥在 `~/.config/opentodo/update-keys/sparkle.key`（不进仓库，要备份；`UPDATE_KEY` 可以换位置）。公钥跟着应用发出去以后不能改：签名对不上，装好的应用不装。`release.sh` 编译前先核对两半是一对。新建：`swift scripts/update-key.swift new <文件>`；看公钥：`… public <文件>`。
+- 增量包：`release.sh` 拿最近三个带 `appcast.xml` 的版本的 zip 各做一个 `.delta`，从 `build/update-archives/` 取，没有就从 Release 下载。差得更远的版本下载整个 zip。`DELTAS=0` 不做。
+- 沙盒应用不能自己替换自己，要经 Sparkle 的 Installer 服务：Info.plist 的 `SUEnableInstallerLauncherService`，加 entitlement 里 `-spks`、`-spki` 两个 mach-lookup 例外。
+- Xcode 只给 `Sparkle.framework` 这一层签名，里面的 Installer、Updater、Autoupdate 还是 ad-hoc 签名，过不了公证。`scripts/sign-sparkle.sh` 从里到外重签一遍再签应用，`release.sh` 会调它。
+- Homebrew 的 cask 标了 `auto_updates true`：`brew upgrade` 默认跳过它，`brew upgrade --cask opentodo` 点名时照样升级。
+- 整条路在本机试（不碰正式版的数据）：编两个调试版，版本号一低一高，`build.sh macos` 后面加 `OT_UPDATE_FEED=http://localhost:<端口>/appcast.xml OT_UPDATE_KEY=<临时公钥> MARKETING_VERSION=… CURRENT_PROJECT_VERSION=…`，用 Developer ID 签（参数照 `release.sh`）并跑 `sign-sparkle.sh`；两个 zip 放进一个文件夹跑 Sparkle 的 `generate_appcast`（在 `.derived/SourcePackages/artifacts/sparkle/Sparkle/bin/`），起个本地服务器。启动低的那个，带 `-SUAutomaticallyUpdate YES`，它自己下载，退出时换成高的。一天只查一次：再试之前 `defaults delete com.liaoxingyi.opentodo.dev SULastCheckTime`。
 
 ### 测试和截图
 
@@ -773,6 +789,10 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 | 2026-12-06 | 2026-12-06.3（回答越短越好；加字数检查；回顾改成最多三行） | 63/63；回答平均 21 字、共 1305 字、最长 92 字（review-ai） | — |
 
 ## 11. 踩过的坑
+
+- 应用第一次带动态框架（Sparkle）时，编译、签名、公证都能过，一打开就崩：`Library not loaded: @rpath/Sparkle.framework`。工程同时支持 iOS 和 macOS，XcodeGen 不会给 macOS 加 `@executable_path/../Frameworks`，要自己写 `LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]`。`sign-sparkle.sh` 现在会检查。
+- 脚本开着 `pipefail` 时别写 `命令 | grep -q …`：`grep -q` 找到就退出，前面的命令收到 SIGPIPE，整条算失败。用 `grep … >/dev/null`。
+- Xcode 第一次拉 Sparkle 时可能卡在 “Checking out” 不动：它在从 GitHub 下载二进制包，不走终端的代理，很慢。用别的办法下好那个 zip，放进 `~/Library/Caches/org.swift.swiftpm/artifacts/`，文件名是把下载地址里的符号都换成 `_`；SwiftPM 会核对校验和。
 
 **界面**
 - `List` 里一行什么都不画（`if` 不成立的 `Group`）时，它的 `onAppear` 不会触发。今日计划卡片原来在 `onAppear` 里读“今天关过没有”再决定画不画，结果永远不出来；改成 `LocalSettings` 启动时读好、存成属性。

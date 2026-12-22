@@ -22,7 +22,7 @@ brew install --cask kadaliao/tap/opentodo
 
 | 平台 | 要求 | 安装包 | 更新 |
 |---|---|---|---|
-| macOS | macOS 26 起 | DMG（签名、公证）、Homebrew | Homebrew，或下载新的 DMG |
+| macOS | macOS 26 起 | DMG（签名、公证）、Homebrew | 应用里自动更新（0.9.0 和更早的版本要先手动升级一次） |
 | iOS / iPadOS | — | 目前要自己编 | — |
 | Windows | Windows 10、11，64 位 | 安装程序（装给当前用户，不要管理员）、免安装版 zip | 应用里自动更新 |
 | Linux | x86-64，GTK 4.14 起 | `.deb`、`.rpm`、`.tar.gz`（带 `install.sh`）、AUR 的 PKGBUILD | `.deb` / `.rpm` 由软件包管理器更新，`.tar.gz` 装的在应用里更新 |

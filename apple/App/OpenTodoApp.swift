@@ -1,5 +1,8 @@
 import OpenTodoData
 import OpenTodoUI
+#if os(macOS)
+import OpenTodoUpdates
+#endif
 import SwiftUI
 
 @main
@@ -29,6 +32,8 @@ struct OpenTodoApp: App {
         // The global quick-add shortcut, and the model the menu bar window
         // and the quick-add panel share.
         SystemServices.shared.start(services: services, debug: debug)
+        // The daily look for a new version (release builds).
+        MacUpdater.shared.start()
         // ⌘= for 显示 › 放大 (its menu item is ⌘+).
         InterfaceSizeKeys.install()
         #endif

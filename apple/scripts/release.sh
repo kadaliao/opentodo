@@ -11,6 +11,14 @@
 # notes); it tags v<version>, creates the GitHub Release with the files and
 # asks the tap (kadaliao/homebrew-tap) to pick the new version up.
 #
+# Installed apps update themselves from the release (docs/apple.md, 自动更新):
+# appcast.xml names the zip and, for the last few versions, a delta (only
+# what changed), all signed with the key in UPDATE_KEY (default
+# ~/.config/opentodo/update-keys/sparkle.key), whose public half is
+# OT_UPDATE_KEY in project.yml. Deltas are made from those versions' zips,
+# kept in build/update-archives/ and downloaded when they aren't there;
+# DELTAS=0 makes none.
+#
 # Notarizing takes one of (as suck-my-disk's release script):
 #   - an App Store Connect API key: NOTARY_KEY (the .p8 file), NOTARY_KEY_ID
 #     and NOTARY_ISSUER. When none of these is set they're read from
@@ -39,7 +47,14 @@ OUT="$APPLE/build/release"
 STAGE="$OUT/stage"
 DERIVED="$APPLE/build/ReleaseData"
 APP="$STAGE/OpenTodo.app"
+REPO=kadaliao/opentodo
+UPDATE_KEY="${UPDATE_KEY:-$HOME/.config/opentodo/update-keys/sparkle.key}"
+ARCHIVES="$APPLE/build/update-archives"
 [ -n "$VERSION" ] || { echo "no MARKETING_VERSION in project.yml" >&2; exit 1; }
+# Another key's signature and every installed app refuses the update.
+[ -r "$UPDATE_KEY" ] || { echo "no update key at $UPDATE_KEY (docs/apple.md, 自动更新)" >&2; exit 1; }
+[ "$(swift scripts/update-key.swift public "$UPDATE_KEY")" = "$(sed -nE 's/^ *OT_UPDATE_KEY: *([^ ]+)$/\1/p' project.yml)" ] \
+  || { echo "$UPDATE_KEY isn't the key of OT_UPDATE_KEY in project.yml" >&2; exit 1; }
 
 NOTARY_ENV="$HOME/.appstoreconnect/notary.env"
 if [ -z "${NOTARY_PROFILE:-}${NOTARY_KEY:-}" ] && [ "${NOTARIZE:-1}" != 0 ] && [ -r "$NOTARY_ENV" ]; then
@@ -107,7 +122,9 @@ fi
 ditto "$DERIVED/Build/Products/Release/OpenTodo.app" "$APP"
 # No runnable copy left behind: it is the real app (the person's database).
 rm -rf "$DERIVED/Build/Products/Release/OpenTodo.app"
+"$APPLE/scripts/sign-sparkle.sh" "$APP" "$IDENTITY"
 codesign --verify --deep --strict "$APP"
+[ -n "$(plutil -extract SUFeedURL raw "$APP/Contents/Info.plist")" ] || { echo "the app has no SUFeedURL: it would never update" >&2; exit 1; }
 for bundle in "$APP" "$APP"/Contents/PlugIns/*.appex; do
   codesign -d --entitlements - --xml "$bundle" 2>/dev/null | grep -q "HMDAVG9B8J.group.com.liaoxingyi.opentodo<" \
     || { echo "$(basename "$bundle"): not in the App Group" >&2; exit 1; }
@@ -153,7 +170,46 @@ LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 "$LSREGISTER" -u "$APP" 2>/dev/null || true
 "$LSREGISTER" -u "$DERIVED/Build/Products/Release/OpenTodo.app" 2>/dev/null || true
 rm -rf "$STAGE"
-(cd "$OUT" && shasum -a 256 ./*.dmg ./*.zip | sed 's| \./| |' > SHA256SUMS)
+
+# The appcast and the deltas. generate_appcast takes a folder with the new
+# zip, the older ones to make deltas from, and the notes beside the zip.
+echo "▸ appcast"
+SPARKLE=""
+for dir in "$APPLE/.derived/SourcePackages" "$DERIVED/SourcePackages"; do
+  if [ -x "$dir/artifacts/sparkle/Sparkle/bin/generate_appcast" ]; then SPARKLE="$dir/artifacts/sparkle/Sparkle/bin"; break; fi
+done
+[ -n "$SPARKLE" ] || { echo "no generate_appcast in Sparkle's package" >&2; exit 1; }
+FEED="$OUT/feed"
+mkdir -p "$FEED" "$ARCHIVES"
+ln "$OUT/OpenTodo-$VERSION.zip" "$FEED/"
+notes > "$FEED/OpenTodo-$VERSION.md"
+[ -s "$FEED/OpenTodo-$VERSION.md" ] || rm "$FEED/OpenTodo-$VERSION.md"
+if [ "${DELTAS:-1}" != 0 ]; then
+  # The last releases that have an appcast: the apps that can update.
+  gh release list -R "$REPO" -L 30 --exclude-drafts --json tagName -q '.[].tagName' | while read -r tag; do
+    [ "$(find "$FEED" -name '*.zip' | wc -l)" -le 3 ] || break
+    old="OpenTodo-${tag#v}.zip"
+    [ "$tag" != "$TAG" ] || continue
+    gh release view "$tag" -R "$REPO" --json assets -q '.assets[].name' </dev/null | grep -x appcast.xml >/dev/null || continue
+    if [ ! -e "$ARCHIVES/$old" ]; then
+      echo "  download $old"
+      gh release download "$tag" -R "$REPO" -p "$old" -O "$ARCHIVES/$old.part" --clobber </dev/null
+      mv "$ARCHIVES/$old.part" "$ARCHIVES/$old"
+    fi
+    ln "$ARCHIVES/$old" "$FEED/"
+  done
+fi
+"$SPARKLE/generate_appcast" --ed-key-file "$UPDATE_KEY" --versions "$BUILD" --maximum-versions 1 \
+  --download-url-prefix "https://github.com/$REPO/releases/download/$TAG/" --embed-release-notes \
+  --full-release-notes-url "https://github.com/$REPO/blob/main/CHANGELOG.md" --link "https://github.com/$REPO" \
+  "$FEED"
+grep "<sparkle:version>$BUILD</sparkle:version>" "$FEED/appcast.xml" >/dev/null || { echo "the appcast doesn't have build $BUILD" >&2; exit 1; }
+"$SPARKLE/sign_update" --verify --ed-key-file "$UPDATE_KEY" "$OUT/OpenTodo-$VERSION.zip" \
+  "$(tr '\n' ' ' <"$FEED/appcast.xml" | sed -nE "s|.*OpenTodo-$VERSION\.zip\"[^>]*edSignature=\"([^\"]+)\".*|\1|p")"
+mv "$FEED/appcast.xml" "$OUT/"
+find "$FEED" -name '*.delta' -exec mv {} "$OUT/" \;
+rm -rf "$FEED"
+(cd "$OUT" && find . -maxdepth 1 \( -name '*.dmg' -o -name '*.zip' -o -name '*.delta' \) | sort | xargs shasum -a 256 | sed 's| \./| |' > SHA256SUMS)
 ls -lh "$OUT"
 
 [ -n "$publish" ] || exit 0
@@ -164,8 +220,13 @@ if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
 fi
 git push -q origin "$TAG"
 notes > "$OUT/notes.md"
-gh release create "$TAG" --verify-tag --title "OpenTodo $VERSION" --notes-file "$OUT/notes.md" \
-  "$OUT/OpenTodo-$VERSION.dmg" "$OUT/OpenTodo-$VERSION.zip" "$OUT/SHA256SUMS"
+deltas=()
+while IFS= read -r f; do deltas+=("$f"); done < <(find "$OUT" -maxdepth 1 -name '*.delta')
+# Always the latest: installed apps read releases/latest/download/appcast.xml.
+gh release create "$TAG" --verify-tag --latest --title "OpenTodo $VERSION" --notes-file "$OUT/notes.md" \
+  "$OUT/OpenTodo-$VERSION.dmg" "$OUT/OpenTodo-$VERSION.zip" "$OUT/appcast.xml" ${deltas[@]+"${deltas[@]}"} "$OUT/SHA256SUMS"
+# The next release makes its delta from this one.
+cp "$OUT/OpenTodo-$VERSION.zip" "$ARCHIVES/"
 # The tap checks every 6 hours anyway; this makes it now.
 gh workflow run bump.yml -R kadaliao/homebrew-tap || echo "(the tap's bump didn't start; it runs every 6 hours anyway)" >&2
 echo "▸ done: $(gh release view "$TAG" --json url -q .url)"

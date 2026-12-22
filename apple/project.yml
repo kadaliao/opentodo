@@ -15,6 +15,10 @@ settings:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.9.0"
     CURRENT_PROJECT_VERSION: "1"
+    OT_UPDATE_FEED: ""
+    # The public half of the key scripts/release.sh signs updates with.
+    # Installed apps refuse updates signed with another one: never change it.
+    OT_UPDATE_KEY: D1qzkbEVLBBTkVzwDVAYm/PJJBsweyr81wIrfdMm3zk=
   # System integration (docs/apple.md, 系统集成): the App Group the app and
   # its extensions share the database through, and the URL scheme the app
   # answers to. The debug build has its own of both. macOS groups carry the
@@ -29,6 +33,10 @@ settings:
       OT_APP_GROUP: group.com.liaoxingyi.opentodo
       "OT_APP_GROUP[sdk=macosx*]": $(TeamIdentifierPrefix)group.com.liaoxingyi.opentodo
       OT_URL_SCHEME: opentodo
+      # The Mac app updates itself from here (docs/apple.md, 自动更新): the
+      # appcast in the latest GitHub Release, the last one with a DMG. Debug
+      # and iOS builds have none and never check.
+      "OT_UPDATE_FEED[sdk=macosx*]": https://github.com/kadaliao/opentodo/releases/latest/download/appcast.xml
 packages:
   OpenTodoKit:
     path: OpenTodoKit
@@ -50,6 +58,10 @@ targets:
       # “用 OpenTodo 记一下” (App/AssistantIntent.swift).
       - package: OpenTodoKit
         product: OpenTodoAssistant
+      # The Mac app's updater, with Sparkle.framework; iOS doesn't link it.
+      - package: OpenTodoKit
+        product: OpenTodoUpdates
+        destinationFilters: [macOS]
       - target: OpenTodoWidgets
       - target: OpenTodoShare
     info:
@@ -76,6 +88,12 @@ targets:
         UILaunchScreen: {}
         OTAppGroup: $(OT_APP_GROUP)
         OTURLScheme: $(OT_URL_SCHEME)
+        # Sparkle (macOS): checks daily without asking first; the sandboxed
+        # app installs through Sparkle's XPC service.
+        SUFeedURL: $(OT_UPDATE_FEED)
+        SUPublicEDKey: $(OT_UPDATE_KEY)
+        SUEnableAutomaticChecks: true
+        SUEnableInstallerLauncherService: true
         CFBundleURLTypes:
           - CFBundleURLName: com.liaoxingyi.opentodo
             CFBundleURLSchemes: [$(OT_URL_SCHEME)]
@@ -92,6 +110,9 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: App/OpenTodo.entitlements
+        # Where the app finds Sparkle.framework; without it dyld ends the app
+        # at launch (scripts/sign-sparkle.sh checks).
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: ["$(inherited)", "@executable_path/../Frameworks"]
         CODE_SIGN_ENTITLEMENTS[sdk=iphone*]: App/OpenTodo-iOS.entitlements
         ENABLE_HARDENED_RUNTIME[sdk=macosx*]: YES
         TARGETED_DEVICE_FAMILY: "1,2"

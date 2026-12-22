@@ -8,7 +8,8 @@
 //     NavigationStack { OpenTodoSettingsView(…) }                                                     // iOS sheet
 //
 // Without a `sync` there is no 账号, without `reminders` the notification
-// row reads "never asked".
+// row reads "never asked". 关于 has 软件更新 on a Mac build that updates
+// itself (SoftwareUpdates.swift).
 
 import OpenTodoData
 import OpenTodoDomain
@@ -23,6 +24,8 @@ public struct OpenTodoSettingsView: View {
     let settings: LocalSettings
     let sync: SyncController?
     let reminders: ReminderController?
+    /// 软件更新 in 关于 (macOS); debug routes give a stand-in.
+    let updates: SoftwareUpdates
     @State private var tab: SettingsTab
     @State private var showingAccount: Bool
     /// macOS debug routes: just the pane of `tab`, without the tabs (a
@@ -35,8 +38,10 @@ public struct OpenTodoSettingsView: View {
         self.init(settings: settings, sync: sync, reminders: reminders, tab: tab, paneOnly: false)
     }
 
-    init(settings: LocalSettings, sync: SyncController?, reminders: ReminderController?, tab: SettingsTab, paneOnly: Bool) {
+    init(settings: LocalSettings, sync: SyncController?, reminders: ReminderController?, tab: SettingsTab, paneOnly: Bool,
+         updates: SoftwareUpdates = .shared) {
         self.paneOnly = paneOnly
+        self.updates = updates
         self.settings = settings
         self.sync = sync
         self.reminders = reminders
@@ -92,6 +97,7 @@ public struct OpenTodoSettingsView: View {
         case .about:
             pane {
                 Section { AppBadge(version: version) }
+                SoftwareUpdateSection(updates: updates)
                 AboutSection(version: version, showsVersion: false)
             }
         }

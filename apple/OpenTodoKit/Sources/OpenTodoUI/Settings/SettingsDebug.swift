@@ -128,6 +128,14 @@ private struct DebugFrame<C: View>: View {
 private struct SettingsDebugScreen: View {
     let state: SettingsDebugState
     @State private var services: DebugServices
+    #if os(macOS)
+    /// 关于 with 软件更新, which a debug build doesn't have.
+    @State private var updates: SoftwareUpdates = {
+        let updates = SoftwareUpdates()
+        updates.install(MemoryUpdateDriver(.init(lastCheck: Date() - 5 * 60)))
+        return updates
+    }()
+    #endif
 
     init(state: SettingsDebugState) {
         self.state = state
@@ -141,7 +149,8 @@ private struct SettingsDebugScreen: View {
 
     var body: some View {
         #if os(macOS)
-        OpenTodoSettingsView(settings: services.settings, sync: services.sync, reminders: services.reminders, tab: state.tab, paneOnly: true)
+        OpenTodoSettingsView(settings: services.settings, sync: services.sync, reminders: services.reminders, tab: state.tab, paneOnly: true,
+                             updates: updates)
         #else
         NavigationStack {
             OpenTodoSettingsView(settings: services.settings, sync: services.sync, reminders: services.reminders,
