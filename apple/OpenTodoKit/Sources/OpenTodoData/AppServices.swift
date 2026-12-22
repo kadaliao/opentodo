@@ -29,6 +29,8 @@ public final class AppServices {
     /// The one focus timer every window shows (FocusTimerStore.swift).
     public let focusTimer: FocusTimerStore
     public let sync: SyncController
+    public let attachmentStore: AttachmentStore
+    public let attachments: AttachmentTransfer
     public let reminders: ReminderController
     /// Background and foreground, for the database's suspension.
     public let lifecycle: AppLifecycle
@@ -51,7 +53,14 @@ public final class AppServices {
         repo = TaskRepo(database, clock: clock, defaults: settings.defaultsProvider, tokens: tokens)
         efficiency = EfficiencyRepo(database, clock: clock)
         focusTimer = FocusTimerStore(settings: settings, repo: efficiency, clock: clock)
-        sync = SyncController(database, tokens: tokens, session: session)
+        let attachmentStore = AttachmentStore.forDatabase(at: database.url)
+        self.attachmentStore = attachmentStore
+        sync = SyncController(database, tokens: tokens, session: session, attachmentStore: attachmentStore)
+        let attachments = AttachmentTransfer(
+            database: database, repo: repo, store: attachmentStore, tokens: tokens, session: session, sync: sync
+        )
+        self.attachments = attachments
+        sync.onAccountChange = { [weak attachments] in attachments?.accountChanged() }
         let current = settings.snapshotProvider
         let lifecycle = AppLifecycle(hooks: lifecycleHooks)
         self.lifecycle = lifecycle
@@ -88,6 +97,7 @@ public final class AppServices {
         await reminders.start()
         if seed { try? await repo.seedIfEmpty() }
         await sync.start()
+        attachments.start()
     }
 
     /// Adopts the modules in use now (before this returns: a second window
@@ -108,6 +118,7 @@ public final class AppServices {
         lifecycle.enterForeground()
         reminders.appDidBecomeActive()
         sync.appDidBecomeActive()
+        attachments.appDidBecomeActive()
     }
 
     /// In the background a process holding a lock on a database in a shared

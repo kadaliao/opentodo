@@ -24,6 +24,7 @@ public struct OpenTodoSettingsView: View {
     let settings: LocalSettings
     let sync: SyncController?
     let reminders: ReminderController?
+    let attachments: AttachmentTransfer?
     /// 软件更新 in 关于 (macOS); debug routes give a stand-in.
     let updates: SoftwareUpdates
     @State private var tab: SettingsTab
@@ -34,17 +35,20 @@ public struct OpenTodoSettingsView: View {
     var paneOnly = false
 
     /// `tab`: the one to open on (macOS), or `.account` to open 账号 (iOS).
-    public init(settings: LocalSettings, sync: SyncController?, reminders: ReminderController?, tab: SettingsTab = .general) {
-        self.init(settings: settings, sync: sync, reminders: reminders, tab: tab, paneOnly: false)
+    public init(settings: LocalSettings, sync: SyncController?, reminders: ReminderController?,
+                attachments: AttachmentTransfer? = nil, tab: SettingsTab = .general) {
+        self.init(settings: settings, sync: sync, reminders: reminders, attachments: attachments, tab: tab, paneOnly: false)
     }
 
-    init(settings: LocalSettings, sync: SyncController?, reminders: ReminderController?, tab: SettingsTab, paneOnly: Bool,
+    init(settings: LocalSettings, sync: SyncController?, reminders: ReminderController?,
+         attachments: AttachmentTransfer? = nil, tab: SettingsTab, paneOnly: Bool,
          updates: SoftwareUpdates = .shared) {
         self.paneOnly = paneOnly
         self.updates = updates
         self.settings = settings
         self.sync = sync
         self.reminders = reminders
+        self.attachments = attachments
         _tab = State(initialValue: tab)
         _showingAccount = State(initialValue: tab == .account)
     }
@@ -93,7 +97,7 @@ public struct OpenTodoSettingsView: View {
         case .quickAdd: IntegrationSettingsPane().frame(width: 520 * s)
         case .assistant: pane { AssistantSettingsSections(sync: sync, settings: settings, reminders: reminders) }
         case .account:
-            if let sync { AccountPane(sync: sync).frame(width: 520 * s, height: 420 * s) }
+            if let sync { AccountPane(sync: sync, attachments: attachments).frame(width: 520 * s, height: 420 * s) }
         case .about:
             pane {
                 Section { AppBadge(version: version) }
@@ -116,7 +120,7 @@ public struct OpenTodoSettingsView: View {
             if let sync {
                 Section {
                     NavigationLink {
-                        AccountPane(sync: sync)
+                        AccountPane(sync: sync, attachments: attachments)
                     } label: {
                         SwiftUI.TimelineView(.periodic(from: .now, by: 30)) { context in
                             AccountSettingsRow(account: sync.account, status: sync.status, progress: sync.progress, now: context.date)
@@ -144,7 +148,7 @@ public struct OpenTodoSettingsView: View {
             AboutSection(version: version)
         }
         .navigationDestination(isPresented: $showingAccount) {
-            if let sync { AccountPane(sync: sync) }
+            if let sync { AccountPane(sync: sync, attachments: attachments) }
         }
     }
     #endif

@@ -28,6 +28,7 @@ enum SyncedTable: String, CaseIterable {
     case sections = "list_sections"
     case tasks = "tasks"
     case checklist = "checklist_items"
+    case attachments = "attachments"
     case filters = "task_filters"
     case habits = "habits"
     case checkins = "habit_checkins"
@@ -41,6 +42,7 @@ enum SyncedTable: String, CaseIterable {
         case .sections: Entity.section
         case .tasks: Entity.task
         case .checklist: Entity.checklist
+        case .attachments: Entity.attachment
         case .filters: Entity.filter
         case .habits: Entity.habit
         case .checkins: Entity.checkin
@@ -64,6 +66,14 @@ enum SyncedTable: String, CaseIterable {
         case .sections: return try fetch(ListSection.self, \.wire)
         case .tasks: return try fetch(TodoTask.self, \.wire)
         case .checklist: return try fetch(ChecklistItem.self, \.wire)
+        case .attachments:
+            // Only push attachments once their blob has been uploaded, or
+            // tombstones for attachments the server already knows about.
+            return try TaskAttachment.fetchAll(
+                db,
+                sql: "SELECT * FROM attachments WHERE dirty = 1 AND (uploaded = 1 OR (deleted_at IS NOT NULL AND server_version > 0)) LIMIT ?",
+                arguments: [limit]
+            ).map(\.wire)
         case .filters: return try fetch(TaskFilter.self, \.wire)
         case .habits: return try fetch(Habit.self, \.wire)
         case .checkins: return try fetch(HabitCheckin.self, \.wire)
@@ -79,6 +89,7 @@ enum SyncedTable: String, CaseIterable {
         case .sections: try ListSection(wire: r).upsert(db)
         case .tasks: try TodoTask(wire: r).upsert(db)
         case .checklist: try ChecklistItem(wire: r).upsert(db)
+        case .attachments: try TaskAttachment(wire: r).upsert(db)
         case .filters: try TaskFilter(wire: r).upsert(db)
         case .habits: try Habit(wire: r).upsert(db)
         case .checkins: try HabitCheckin(wire: r).upsert(db)
@@ -462,6 +473,54 @@ extension Countdown: FetchableRecord, PersistableRecord {
         container["pinned_at"] = pinnedAt
         container["sort_order"] = sortOrder
         encodeSync(createdAt, updatedAt, deletedAt, serverVersion, dirty, to: &container)
+    }
+}
+
+// MARK: - TaskAttachment
+
+extension TaskAttachment: FetchableRecord, PersistableRecord {
+    public static let databaseTableName = SyncedTable.attachments.rawValue
+
+    public init(row: Row) {
+        self.init(
+            id: row["id"],
+            taskId: row["task_id"],
+            filename: row["filename"],
+            mimeType: row["mime_type"],
+            size: row["size"],
+            sha256: row["sha256"],
+            sortOrder: row["sort_order"],
+            uploaded: row["uploaded"],
+            createdAt: row[SyncColumn.createdAt],
+            updatedAt: row[SyncColumn.updatedAt],
+            deletedAt: row[SyncColumn.deletedAt],
+            serverVersion: row[SyncColumn.serverVersion],
+            dirty: row[SyncColumn.dirty]
+        )
+    }
+
+    public func encode(to container: inout PersistenceContainer) {
+        container["id"] = id
+        container["task_id"] = taskId
+        container["filename"] = filename
+        container["mime_type"] = mimeType
+        container["size"] = size
+        container["sha256"] = sha256
+        container["sort_order"] = sortOrder
+        container["uploaded"] = uploaded
+        encodeSync(createdAt, updatedAt, deletedAt, serverVersion, dirty, to: &container)
+    }
+}
+
+extension TaskAttachment {
+    static let positionalColumns = "id, task_id, filename, mime_type, size, sha256, sort_order, uploaded, created_at, updated_at, deleted_at, server_version, dirty"
+
+    init(positional row: Row) {
+        self.init(
+            id: row[0], taskId: row[1], filename: row[2], mimeType: row[3], size: row[4],
+            sha256: row[5], sortOrder: row[6], uploaded: row[7],
+            createdAt: row[8], updatedAt: row[9], deletedAt: row[10], serverVersion: row[11], dirty: row[12]
+        )
     }
 }
 

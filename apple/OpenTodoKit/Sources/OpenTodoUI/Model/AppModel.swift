@@ -54,6 +54,12 @@ public final class AppModel {
     /// Settings and per-view preferences (grouping, sort, layout), kept in
     /// `key_values`.
     public let settings: LocalSettings
+    /// Local content-addressed blob storage for task attachments.
+    public let attachmentStore: AttachmentStore
+    /// Background uploader and on-demand downloader when running on `AppServices`.
+    public var attachmentsTransfer: AttachmentTransfer? { services?.attachments }
+    /// Bumped on local-only attachment changes when `services` is nil (tests / previews).
+    public private(set) var localAttachmentVersion = 0
 
     // MARK: Feature state
 
@@ -126,6 +132,7 @@ public final class AppModel {
         self.database = repo.database
         self.repo = repo
         self.settings = settings ?? LocalSettings(repo.database)
+        self.attachmentStore = services?.attachmentStore ?? AttachmentStore.forDatabase(at: repo.database.url)
         self.now = now ?? LocalDateTime.now(in: repo.timeZone)
         self.prepare = prepare
         assistant.app = self
@@ -223,6 +230,90 @@ public final class AppModel {
     public func checklistProgress(of taskId: String) -> (done: Int, total: Int) {
         let items = checklist(of: taskId)
         return (items.count(where: \.done), items.count)
+    }
+
+    public func attachments(of taskId: String) -> [TaskAttachment] { attachmentsByTask[taskId] ?? [] }
+
+    var attachmentsByTask: [String: [TaskAttachment]] {
+        let d = data
+        return derived.memo(\.attachments) { Dictionary(grouping: d.attachments, by: \.taskId) }
+    }
+
+    public func attachmentCount(of taskId: String) -> Int {
+        attachments(of: taskId).count
+    }
+
+    public func isAttachmentLocal(_ attachment: TaskAttachment) -> Bool {
+        if let transfer = attachmentsTransfer {
+            return transfer.isLocal(attachment)
+        }
+        _ = localAttachmentVersion
+        return attachmentStore.hasBlob(sha256: attachment.sha256)
+    }
+
+    public func addAttachmentFile(to taskId: String, from url: URL) async {
+        do {
+            if let transfer = attachmentsTransfer {
+                _ = try await transfer.addFile(to: taskId, from: url)
+            } else {
+                let imported = try attachmentStore.importFile(from: url)
+                _ = try await repo.addAttachment(
+                    taskId: taskId, filename: imported.filename, mimeType: imported.mimeType,
+                    size: imported.size, sha256: imported.sha256
+                )
+                localAttachmentVersion += 1
+            }
+        } catch {
+            notices.show(error.localizedDescription)
+        }
+    }
+
+    public func addAttachmentData(to taskId: String, data: Data, filename: String, mimeType: String? = nil) async {
+        do {
+            if let transfer = attachmentsTransfer {
+                _ = try await transfer.addData(to: taskId, data: data, filename: filename, mimeType: mimeType)
+            } else {
+                let imported = try attachmentStore.importData(data, filename: filename, mimeType: mimeType)
+                _ = try await repo.addAttachment(
+                    taskId: taskId, filename: imported.filename, mimeType: imported.mimeType,
+                    size: imported.size, sha256: imported.sha256
+                )
+                localAttachmentVersion += 1
+            }
+        } catch {
+            notices.show(error.localizedDescription)
+        }
+    }
+
+    public func deleteAttachment(_ attachment: TaskAttachment) async {
+        do {
+            if let transfer = attachmentsTransfer {
+                try await transfer.deleteAttachment(attachment)
+            } else {
+                try await repo.deleteAttachment(attachment.id)
+                let keep = try await repo.referencedAttachmentSHA256s()
+                attachmentStore.pruneUnreferenced(keeping: keep)
+                localAttachmentVersion += 1
+            }
+        } catch {
+            notices.show(error.localizedDescription)
+        }
+    }
+
+    public func prepareAttachmentFile(_ attachment: TaskAttachment) async -> URL? {
+        do {
+            if let transfer = attachmentsTransfer {
+                return try await transfer.ensureLocal(attachment)
+            }
+            return try attachmentStore.stagingURL(for: attachment)
+        } catch {
+            notices.show(error.localizedDescription)
+            return nil
+        }
+    }
+
+    public func retryAttachmentUpload(_ attachment: TaskAttachment) {
+        attachmentsTransfer?.retryUpload(attachment.id)
     }
 
     public func title(of view: ViewRef) -> String { viewTitle(view, listsById, filtersById) }
@@ -431,6 +522,8 @@ public final class AppModel {
             openReview()
         case .notify(let arg):
             if let services { Task { await NotifyDebug.schedule(arg, services: services) } }
+        case .attachmentsDemo:
+            Task { await seedDemoAttachmentsAndOpen() }
         case .listEditor(let arg):
             let parts = arg.split(separator: ":").map(String.init)
             present.listEditor = ListEditorRequest(list: lists.first { $0.id == parts.first },
@@ -456,5 +549,35 @@ public final class AppModel {
     /// Applies `route` once the first snapshot is in.
     public func applyWhenLoaded(_ route: DebugRoute) {
         if loaded { apply(route) } else { pendingRoute = route }
+    }
+
+    private func seedDemoAttachmentsAndOpen() async {
+        let targetId = task("review")?.id ?? task("report")?.id ?? data.tasks.first?.id
+        guard let targetId else { return }
+        if attachments(of: targetId).isEmpty {
+            // 1) Local 24x24 teal chart PNG thumbnail
+            let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAMUlEQVR4nGMQWdz9n5aYYdSCoW8BOhjBFuAyaNSCIWgBqQaNWjBqwQBYQG08agFBDADw5/3k6enmXgAAAABJRU5ErkJggg==") ?? Data()
+            if let img = try? attachmentStore.importData(png, filename: "上线数据截图.png", mimeType: "image/png") {
+                _ = try? await repo.addAttachment(
+                    taskId: targetId, filename: img.filename, mimeType: img.mimeType,
+                    size: 1_840_000, sha256: img.sha256, uploaded: true
+                )
+            }
+            // 2) Local PDF not yet uploaded
+            if let pdf = try? attachmentStore.importData(Data("%PDF-1.4\n".utf8), filename: "第四季度项目总结.pdf", mimeType: "application/pdf") {
+                _ = try? await repo.addAttachment(
+                    taskId: targetId, filename: pdf.filename, mimeType: pdf.mimeType,
+                    size: 3_420_000, sha256: pdf.sha256, uploaded: false
+                )
+            }
+            // 3) Synced cloud-only spreadsheet (not downloaded locally)
+            _ = try? await repo.addAttachment(
+                taskId: targetId, filename: "年度指标核对表.xlsx",
+                mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                size: 518_400, sha256: String(repeating: "e", count: 64), uploaded: true
+            )
+            localAttachmentVersion += 1
+        }
+        revealTask(targetId)
     }
 }

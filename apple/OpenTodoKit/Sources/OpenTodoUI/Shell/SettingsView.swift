@@ -19,7 +19,8 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        OpenTodoSettingsView(settings: services.settings, sync: services.sync, reminders: services.reminders, tab: tab)
+        OpenTodoSettingsView(settings: services.settings, sync: services.sync, reminders: services.reminders,
+                             attachments: services.attachments, tab: tab)
             .interfaceScaleRoot()
     }
 }
@@ -31,7 +32,8 @@ struct SettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            OpenTodoSettingsView(settings: model.settings, sync: model.services?.sync, reminders: model.services?.reminders)
+            OpenTodoSettingsView(settings: model.settings, sync: model.services?.sync, reminders: model.services?.reminders,
+                                 attachments: model.services?.attachments)
                 .navigationTitle("设置")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)

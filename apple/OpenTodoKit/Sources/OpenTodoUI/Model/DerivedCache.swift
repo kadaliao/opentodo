@@ -18,6 +18,7 @@ final class DerivedCache {
     var sectionsByList: [String: [ListSection]]?
     var tasksById: [String: TodoTask]?
     var checklists: [String: [ChecklistItem]]?
+    var attachments: [String: [TaskAttachment]]?
     var tags: [String]?
     var searchData: SearchData?
 
@@ -40,6 +41,7 @@ final class DerivedCache {
         sectionsByList = nil
         tasksById = nil
         checklists = nil
+        attachments = nil
         tags = nil
         searchData = nil
         clearClocked()

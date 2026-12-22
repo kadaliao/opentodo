@@ -45,6 +45,10 @@ public final class SyncController {
     public let database: AppDatabase
     public let tokens: any TokenStore
     public let session: URLSession
+    @ObservationIgnored public let attachmentStore: AttachmentStore?
+    /// Invoked after sign-in, sign-out or account deletion so auxiliary
+    /// controllers (such as `AttachmentTransfer`) reset and re-sync.
+    @ObservationIgnored public var onAccountChange: (@MainActor () -> Void)?
     @ObservationIgnored private let engine: SyncEngine
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private let interval: Duration
@@ -65,14 +69,20 @@ public final class SyncController {
         session: URLSession = .shared,
         debounce: Duration = .seconds(2),
         interval: Duration = .seconds(60),
-        pageSize: Int = 500
+        pageSize: Int = 500,
+        attachmentStore: AttachmentStore? = nil
     ) {
         self.database = database
         self.tokens = tokens
         self.session = session
+        self.attachmentStore = attachmentStore
         self.debounce = debounce
         self.interval = interval
         engine = SyncEngine(database, session: session, tokens: tokens, pageSize: pageSize)
+    }
+
+    public func setAttachmentsSupported(for serverUrl: String, supported: Bool?) {
+        engine.setAttachmentsSupported(for: serverUrl, supported: supported)
     }
 
     /// Loads the account and, if there is one, starts syncing.
@@ -94,7 +104,9 @@ public final class SyncController {
         end()
         try await completeSignIn(database, account, tokens: tokens)
         self.account = account
+        engine.setAttachmentsSupported(for: account.serverUrl, supported: nil)
         await begin()
+        onAccountChange?()
     }
 
     /// Signs out: tells the server (best effort) and removes this account's
@@ -102,13 +114,17 @@ public final class SyncController {
     public func signOut() async {
         let account = self.account
         end()
-        if let account { await AuthApi(session: session).signOut(account) }
+        if let account {
+            engine.setAttachmentsSupported(for: account.serverUrl, supported: nil)
+            await AuthApi(session: session).signOut(account)
+        }
         do {
-            try await clearLocalData(database, tokens: tokens)
+            try await clearLocalData(database, tokens: tokens, attachmentStore: attachmentStore)
         } catch {
             status = SyncStatus(.signedOut, error: SyncError("unknown", "退出时清理数据出错：\(error.localizedDescription)"))
         }
         self.account = nil
+        onAccountChange?()
     }
 
     /// Deletes the account on the server, then, as signing out does,
@@ -119,12 +135,14 @@ public final class SyncController {
         guard let account else { throw SyncError("unauthorized", errorMessages["unauthorized"]!) }
         try await AuthApi(session: session).deleteAccount(account)
         end()
+        engine.setAttachmentsSupported(for: account.serverUrl, supported: nil)
         self.account = nil
         do {
-            try await clearLocalData(database, tokens: tokens)
+            try await clearLocalData(database, tokens: tokens, attachmentStore: attachmentStore)
         } catch {
             status = SyncStatus(.signedOut, error: SyncError("unknown", "账号已删除，但清理这台设备上的数据时出错：\(error.localizedDescription)"))
         }
+        onAccountChange?()
     }
 
     /// Back in the foreground.
@@ -181,7 +199,7 @@ public final class SyncController {
         generation += 1
         let ms = (try? await database.getValue(Keys.lastSyncedAt)).flatMap { $0 }.flatMap { Int($0) }
         status = SyncStatus(.idle, lastSyncedAt: ms.map { Date(timeIntervalSince1970: Double($0) / 1000) })
-        dirty = database.observeDirtyCount().start { [weak self] n in
+        dirty = database.observeSyncableDirtyCount().start { [weak self] n in
             if n > 0 { self?.syncSoon() }
         }
         periodic = Task { [weak self, interval] in

@@ -21,14 +21,17 @@ public struct TaskData: Sendable, Hashable {
     public var sections: [ListSection]
     /// Not deleted, in order.
     public var filters: [TaskFilter]
+    /// Not deleted, in order.
+    public var attachments: [TaskAttachment]
 
     public init(lists: [TaskList] = [], tasks: [TodoTask] = [], checklistItems: [ChecklistItem] = [],
-                sections: [ListSection] = [], filters: [TaskFilter] = []) {
+                sections: [ListSection] = [], filters: [TaskFilter] = [], attachments: [TaskAttachment] = []) {
         self.lists = lists
         self.tasks = tasks
         self.checklistItems = checklistItems
         self.sections = sections
         self.filters = filters
+        self.attachments = attachments
     }
 
     public static let empty = TaskData()
@@ -59,7 +62,10 @@ extension TaskData {
                 db, sql: "SELECT \(ChecklistItem.positionalColumns) FROM checklist_items WHERE deleted_at IS NULL ORDER BY sort_order, created_at"
             ).map(ChecklistItem.init(positional:))),
             sections: try ListSection.fetchAll(db, sql: "SELECT * FROM list_sections WHERE deleted_at IS NULL ORDER BY sort_order, created_at"),
-            filters: try TaskFilter.fetchAll(db, sql: "SELECT * FROM task_filters WHERE deleted_at IS NULL ORDER BY sort_order, created_at")
+            filters: try TaskFilter.fetchAll(db, sql: "SELECT * FROM task_filters WHERE deleted_at IS NULL ORDER BY sort_order, created_at"),
+            attachments: try Array(Row.fetchCursor(
+                db, sql: "SELECT \(TaskAttachment.positionalColumns) FROM attachments WHERE deleted_at IS NULL ORDER BY sort_order, created_at"
+            ).map(TaskAttachment.init(positional:)))
         )
     }
 }

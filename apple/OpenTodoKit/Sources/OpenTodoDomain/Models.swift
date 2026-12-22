@@ -312,3 +312,57 @@ public struct TaskFilter: Sendable, Hashable, Codable, Identifiable {
         self.dirty = dirty
     }
 }
+
+/// A file attached to a task (`attachments`, schema 9). File bytes are stored
+/// outside SQLite, addressed by `sha256`; `uploaded` is local-only and never
+/// travels on the sync wire.
+public struct TaskAttachment: Sendable, Hashable, Codable, Identifiable {
+    public var id: String
+    public var taskId: String
+    public var filename: String
+    public var mimeType: String
+    /// File size in bytes.
+    public var size: Int
+    /// Lowercase 64-character hex SHA-256 of the file contents.
+    public var sha256: String
+    public var sortOrder: Double
+    /// Local-only: whether the blob has been confirmed on the server.
+    /// Metadata is only pushed to `/v1/sync` once `uploaded == true`.
+    public var uploaded: Bool
+
+    public var createdAt: Int
+    public var updatedAt: Int
+    public var deletedAt: Int?
+    public var serverVersion: Int
+    public var dirty: Bool
+
+    public init(
+        id: String,
+        taskId: String = "",
+        filename: String = "",
+        mimeType: String = "application/octet-stream",
+        size: Int = 0,
+        sha256: String = "",
+        sortOrder: Double = 0,
+        uploaded: Bool = false,
+        createdAt: Int = 0,
+        updatedAt: Int = 0,
+        deletedAt: Int? = nil,
+        serverVersion: Int = 0,
+        dirty: Bool = true
+    ) {
+        self.id = id
+        self.taskId = taskId
+        self.filename = filename
+        self.mimeType = mimeType
+        self.size = size
+        self.sha256 = sha256
+        self.sortOrder = sortOrder
+        self.uploaded = uploaded
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+        self.serverVersion = serverVersion
+        self.dirty = dirty
+    }
+}

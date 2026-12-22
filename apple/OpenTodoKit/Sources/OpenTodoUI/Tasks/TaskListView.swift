@@ -92,7 +92,7 @@ struct TaskListView: View {
     private func rows(_ section: TaskSection, sorting: Bool) -> some View {
         TaskListDropRows(section: section, sorting: sorting) { task in
             TaskRow(task, now: model.now, list: model.listsById[task.listId], showList: model.showsList(in: view),
-                    checklist: model.checklistProgress(of: task.id)) {
+                    checklist: model.checklistProgress(of: task.id), attachmentCount: model.attachmentCount(of: task.id)) {
                 model.run { await model.setDone(task, task.status == .open) }
             }
             .tag(task.id)

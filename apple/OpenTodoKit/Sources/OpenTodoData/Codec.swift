@@ -22,6 +22,8 @@ public enum Entity {
     public static let checkin = "checkin"
     public static let focus = "focus"
     public static let countdown = "countdown"
+    // Task attachments (schema 9).
+    public static let attachment = "attachment"
 }
 
 /// One record as it travels to and from the server.
@@ -428,6 +430,41 @@ extension Countdown {
             reminders: r.ints("reminders"),
             pinnedAt: r.int("pinnedAt"),
             sortOrder: r.double("sortOrder"),
+            createdAt: r.createdAt,
+            updatedAt: r.updatedAt,
+            deletedAt: r.deletedAt,
+            serverVersion: r.version,
+            dirty: false
+        )
+    }
+}
+
+// MARK: - Task attachments (schema 9)
+
+extension TaskAttachment {
+    /// Local-only `uploaded` is intentionally omitted from the wire.
+    public var wire: WireRecord {
+        WireRecord(entity: Entity.attachment, id: id, updatedAt: updatedAt, deletedAt: deletedAt, data: [
+            ("taskId", .string(taskId)),
+            ("filename", .string(filename)),
+            ("mimeType", .string(mimeType)),
+            ("size", .int(size)),
+            ("sha256", .string(sha256)),
+            ("sortOrder", .double(sortOrder)),
+            ("createdAt", .int(createdAt)),
+        ])
+    }
+
+    public init(wire r: WireRecord) {
+        self.init(
+            id: r.id,
+            taskId: r.string("taskId") ?? "",
+            filename: r.string("filename") ?? "",
+            mimeType: r.string("mimeType") ?? "application/octet-stream",
+            size: r.int("size") ?? 0,
+            sha256: r.string("sha256") ?? "",
+            sortOrder: r.double("sortOrder"),
+            uploaded: true,
             createdAt: r.createdAt,
             updatedAt: r.updatedAt,
             deletedAt: r.deletedAt,

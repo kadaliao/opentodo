@@ -129,6 +129,7 @@ struct AccountSummary: View {
     let status: SyncStatus
     let progress: SyncReport?
     let pendingChanges: Int
+    var attachmentQuota: String? = nil
     let now: Date
     var onSyncNow: () -> Void
     var onSignInAgain: () -> Void
@@ -225,6 +226,9 @@ struct AccountSummary: View {
                 Text("同步")
             }
             LabeledContent("未同步的改动", value: pendingChanges == 0 ? "没有" : "\(pendingChanges) 条")
+            if let attachmentQuota {
+                LabeledContent("附件空间", value: attachmentQuota)
+            }
             #if os(macOS)
             LabeledContent {
                 HStack {

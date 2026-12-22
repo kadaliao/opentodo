@@ -26,16 +26,20 @@ public struct TaskRow: View {
     public var showList: Bool
     /// (done, total) of the checklist; nothing shows when total is 0.
     public var checklist: (done: Int, total: Int)
+    /// Number of active attachments; nothing shows when 0.
+    public var attachmentCount: Int
     public var onToggle: (() -> Void)?
     @Environment(\.uiScale) private var s
 
     public init(_ task: TodoTask, now: LocalDateTime, list: TaskList? = nil, showList: Bool = false,
-                checklist: (done: Int, total: Int) = (0, 0), onToggle: (() -> Void)? = nil) {
+                checklist: (done: Int, total: Int) = (0, 0), attachmentCount: Int = 0,
+                onToggle: (() -> Void)? = nil) {
         self.task = task
         self.now = now
         self.list = list
         self.showList = showList
         self.checklist = checklist
+        self.attachmentCount = attachmentCount
         self.onToggle = onToggle
     }
 
@@ -76,7 +80,7 @@ public struct TaskRow: View {
     }
 
     private var hasDetails: Bool {
-        task.dueDate != nil || showList || checklist.total > 0 || !task.tags.isEmpty
+        task.dueDate != nil || showList || checklist.total > 0 || attachmentCount > 0 || !task.tags.isEmpty
     }
 
     private var details: some View {
@@ -104,6 +108,13 @@ public struct TaskRow: View {
                     .monospacedDigit()
                     .fixedSize()
                     .accessibilityLabel("子任务完成 \(checklist.done) 个，共 \(checklist.total) 个")
+            }
+            if attachmentCount > 0 {
+                Text("\(Image(systemName: "paperclip")) \(attachmentCount)")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .fixedSize()
+                    .accessibilityLabel("附件 \(attachmentCount) 个")
             }
             ForEach(task.tags.prefix(3), id: \.self) { TagLabel($0) }
         }
