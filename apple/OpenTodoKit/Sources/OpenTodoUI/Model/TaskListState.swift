@@ -32,6 +32,15 @@ public final class TaskListState {
         if shows { hidingDone.remove(view.description) } else { hidingDone.insert(view.description) }
     }
 
+    /// Moves session-only 已完成 visibility when a tag is renamed; on merge
+    /// the target tag's existing state stays.
+    public func renameTag(_ old: String, to new: String, merged: Bool) {
+        let oldKey = ViewRef.tag(old).description
+        if hidingDone.remove(oldKey) != nil && !merged {
+            hidingDone.insert(ViewRef.tag(new).description)
+        }
+    }
+
     public func focusQuickAdd() { quickAddRequests += 1 }
 
     /// The view being sorted (iOS 排序: the list's edit mode, rows dragged

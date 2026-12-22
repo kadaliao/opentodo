@@ -73,6 +73,11 @@ type Model struct {
 	// AddTag and RemoveTag put a tag on and take it off.
 	AddTag    func(taskID, tag string)
 	RemoveTag func(taskID, tag string)
+	// RenameTag renames a tag across tasks and filters (merging if the new
+	// name is already in use); CheckRenameTag validates the typed name and
+	// returns an optional note shown under the field.
+	RenameTag      func(old, typed string)
+	CheckRenameTag func(old, typed string) (note string, valid bool)
 	// TagSuggestions are the tags in use a task hasn't, narrowed by what
 	// is typed (添加标签).
 	TagSuggestions func(taskID, typed string) []string

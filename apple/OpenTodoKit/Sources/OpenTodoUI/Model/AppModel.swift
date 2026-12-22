@@ -298,6 +298,16 @@ public final class AppModel {
         if width == .compact { phonePath = [.view(view)] }
     }
 
+    /// Updates the open view (and the phone's navigation stack) after a tag
+    /// is renamed or merged. Leaves the phone at its root when no tag screen
+    /// is pushed.
+    public func replaceTagView(_ old: String, with new: String) {
+        if view == .tag(old) { view = .tag(new) }
+        if phonePath.contains(.view(.tag(old))) {
+            phonePath = phonePath.map { $0 == .view(.tag(old)) ? .view(.tag(new)) : $0 }
+        }
+    }
+
     /// Shows 回顾 (its link, the notification, 已完成's 查看回顾, the
     /// assistant's `navigate`).
     public func openReview() {

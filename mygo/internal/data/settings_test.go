@@ -376,3 +376,37 @@ func TestSettingsEfficiency(t *testing.T) {
 	// LocalSettings keeps the timer for the app's FocusTimerStore.
 	var _ FocusTimerSettings = again
 }
+
+// SettingsTests: "renaming a tag migrates view prefs, keeps target prefs on
+// merge, and updates matrix rules"
+func TestSettingsRenameTag(t *testing.T) {
+	db := newDB(t)
+	s := NewLocalSettings(ctx, db)
+	s.SetSort(domain.TagView("工作"), domain.TaskSortPriority)
+	s.SetLayout(domain.TagView("工作"), ListLayoutTimeline)
+	s.RenameTag("工作", "公司")
+	expectTrue(t, s.ViewPrefs(domain.TagView("工作")).IsDefault(), "old key removed")
+	want := ViewPrefs{Layout: ListLayoutTimeline, Sort: domain.Some(domain.TaskSortPriority)}
+	expectEqual(t, s.ViewPrefs(domain.TagView("公司")), want)
+	expectEqual(t, NewLocalSettings(ctx, db).ViewPrefs(domain.TagView("公司")), want)
+	expectTrue(t, !strings.Contains(mustValue(t, db, KeyListPrefs).V, "tag:工作"), "old key gone from db")
+
+	// Merge: target prefs win and old key is removed.
+	s.SetSort(domain.TagView("生活"), domain.TaskSortTitle)
+	s.RenameTag("公司", "生活")
+	expectTrue(t, s.ViewPrefs(domain.TagView("公司")).IsDefault(), "merged old key removed")
+	wantMerged := ViewPrefs{Layout: ListLayoutList, Sort: domain.Some(domain.TaskSortTitle)}
+	expectEqual(t, s.ViewPrefs(domain.TagView("生活")), wantMerged)
+	expectEqual(t, NewLocalSettings(ctx, db).ViewPrefs(domain.TagView("生活")), wantMerged)
+
+	// Matrix quadrant rules referencing the tag are updated; standard matrix isn't written.
+	expectEqual(t, mustValue(t, db, domain.MatrixPrefsStorageKey), domain.None[string]())
+	matrix := domain.StandardMatrixPrefs()
+	matrix.Quadrants[0] = domain.NewMatrixQuadrant("重要", domain.NewFilterRule(
+		domain.NewFilterCondition(domain.FilterFieldTag, []string{"生活", "紧急"}, false),
+	))
+	s.SetMatrixPrefs(matrix)
+	s.RenameTag("生活", "日常")
+	expectSlice(t, s.MatrixPrefs().Quadrants[0].FilterRule().ValuesOf(domain.FilterFieldTag), []string{"日常", "紧急"})
+	expectSlice(t, NewLocalSettings(ctx, db).MatrixPrefs().Quadrants[0].FilterRule().ValuesOf(domain.FilterFieldTag), []string{"日常", "紧急"})
+}

@@ -714,6 +714,48 @@ func (s *LocalSettings) setViewPrefs(view domain.ViewRef, fn func(*ViewPrefs)) {
 	})
 }
 
+// RenameTag moves tag:<old>'s view prefs to tag:<new> after renaming a tag,
+// and updates any matrix quadrant rules referencing old. When tag:<new>
+// already has prefs (merging into an existing tag), its prefs win and the
+// old key is removed.
+func (s *LocalSettings) RenameTag(old, new string) {
+	if old == "" || new == "" || old == new {
+		return
+	}
+	oldKey := ViewPrefsKey(domain.TagView(old))
+	newKey := ViewPrefsKey(domain.TagView(new))
+	s.change(func() (string, domain.Opt[string], bool) {
+		p, ok := s.viewPrefs[oldKey]
+		if !ok {
+			return "", domain.None[string](), false
+		}
+		all := maps.Clone(s.viewPrefs)
+		delete(all, oldKey)
+		if _, exists := all[newKey]; !exists && !p.IsDefault() {
+			all[newKey] = p
+		}
+		s.viewPrefs = all
+		return KeyListPrefs, domain.Some(viewPrefsJSON(all).Encoded()), true
+	})
+	s.change(func() (string, domain.Opt[string], bool) {
+		matrix := cloneMatrixPrefs(s.matrixPrefs)
+		changed := false
+		for i, q := range matrix.Quadrants {
+			rule := q.FilterRule()
+			next := rule.RenamingTag(old, new)
+			if !next.Equal(rule) {
+				matrix.Quadrants[i].Rule = next.Encode()
+				changed = true
+			}
+		}
+		if !changed {
+			return "", domain.None[string](), false
+		}
+		s.matrixPrefs = matrix
+		return domain.MatrixPrefsStorageKey, domain.Some(matrix.JSON()), true
+	})
+}
+
 // MARK: Timeline and calendar
 
 // TimelinePrefs returns how the timeline looks.

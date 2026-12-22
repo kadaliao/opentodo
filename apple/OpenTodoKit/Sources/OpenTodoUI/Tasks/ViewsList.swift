@@ -97,6 +97,9 @@ struct ViewsList: View {
             Section {
                 ForEach(model.tags, id: \.self) { tag in
                     row(.tag(tag), tag, icon: .tag(style: iconStyle))
+                        .contextMenu {
+                            Button("重命名标签", systemImage: "pencil") { model.askRenameTag(tag) }
+                        }
                 }
             } header: {
                 Text("标签").uiDefaultFont(Self.headerFont, weight: .semibold)

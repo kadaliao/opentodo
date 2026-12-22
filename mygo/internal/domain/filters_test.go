@@ -268,3 +268,22 @@ func TestFiltersTidyAndCopy(t *testing.T) {
 	c := cond(FilterFieldList, []string{"a"}, false).Copy(None[FilterField](), Some([]string{"b"}), Some(true))
 	expectTrue(t, c.Equal(cond(FilterFieldList, []string{"b"}, true)), "copied with values and exclude")
 }
+
+// filters.renamingTag: renaming a tag updates tag conditions only,
+// preserving exclude, noTag and unknown conditions
+func TestFiltersRenamingTag(t *testing.T) {
+	unknown := ParseFilterRule(`{"match":"any","conditions":[{"field":"assignee","values":["工作"]},{"field":"tag","values":["","工作","公司"],"exclude":true},{"field":"keyword","values":["工作"]},{"field":"tag","values":["工作"]}]}`)
+	renamed := unknown.RenamingTag("工作", "公司")
+	expectTrue(t, !renamed.MatchAll, "match any preserved")
+	expectEqual(t, len(renamed.Conditions), 4)
+	expectTrue(t, !renamed.Conditions[0].IsKnown(), "unknown condition preserved")
+	expectEqual(t, renamed.Conditions[0].ToJSON().Encoded(), `{"field":"assignee","values":["工作"]}`)
+	expectTrue(t, renamed.Conditions[1].Equal(cond(FilterFieldTag, []string{NoTag, "公司"}, true)), "exclude and noTag kept, deduped")
+	expectTrue(t, renamed.Conditions[2].Equal(cond(FilterFieldKeyword, []string{"工作"}, false)), "keyword untouched")
+	expectTrue(t, renamed.Conditions[3].Equal(cond(FilterFieldTag, []string{"公司"}, false)), "tag updated")
+
+	untouched := rule([]FilterCondition{cond(FilterFieldTag, []string{NoTag, "生活"}, false), cond(FilterFieldList, []string{"工作"}, false)}, true)
+	expectTrue(t, untouched.RenamingTag("工作", "公司").Equal(untouched), "unrelated rule stays equal")
+	expectTrue(t, unknown.RenamingTag("工作", "工作").Equal(unknown), "same name is no-op")
+	expectTrue(t, unknown.RenamingTag("", "公司").Equal(unknown), "empty old is no-op")
+}
