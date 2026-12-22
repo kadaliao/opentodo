@@ -294,18 +294,181 @@ private func ms(_ minutes: Int) -> Int { Int(start.date(in: tz).timeIntervalSinc
         try await m.repo.purgeTask("okr")
         try await waitUntil { eff.timer.taskId == nil }
 
-        // A finished task stays: the focus was for it.
+        // Idle, a finished task is let go of at once.
         t = eff.timer
         t.taskId = "slides"
         eff.timerChanged(t)
         await m.setDone(try #require(m.task("slides")), true)
-        try await waitUntil { m.task("slides")?.status == .done }
-        #expect(eff.timer.taskId == "slides")
+        try await waitUntil { eff.timer.taskId == nil }
+        #expect(LocalSettings(m.database).focusTimer?.taskId == nil)
 
         // A task that isn't there at all (the data was cleared).
         t.taskId = "nothing"
         eff.timerChanged(t)
         #expect(eff.timer.taskId == nil)
+    }
+
+    @Test func aFinishedTaskStaysUntilTheFocusEnds() async throws {
+        let h = try await makeHarness()
+        let m = h.model, eff = h.eff
+
+        // Finished while focusing: stays through pause and resume, is recorded
+        // on the session, and is let go once the pomodoro runs out.
+        eff.startFocus(on: try #require(m.task("report")))
+        await m.setDone(try #require(m.task("report")), true)
+        try await waitUntil { m.task("report")?.status == .done }
+        #expect(eff.timer.phase == .focusing && eff.timer.taskId == "report")
+        var t = eff.timer
+        t.pause(at: ms(5))
+        eff.timerChanged(t)
+        #expect(eff.timer.phase == .paused && eff.timer.taskId == "report")
+        t = eff.timer
+        t.resume(at: ms(10))
+        eff.timerChanged(t)
+        #expect(eff.timer.phase == .focusing && eff.timer.taskId == "report")
+        h.clock.advance(minutes: 31)
+        eff.catchUp()
+        try await waitUntil("recorded") { eff.sessions.count == 1 }
+        #expect(eff.sessions[0].taskId == "report" && eff.sessions[0].isPomodoro)
+        #expect(eff.timer.phase == .idle && eff.timer.upNext == .shortBreak && eff.timer.taskId == nil)
+        #expect(LocalSettings(m.database).focusTimer?.taskId == nil)
+
+        // Abandoned after the task was finished: let go at once.
+        eff.startFocus(on: try #require(m.task("okr")))
+        await m.setDone(try #require(m.task("okr")), true)
+        try await waitUntil { m.task("okr")?.status == .done }
+        #expect(eff.timer.taskId == "okr")
+        t = eff.timer
+        _ = t.abandon(at: eff.nowMillis)
+        eff.timerChanged(t)
+        #expect(eff.timer.phase == .idle && eff.timer.taskId == nil)
+        #expect(LocalSettings(m.database).focusTimer?.taskId == nil)
+
+        // Won't-do while idle is let go at once too.
+        let wont = try await m.repo.addTask(title: "不做这个")
+        try await waitUntil { m.task(wont) != nil }
+        t = eff.timer
+        t.taskId = wont
+        eff.timerChanged(t)
+        #expect(eff.timer.taskId == wont)
+        try await m.repo.updateTask(wont) { $0.status = .wontDo }
+        try await waitUntil { eff.timer.taskId == nil }
+
+        // Finished during a break: let go at once.
+        let restTask = try await m.repo.addTask(title: "休息前完成")
+        try await waitUntil { m.task(restTask) != nil }
+        eff.startFocus(on: try #require(m.task(restTask)))
+        h.clock.advance(minutes: 26)
+        eff.catchUp()
+        #expect(eff.timer.phase == .idle && eff.timer.upNext == .shortBreak && eff.timer.taskId == restTask)
+        t = eff.timer
+        t.startBreak(at: eff.nowMillis)
+        eff.timerChanged(t)
+        #expect(eff.timer.phase == .resting(.shortBreak) && eff.timer.taskId == restTask)
+        await m.setDone(try #require(m.task(restTask)), true)
+        try await waitUntil { eff.timer.taskId == nil }
+        t = eff.timer
+        t.skipBreak(at: eff.nowMillis)
+        eff.timerChanged(t)
+
+        // Finished while focusing, then trashed: let go at once.
+        let trashAfterDone = try await m.repo.addTask(title: "完成后进垃圾桶")
+        try await waitUntil { m.task(trashAfterDone) != nil }
+        eff.startFocus(on: try #require(m.task(trashAfterDone)))
+        await m.setDone(try #require(m.task(trashAfterDone)), true)
+        try await waitUntil { m.task(trashAfterDone)?.status == .done }
+        #expect(eff.timer.taskId == trashAfterDone)
+        try await m.repo.trashTask(trashAfterDone)
+        try await waitUntil { eff.timer.taskId == nil }
+        t = eff.timer
+        _ = t.abandon(at: eff.nowMillis)
+        eff.timerChanged(t)
+
+        // A repeating task stays open after one occurrence: it stays on the timer.
+        let daily = try await m.repo.addTask(title: "每天背单词", dueDate: today, repeatRule: "FREQ=DAILY")
+        try await waitUntil { m.task(daily) != nil }
+        t = eff.timer
+        t.taskId = daily
+        eff.timerChanged(t)
+        await m.setDone(try #require(m.task(daily)), true)
+        try await waitUntil { m.task(daily)?.dueDate == today + 1 }
+        #expect(m.task(daily)?.status == .open && eff.timer.taskId == daily)
+    }
+
+    @Test func autoStartNextDropsAFinishedTaskBeforeTheNextPomodoro() async throws {
+        let h = try await makeHarness()
+        let m = h.model, eff = h.eff
+        eff.setFocusSettings(FocusSettings(autoStartNext: true))
+
+        // Step by step: pomodoro runs out -> resting has no task -> next pomodoro has no task.
+        eff.startFocus(on: try #require(m.task("report")))
+        await m.setDone(try #require(m.task("report")), true)
+        try await waitUntil { m.task("report")?.status == .done }
+        h.clock.advance(minutes: 26)
+        eff.catchUp()
+        try await waitUntil("first recorded") { eff.sessions.count == 1 }
+        #expect(eff.sessions[0].taskId == "report")
+        #expect(eff.timer.phase == .resting(.shortBreak) && eff.timer.taskId == nil)
+        h.clock.advance(minutes: 5)
+        eff.catchUp()
+        #expect(eff.timer.phase == .focusing && eff.timer.taskId == nil)
+
+        // Catching up across both the pomodoro and the break at once still
+        // drops the finished task before the next pomodoro starts.
+        var t = eff.timer
+        _ = t.abandon(at: eff.nowMillis)
+        eff.timerChanged(t)
+        eff.startFocus(on: try #require(m.task("okr")))
+        await m.setDone(try #require(m.task("okr")), true)
+        try await waitUntil { m.task("okr")?.status == .done }
+        h.clock.advance(minutes: 32)
+        eff.catchUp()
+        try await waitUntil("second recorded") { eff.sessions.count == 2 }
+        #expect(eff.sessions.contains { $0.taskId == "okr" })
+        #expect(eff.timer.phase == .focusing && eff.timer.taskId == nil)
+    }
+
+    @Test func relaunchClearsAFinishedTaskUnlessStillFocusing() async throws {
+        let db = try AppDatabase.inMemory()
+        let clock = TestClock()
+        let settings = LocalSettings(db)
+        let tasks = TaskRepo(db, clock: { clock.date }, defaults: settings.defaultsProvider, timeZone: tz)
+        let effRepo = EfficiencyRepo(db, clock: { clock.date }, timeZone: tz)
+        let doneId = try await tasks.addTask(title: "已完成")
+        _ = try await tasks.setCompleted(doneId, true)
+
+        // Idle on a finished task: cleared on launch.
+        var idle = FocusTimer(settings: settings.focusSettings)
+        idle.taskId = doneId
+        settings.setFocusTimer(idle)
+        let store1 = FocusTimerStore(settings: LocalSettings(db), repo: effRepo, clock: { clock.date })
+        #expect(store1.timer.phase == .idle && store1.timer.taskId == nil)
+        #expect(LocalSettings(db).focusTimer?.taskId == nil)
+
+        // Still focusing on a finished task: kept until it ends.
+        var focusing = FocusTimer(settings: settings.focusSettings)
+        focusing.start(at: ms(0), taskId: doneId)
+        settings.setFocusTimer(focusing)
+        clock.advance(minutes: 5)
+        let store2 = FocusTimerStore(settings: LocalSettings(db), repo: effRepo, clock: { clock.date })
+        #expect(store2.timer.phase == .focusing && store2.timer.taskId == doneId)
+
+        // Focusing when closed, and both pomodoro and break ran out with autoStartNext:
+        // first pomodoro keeps the task, the auto-started next one doesn't.
+        let auto = FocusSettings(autoStartNext: true)
+        settings.setFocusSettings(auto)
+        var running = FocusTimer(settings: auto)
+        running.start(at: ms(5), taskId: doneId)
+        settings.setFocusTimer(running)
+        clock.advance(minutes: 32)
+        let store3 = FocusTimerStore(settings: LocalSettings(db), repo: effRepo, clock: { clock.date })
+        #expect(store3.timer.phase == .focusing && store3.timer.taskId == nil)
+        var rows: [FocusSession] = []
+        for _ in 0..<200 where rows.isEmpty {
+            rows = try await db.observeFocusSessions().first()
+            if rows.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(rows.count == 1 && rows[0].taskId == doneId)
     }
 
     @Test func aTaskTypedIntoThePickerIsForToday() async throws {
