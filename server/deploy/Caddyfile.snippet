@@ -1,7 +1,7 @@
 todo.liaoxingyi.com {
 	# The AI relay streams server-sent events; compressing them would hold
-	# chunks back, so /v1/ai/* goes out as is.
-	@compress not path /v1/ai/*
+	# chunks back. Attachments are binary blobs streamed as-is.
+	@compress not path /v1/ai/* /v1/attachments/*
 	encode @compress zstd gzip
 	reverse_proxy 127.0.0.1:8686
 }

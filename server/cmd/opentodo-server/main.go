@@ -22,6 +22,7 @@ import (
 func main() {
 	addr := flag.String("addr", envOr("OPENTODO_ADDR", "127.0.0.1:8686"), "listen address")
 	dbPath := flag.String("db", envOr("OPENTODO_DB", "data/opentodo.db"), "SQLite database file")
+	attachmentsDir := flag.String("attachments-dir", os.Getenv("OPENTODO_ATTACHMENTS_DIR"), "folder for attachment files (default: attachments beside the database)")
 	backupDir := flag.String("backup-dir", "", "write a backup of the database into this folder and exit")
 	keep := flag.Int("keep", 14, "with -backup-dir: how many backups to keep")
 	flag.IntVar(&api.AuthPerMinute, "auth-per-minute", api.AuthPerMinute,
@@ -30,6 +31,8 @@ func main() {
 		"AI requests allowed per user per minute")
 	flag.IntVar(&api.AIConcurrent, "ai-concurrent", api.AIConcurrent,
 		"AI requests one user may have running at once")
+	flag.IntVar(&api.UploadConcurrent, "upload-concurrent", api.UploadConcurrent,
+		"attachment uploads one user may have running at once")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -66,9 +69,40 @@ func main() {
 		log.Info("ai relay off (OPENTODO_AI_KEY not set)")
 	}
 
+	attachConf, err := api.AttachmentConfigFromEnv(os.Getenv)
+	if err != nil {
+		log.Error("attachments config", "err", err)
+		os.Exit(1)
+	}
+	blobDir := *attachmentsDir
+	if blobDir == "" {
+		blobDir = filepath.Join(filepath.Dir(*dbPath), "attachments")
+	}
+	blobStore, err := store.NewLocalBlobStore(blobDir)
+	if err != nil {
+		log.Error("open attachments dir", "dir", blobDir, "err", err)
+		os.Exit(1)
+	}
+	if err := blobStore.CleanTempFiles(time.Hour); err != nil {
+		log.Warn("clean attachment temp files", "err", err)
+	}
+	if attachConf.Enabled {
+		log.Info("attachments on", "dir", blobDir,
+			"max_file_bytes", attachConf.MaxFileBytes,
+			"account_quota_bytes", attachConf.AccountQuotaBytes,
+			"global_quota_bytes", attachConf.GlobalQuotaBytes,
+			"orphan_days", int(attachConf.OrphanRetention/(24*time.Hour)))
+	} else {
+		log.Info("attachments off (OPENTODO_ATTACHMENTS_ENABLED=false)")
+	}
+
 	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           api.NewWithOptions(st, log, api.Options{AI: aiConf}),
+		Addr: *addr,
+		Handler: api.NewWithOptions(st, log, api.Options{
+			AI:          aiConf,
+			Attachments: attachConf,
+			Blobs:       blobStore,
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -77,6 +111,25 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go func() {
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if rep, err := st.SweepOrphanedBlobs(ctx, blobStore, attachConf.OrphanRetention, time.Hour); err != nil {
+					if ctx.Err() == nil {
+						log.Warn("sweep orphaned blobs", "err", err)
+					}
+				} else if rep.MarkedOrphaned > 0 || rep.Deleted > 0 || rep.Unorphaned > 0 {
+					log.Info("swept orphaned blobs", "marked", rep.MarkedOrphaned, "unorphaned", rep.Unorphaned, "deleted", rep.Deleted)
+				}
+				_ = blobStore.CleanTempFiles(time.Hour)
+			}
+		}
+	}()
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
