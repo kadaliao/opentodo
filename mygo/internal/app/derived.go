@@ -22,6 +22,7 @@ type derived struct {
 	sectionsByList map[string][]domain.ListSection
 	tasks          map[string]domain.Task
 	checklists     map[string][]domain.ChecklistItem
+	attachments    map[string][]domain.TaskAttachment
 	// tags are every tag on a task that isn't in the trash, sorted.
 	tags []string
 }
@@ -35,6 +36,7 @@ func derive(d data.TaskData) *derived {
 		sectionsByList: map[string][]domain.ListSection{},
 		tasks:          make(map[string]domain.Task, len(d.Tasks)),
 		checklists:     map[string][]domain.ChecklistItem{},
+		attachments:    map[string][]domain.TaskAttachment{},
 	}
 	for _, l := range d.Lists {
 		if _, ok := out.lists[l.ID]; !ok {
@@ -63,6 +65,9 @@ func derive(d data.TaskData) *derived {
 	}
 	for _, it := range d.ChecklistItems {
 		out.checklists[it.TaskID] = append(out.checklists[it.TaskID], it)
+	}
+	for _, att := range d.Attachments {
+		out.attachments[att.TaskID] = append(out.attachments[att.TaskID], att)
 	}
 	for tag := range tags {
 		out.tags = append(out.tags, tag)

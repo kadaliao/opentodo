@@ -33,9 +33,11 @@ type TaskData struct {
 	Sections []domain.ListSection
 	// Filters are not deleted, in order.
 	Filters []domain.TaskFilter
+	// Attachments are not deleted, in order.
+	Attachments []domain.TaskAttachment
 }
 
-// ReadTaskData reads the five tables, inside a read or write.
+// ReadTaskData reads the task tables, inside a read or write.
 func ReadTaskData(ctx context.Context, tx Tx) (TaskData, error) {
 	var d TaskData
 	var err error
@@ -51,7 +53,10 @@ func ReadTaskData(ctx context.Context, tx Tx) (TaskData, error) {
 	if d.Sections, err = ListSectionTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY sort_order, created_at"); err != nil {
 		return d, err
 	}
-	d.Filters, err = TaskFilterTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY sort_order, created_at")
+	if d.Filters, err = TaskFilterTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY sort_order, created_at"); err != nil {
+		return d, err
+	}
+	d.Attachments, err = AttachmentTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY sort_order, created_at")
 	return d, err
 }
 

@@ -177,7 +177,7 @@ func TestNewDatabaseHasEveryTableAtTheCurrentVersion(t *testing.T) {
 		t.Errorf("user_version %d, want %d", v, SchemaVersion)
 	}
 	cols := columns(t, d)
-	want := []string{"checklist_items", "countdowns", "focus_sessions", "habit_checkins", "habits", "key_values", "list_sections", "task_filters", "task_lists", "tasks"}
+	want := []string{"attachments", "checklist_items", "countdowns", "focus_sessions", "habit_checkins", "habits", "key_values", "list_sections", "task_filters", "task_lists", "tasks"}
 	var got []string
 	for name := range cols {
 		got = append(got, name)
@@ -244,8 +244,8 @@ func TestOlderDatabasesUpgradeToTheSameTables(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Step 8 adds kinds of synced records, so every older
-			// database starts pulling from 0 again; the rest stays.
+			// Step 9 adds attachments, so every older database starts pulling
+			// from 0 again; the rest stays.
 			if version >= 2 {
 				if c := mustValue(t, d, KeyCursor); c != domain.Some("0") {
 					t.Errorf("cursor %v, want 0", c)
@@ -257,6 +257,77 @@ func TestOlderDatabasesUpgradeToTheSameTables(t *testing.T) {
 				t.Errorf("cursor %v on a database that had none", c)
 			}
 		})
+	}
+}
+
+func TestUpgradeEightToNineAndRepeatable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = d.Write(ctx, func(tx Tx) error {
+		task := domain.NewTask("t1")
+		task.Title = "已有任务"
+		task.CreatedAt, task.UpdatedAt = 10, 10
+		if err := TaskTable.Insert(ctx, tx, task); err != nil {
+			return err
+		}
+		if err := SetValue(ctx, tx, KeyCursor, domain.Some("88")); err != nil {
+			return err
+		}
+		if err := exec(ctx, tx, "DROP TABLE attachments"); err != nil {
+			return err
+		}
+		return exec(ctx, tx, "PRAGMA user_version = 8")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+
+	d, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := userVersion(t, d); v != SchemaVersion {
+		t.Fatalf("user_version %d, want %d", v, SchemaVersion)
+	}
+	if c := mustValue(t, d, KeyCursor); c != domain.Some("0") {
+		t.Fatalf("cursor %v, want 0", c)
+	}
+	// Insert an attachment, then re-run migration 9 to verify idempotency.
+	err = d.Write(ctx, func(tx Tx) error {
+		att := domain.NewTaskAttachment("a1")
+		att.TaskID, att.Filename, att.SHA256 = "t1", "doc.pdf", strings.Repeat("a", 64)
+		att.CreatedAt, att.UpdatedAt = 20, 20
+		if err := AttachmentTable.Insert(ctx, tx, att); err != nil {
+			return err
+		}
+		if err := SetValue(ctx, tx, KeyCursor, domain.Some("99")); err != nil {
+			return err
+		}
+		return exec(ctx, tx, "PRAGMA user_version = 8")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+
+	d, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if v := userVersion(t, d); v != SchemaVersion {
+		t.Fatalf("re-upgraded user_version %d, want %d", v, SchemaVersion)
+	}
+	snap, err := d.ReadTaskData(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Attachments) != 1 || snap.Attachments[0].Filename != "doc.pdf" {
+		t.Fatalf("attachments after repeatable migration: %+v", snap.Attachments)
 	}
 }
 

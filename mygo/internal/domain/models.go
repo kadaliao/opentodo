@@ -383,6 +383,32 @@ func NewTaskFilter(id string) TaskFilter {
 	return TaskFilter{ID: id, Rule: "{}", Dirty: true}
 }
 
+// TaskAttachment is a file attached to a task (`attachments`, schema 9).
+// File bytes live outside SQLite, addressed by SHA256; Uploaded is local-only
+// and never travels on the sync wire. Comparable with `==`.
+type TaskAttachment struct {
+	ID        string  `json:"id"`
+	TaskID    string  `json:"taskId"`
+	Filename  string  `json:"filename"`
+	MimeType  string  `json:"mimeType"`
+	Size      int64   `json:"size"`
+	SHA256    string  `json:"sha256"`
+	SortOrder float64 `json:"sortOrder"`
+	// Uploaded is local-only: whether the blob is confirmed on the server.
+	Uploaded bool `json:"uploaded"`
+
+	CreatedAt     int64      `json:"createdAt"`
+	UpdatedAt     int64      `json:"updatedAt"`
+	DeletedAt     Opt[int64] `json:"deletedAt,omitzero"`
+	ServerVersion int64      `json:"serverVersion"`
+	Dirty         bool       `json:"dirty"`
+}
+
+// NewTaskAttachment returns an attachment with Swift's defaults.
+func NewTaskAttachment(id string) TaskAttachment {
+	return TaskAttachment{ID: id, MimeType: "application/octet-stream", Dirty: true}
+}
+
 // decodeJSONInt reads a JSON number as Swift's JSONDecoder reads an Int:
 // an integer, or a number with a fraction or exponent that is a whole
 // number in range (45.0, 1e2). ok is false for null, which

@@ -45,20 +45,21 @@ var syncColumnNames = []string{"created_at", "updated_at", "deleted_at", "server
 type syncedTable string
 
 const (
-	syncedLists      syncedTable = "task_lists"
-	syncedSections   syncedTable = "list_sections"
-	syncedTasks      syncedTable = "tasks"
-	syncedChecklist  syncedTable = "checklist_items"
-	syncedFilters    syncedTable = "task_filters"
-	syncedHabits     syncedTable = "habits"
-	syncedCheckins   syncedTable = "habit_checkins"
-	syncedFocus      syncedTable = "focus_sessions"
-	syncedCountdowns syncedTable = "countdowns"
+	syncedLists       syncedTable = "task_lists"
+	syncedSections    syncedTable = "list_sections"
+	syncedTasks       syncedTable = "tasks"
+	syncedChecklist   syncedTable = "checklist_items"
+	syncedAttachments syncedTable = "attachments"
+	syncedFilters     syncedTable = "task_filters"
+	syncedHabits      syncedTable = "habits"
+	syncedCheckins    syncedTable = "habit_checkins"
+	syncedFocus       syncedTable = "focus_sessions"
+	syncedCountdowns  syncedTable = "countdowns"
 )
 
 // allSyncedTables is Swift's `SyncedTable.allCases`, in push order.
 var allSyncedTables = []syncedTable{
-	syncedLists, syncedSections, syncedTasks, syncedChecklist, syncedFilters,
+	syncedLists, syncedSections, syncedTasks, syncedChecklist, syncedAttachments, syncedFilters,
 	syncedHabits, syncedCheckins, syncedFocus, syncedCountdowns,
 }
 
@@ -73,6 +74,8 @@ func (t syncedTable) entity() string {
 		return EntityTask
 	case syncedChecklist:
 		return EntityChecklist
+	case syncedAttachments:
+		return EntityAttachment
 	case syncedFilters:
 		return EntityFilter
 	case syncedHabits:
@@ -109,6 +112,19 @@ func (t syncedTable) dirtyRecords(ctx context.Context, tx Tx, limit int) ([]Wire
 		return dirtyWire(ctx, tx, TaskTable, TaskToWire, limit)
 	case syncedChecklist:
 		return dirtyWire(ctx, tx, ChecklistItemTable, ChecklistItemToWire, limit)
+	case syncedAttachments:
+		// Only push attachments after their blob is uploaded, or tombstones
+		// for ones the server already knows about.
+		rows, err := AttachmentTable.Fetch(ctx, tx,
+			"WHERE dirty = 1 AND (uploaded = 1 OR (deleted_at IS NOT NULL AND server_version > 0)) LIMIT ?", limit)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]WireRecord, len(rows))
+		for i, r := range rows {
+			out[i] = AttachmentToWire(r)
+		}
+		return out, nil
 	case syncedFilters:
 		return dirtyWire(ctx, tx, TaskFilterTable, FilterToWire, limit)
 	case syncedHabits:
@@ -134,6 +150,8 @@ func (t syncedTable) store(ctx context.Context, tx Tx, r WireRecord) error {
 		return TaskTable.Upsert(ctx, tx, TaskFromWire(r))
 	case syncedChecklist:
 		return ChecklistItemTable.Upsert(ctx, tx, ChecklistItemFromWire(r))
+	case syncedAttachments:
+		return AttachmentTable.Upsert(ctx, tx, AttachmentFromWire(r))
 	case syncedFilters:
 		return TaskFilterTable.Upsert(ctx, tx, FilterFromWire(r))
 	case syncedHabits:
@@ -545,6 +563,28 @@ var CountdownTable = newTable("countdowns",
 			c.ID, c.Title, int64(c.Kind), c.Date.Key(), boolValue(c.Lunar), int64(c.Repeats), nullable(c.Emoji),
 			nullable(c.Color), boolValue(c.ShowInToday), encodeInts(c.Reminders), nullable(c.PinnedAt), c.SortOrder,
 		}, c.CreatedAt, c.UpdatedAt, c.DeletedAt, c.ServerVersion, c.Dirty)
+	},
+)
+
+// MARK: - TaskAttachment
+
+// AttachmentTable is `attachments`.
+var AttachmentTable = newTable("attachments",
+	[]string{"id", "task_id", "filename", "mime_type", "size", "sha256", "sort_order", "uploaded"},
+	func(s scanner) (domain.TaskAttachment, error) {
+		var a domain.TaskAttachment
+		var uploaded int64
+		var sy syncScan
+		if err := s.Scan(sy.after(&a.ID, &a.TaskID, &a.Filename, &a.MimeType, &a.Size, &a.SHA256, &a.SortOrder, &uploaded)...); err != nil {
+			return a, err
+		}
+		a.Uploaded = uploaded != 0
+		a.CreatedAt, a.UpdatedAt, a.DeletedAt, a.ServerVersion, a.Dirty = sy.fields()
+		return a, nil
+	},
+	func(a domain.TaskAttachment) []any {
+		return syncValues([]any{a.ID, a.TaskID, a.Filename, a.MimeType, a.Size, a.SHA256, a.SortOrder, boolValue(a.Uploaded)},
+			a.CreatedAt, a.UpdatedAt, a.DeletedAt, a.ServerVersion, a.Dirty)
 	},
 )
 

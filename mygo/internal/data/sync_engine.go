@@ -12,9 +12,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kadaliao/opentodo/mygo/internal/domain"
@@ -74,12 +76,87 @@ type SyncEngine struct {
 	Tokens TokenStore
 	// PageSize is how many records one request pushes and pulls at most.
 	PageSize int
+
+	capMu    sync.Mutex
+	attachOK map[string]bool
 }
 
 // NewSyncEngine returns an engine for db with the default client and page
 // size.
 func NewSyncEngine(db *DB, tokens TokenStore) *SyncEngine {
 	return &SyncEngine{DB: db, Tokens: tokens, PageSize: DefaultPageSize}
+}
+
+// SetAttachmentsSupported records whether serverURL knows the attachment
+// entity (None clears the cached decision).
+func (e *SyncEngine) SetAttachmentsSupported(serverURL string, supported domain.Opt[bool]) {
+	e.capMu.Lock()
+	defer e.capMu.Unlock()
+	if e.attachOK == nil {
+		e.attachOK = map[string]bool{}
+	}
+	if v, ok := supported.Get(); ok {
+		e.attachOK[serverURL] = v
+	} else {
+		delete(e.attachOK, serverURL)
+	}
+}
+
+func (e *SyncEngine) resolveAttachmentsSupported(ctx context.Context, account Account) (bool, error) {
+	e.capMu.Lock()
+	if v, ok := e.attachOK[account.ServerURL]; ok {
+		e.capMu.Unlock()
+		return v, nil
+	}
+	e.capMu.Unlock()
+
+	var hasDirty bool
+	err := e.DB.Read(ctx, func(tx Tx) error {
+		return tx.QueryRowContext(ctx,
+			"SELECT EXISTS (SELECT 1 FROM attachments WHERE dirty = 1 AND (uploaded = 1 OR (deleted_at IS NOT NULL AND server_version > 0)))",
+		).Scan(&hasDirty)
+	})
+	if err != nil || !hasDirty {
+		return false, err
+	}
+	status, body, err := getReq(ctx, e.Client, account.ServerURL+"/v1/attachments/status", domain.Some(account.Token), 20*time.Second)
+	if err != nil {
+		return false, err
+	}
+	if status == 200 {
+		e.SetAttachmentsSupported(account.ServerURL, domain.Some(true))
+		return true, nil
+	}
+	if status == 404 || status == 405 || status == 501 {
+		e.SetAttachmentsSupported(account.ServerURL, domain.Some(false))
+		return false, nil
+	}
+	return false, ErrorFrom(status, body)
+}
+
+func getReq(ctx context.Context, client *http.Client, url string, token domain.Opt[string], timeout time.Duration) (int, []byte, error) {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, nil, SyncError{Code: "network", Message: "服务器地址不对（" + url + "）"}
+	}
+	if t, ok := token.Get(); ok {
+		req.Header.Set("Authorization", "Bearer "+t)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return 0, nil, NetworkError(err)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(res.Body)
+	if err != nil {
+		return 0, nil, NetworkError(err)
+	}
+	return res.StatusCode, data, nil
 }
 
 // errSignedOut is the error for a pass without (or no longer with) an
@@ -110,10 +187,14 @@ func (e *SyncEngine) Sync(ctx context.Context, progress func(SyncReport)) (SyncR
 
 	// Bounded so a misbehaving server can't keep us looping.
 	for range 10000 {
+		includeAttachments, err := e.resolveAttachmentsSupported(ctx, account.V)
+		if err != nil {
+			return report, err
+		}
 		var pending []WireRecord
-		err := e.DB.Read(ctx, func(tx Tx) error {
+		err = e.DB.Read(ctx, func(tx Tx) error {
 			var err error
-			pending, err = dirtyRecords(ctx, tx, e.PageSize)
+			pending, err = dirtyRecords(ctx, tx, e.PageSize, includeAttachments)
 			return err
 		})
 		if err != nil {
@@ -234,11 +315,14 @@ func ensureStillSignedIn(ctx context.Context, tx Tx, db *DB, account Account, to
 
 // dirtyRecords returns up to limit dirty rows, in syncedTable order: lists
 // first so a task never arrives before its list.
-func dirtyRecords(ctx context.Context, tx Tx, limit int) ([]WireRecord, error) {
+func dirtyRecords(ctx context.Context, tx Tx, limit int, includeAttachments bool) ([]WireRecord, error) {
 	var out []WireRecord
 	for _, table := range allSyncedTables {
 		if len(out) >= limit {
 			break
+		}
+		if table == syncedAttachments && !includeAttachments {
+			continue
 		}
 		rs, err := table.dirtyRecords(ctx, tx, limit-len(out))
 		if err != nil {
@@ -306,12 +390,28 @@ func purgeSyncedTombstones(ctx context.Context, tx Tx) error {
 }
 
 // DirtyCount is how many rows wait to be pushed, across every synced table
-// (Observation.swift's `dirtyCount`, behind `observeDirtyCount`; the sync
-// scheduler watches it).
+// (Observation.swift's `dirtyCount`, behind `observeDirtyCount`; for the
+// sign-out warning).
 func DirtyCount(ctx context.Context, tx Tx) (int, error) {
 	parts := make([]string, len(allSyncedTables))
 	for i, t := range allSyncedTables {
 		parts[i] = "(SELECT COUNT(*) FROM " + string(t) + " WHERE dirty)"
+	}
+	var n int
+	err := tx.QueryRowContext(ctx, "SELECT "+strings.Join(parts, " + ")).Scan(&n)
+	return n, err
+}
+
+// SyncableDirtyCount counts rows immediately ready to push in `/v1/sync`
+// (excludes attachments whose blob has not finished uploading yet).
+func SyncableDirtyCount(ctx context.Context, tx Tx) (int, error) {
+	parts := make([]string, len(allSyncedTables))
+	for i, t := range allSyncedTables {
+		if t == syncedAttachments {
+			parts[i] = "(SELECT COUNT(*) FROM attachments WHERE dirty = 1 AND (uploaded = 1 OR (deleted_at IS NOT NULL AND server_version > 0)))"
+		} else {
+			parts[i] = "(SELECT COUNT(*) FROM " + string(t) + " WHERE dirty)"
+		}
 	}
 	var n int
 	err := tx.QueryRowContext(ctx, "SELECT "+strings.Join(parts, " + ")).Scan(&n)

@@ -475,6 +475,7 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 			})
 		})
 	})
+	attachmentsSection(id, get, trashed, model, m, p.Phone)
 	mui.Text(func() string { return get().Created }).Style(s.FontSize(m.Caption), s.TextColor(TextSecondary), s.Margin(-4, 10, 0, 10))
 }
 

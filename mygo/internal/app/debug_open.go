@@ -19,6 +19,7 @@ package app
 //	settings[:<tab>]         设置 on a tab: general, tasks, notifications, assistant, account, about
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +72,22 @@ func (l *Live) openRoute(route string) {
 	case "task":
 		if a := l.actions; a != nil && a.Open != nil {
 			a.Open("task:" + arg)
+		}
+	case "attachments":
+		targetID := "review"
+		if _, ok := l.derived.Peek().tasks[targetID]; !ok {
+			targetID = "report"
+		}
+		if _, ok := l.derived.Peek().tasks[targetID]; !ok {
+			if tasks := l.derived.Peek().data.Tasks; len(tasks) > 0 {
+				targetID = tasks[0].ID
+			}
+		}
+		if l.att != nil && len(l.derived.Peek().attachments[targetID]) == 0 {
+			l.att.seedDemoAttachments(context.Background(), targetID)
+		}
+		if a := l.actions; a != nil && a.Open != nil {
+			a.Open("task:" + targetID)
 		}
 	case "calendar":
 		if arg != "" {

@@ -37,6 +37,8 @@ const (
 	EntityCheckin   = "checkin"
 	EntityFocus     = "focus"
 	EntityCountdown = "countdown"
+	// Task attachments (schema 9).
+	EntityAttachment = "attachment"
 )
 
 // WireRecord is one record as it travels to and from the server.
@@ -468,6 +470,41 @@ func CountdownFromWire(r WireRecord) domain.Countdown {
 		Reminders:     r.ints("reminders"),
 		PinnedAt:      r.int64("pinnedAt"),
 		SortOrder:     r.double("sortOrder"),
+		CreatedAt:     r.createdAt(),
+		UpdatedAt:     r.UpdatedAt,
+		DeletedAt:     r.DeletedAt,
+		ServerVersion: r.Version,
+		Dirty:         false,
+	}
+}
+
+// MARK: - Task attachments (schema 9)
+
+// AttachmentToWire is `attachment.wire`. Local-only Uploaded is omitted.
+func AttachmentToWire(a domain.TaskAttachment) WireRecord {
+	return wire(EntityAttachment, a.ID, a.UpdatedAt, a.DeletedAt,
+		field("taskId", domain.JSONString(a.TaskID)),
+		field("filename", domain.JSONString(a.Filename)),
+		field("mimeType", domain.JSONString(a.MimeType)),
+		field("size", domain.JSONInt64(a.Size)),
+		field("sha256", domain.JSONString(a.SHA256)),
+		field("sortOrder", domain.JSONDouble(a.SortOrder)),
+		field("createdAt", domain.JSONInt64(a.CreatedAt)),
+	)
+}
+
+// AttachmentFromWire is `TaskAttachment(wire:)`. Records coming from the
+// server have Uploaded = true.
+func AttachmentFromWire(r WireRecord) domain.TaskAttachment {
+	return domain.TaskAttachment{
+		ID:            r.ID,
+		TaskID:        r.string("taskId").Or(""),
+		Filename:      r.string("filename").Or(""),
+		MimeType:      r.string("mimeType").Or("application/octet-stream"),
+		Size:          r.int64("size").Or(0),
+		SHA256:        r.string("sha256").Or(""),
+		SortOrder:     r.double("sortOrder"),
+		Uploaded:      true,
 		CreatedAt:     r.createdAt(),
 		UpdatedAt:     r.UpdatedAt,
 		DeletedAt:     r.DeletedAt,

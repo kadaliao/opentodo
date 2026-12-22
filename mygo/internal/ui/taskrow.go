@@ -123,7 +123,7 @@ func TaskRowView(t TaskRow, p TaskRowProps) mui.Element {
 }
 
 func hasDetails(t TaskRow) bool {
-	return t.Due != "" || t.List != "" || t.ChecklistTotal > 0 || len(t.Tags) > 0
+	return t.Due != "" || t.List != "" || t.ChecklistTotal > 0 || t.AttachmentCount > 0 || len(t.Tags) > 0
 }
 
 // details is the line under the title.
@@ -167,6 +167,12 @@ func details(t TaskRow, m *Metrics, on func(c, onChosen s.Color) func() s.Color,
 			mui.Row().Style(rowPiece).Label("子任务完成 " + strconv.Itoa(t.ChecklistDone) + " 个，共 " + strconv.Itoa(t.ChecklistTotal) + " 个").Children(func() {
 				Icon("list-checks", m.SmallIcon+1, s.Color{})
 				mui.Text(strconv.Itoa(t.ChecklistDone) + "/" + strconv.Itoa(t.ChecklistTotal)).Style(s.NoWrap(true))
+			})
+		}
+		if t.AttachmentCount > 0 {
+			mui.Row().Style(rowPiece).Label("附件 " + strconv.Itoa(t.AttachmentCount) + " 个").Children(func() {
+				Icon("paperclip", m.SmallIcon, s.Color{})
+				mui.Text(strconv.Itoa(t.AttachmentCount)).Style(s.NoWrap(true))
 			})
 		}
 		for i, tag := range t.Tags {

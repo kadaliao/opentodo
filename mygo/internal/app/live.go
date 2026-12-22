@@ -48,6 +48,12 @@ type Options struct {
 	// screens follow them with nothing more. Nil: no account, the foot
 	// only shows 登录以同步.
 	Sync *data.SyncController
+	// Attachments handles background attachment uploads and on-demand
+	// downloads; nil creates a local-only controller over db.
+	Attachments *data.AttachmentTransfer
+	// AttachmentPlatform overrides native file picker / opener / export
+	// dialogs (for tests). Nil uses SystemAttachmentPlatform.
+	AttachmentPlatform AttachmentPlatform
 	// TokensInDatabase: this device has no credential store, the token
 	// is in the database (TokensInDatabase); 设置 › 账号 says so.
 	TokensInDatabase bool
@@ -113,9 +119,10 @@ type Live struct {
 	selected *mui.Signal[string]
 	search   *mui.Signal[string]
 	// st are the settings (settings.go); acct the account, nil without a
-	// sync controller (account.go).
+	// sync controller (account.go); att manages task attachments (attachments.go).
 	st   *settingsState
 	acct *account
+	att  *attachmentsState
 
 	derived *mui.Memo[*derived]
 	counts  *mui.Memo[domain.OpenCounts]
@@ -175,6 +182,7 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 		search:   mui.NewSignal(""),
 	}
 	l.st = newSettingsState(l, opts.Settings, opts.Appearance)
+	l.att = newAttachmentsState(l, opts.Attachments, opts.AttachmentPlatform)
 	if opts.Sync != nil {
 		l.acct = newAccount(l, opts.Sync)
 		l.acct.plain = opts.TokensInDatabase
@@ -221,6 +229,9 @@ func (l *Live) Actions() *ui.ShellActions { return l.actions }
 func (l *Live) Wait() {
 	if l.acct != nil {
 		l.acct.wait()
+	}
+	if l.att != nil {
+		l.att.wait()
 	}
 	l.w.wait()
 }
@@ -362,20 +373,26 @@ func (l *Live) Model() *ui.Model {
 		OpenResult: l.openResult,
 		Recent:     l.recentModel(),
 
-		Toggle:        l.toggle,
-		QuickAdd:      l.quickAdd,
-		Preview:       l.preview,
-		ToggleSubtask: l.toggleSubtask,
-		AddSubtask:    l.addSubtask,
-		RenameSubtask: l.renameSubtask,
-		DeleteSubtask: l.deleteSubtask,
-		Rename:        l.rename,
-		SetNotes:      l.setNotes,
-		SetPinned:     l.setPinned,
-		SetPriority:   l.setPriority,
-		SetList:       l.setList,
-		AddTag:        l.addTag,
-		RemoveTag:     l.removeTag,
+		Toggle:           l.toggle,
+		QuickAdd:         l.quickAdd,
+		Preview:          l.preview,
+		ToggleSubtask:    l.toggleSubtask,
+		AddSubtask:       l.addSubtask,
+		RenameSubtask:    l.renameSubtask,
+		DeleteSubtask:    l.deleteSubtask,
+		PickAttachments:  l.att.pick,
+		DropAttachments:  l.att.drop,
+		OpenAttachment:   l.att.open,
+		ExportAttachment: l.att.export,
+		DeleteAttachment: l.att.delete,
+		RetryAttachment:  l.att.retry,
+		Rename:           l.rename,
+		SetNotes:         l.setNotes,
+		SetPinned:        l.setPinned,
+		SetPriority:      l.setPriority,
+		SetList:          l.setList,
+		AddTag:           l.addTag,
+		RemoveTag:        l.removeTag,
 
 		EditSchedule: l.editSchedule,
 		ScheduleOf:   l.scheduleOfTask,
