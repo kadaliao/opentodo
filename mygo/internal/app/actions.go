@@ -217,6 +217,52 @@ func (l *Live) removeTag(id, tag string) {
 	l.write(func(ctx context.Context) error { return l.repo.SetTags(ctx, id, tags) }, nil)
 }
 
+// checkRenameTag reports what typing text in 重命名标签 would do (note shown
+// under the field, and whether 确定 is enabled).
+func (l *Live) checkRenameTag(old, typed string) (string, bool) {
+	r := domain.ResolveTagRename(typed, old, l.derived.Peek().tags)
+	switch r.Kind {
+	case domain.TagRenameInvalid:
+		trimmed := strings.TrimSpace(typed)
+		if trimmed == "" || trimmed == "#" {
+			return "", false
+		}
+		return "标签名不能包含空格、逗号、顿号、分号或 #", false
+	case domain.TagRenameRename:
+		if r.Merged {
+			return "将合并到已有标签“" + r.To + "”，合并后无法撤销。", true
+		}
+		return "", true
+	default:
+		return "", true
+	}
+}
+
+// renameTag renames old to typed (or merges it into an existing tag),
+// updating local view settings, the open view and showing a note on merge.
+func (l *Live) renameTag(old, typed string) {
+	r := domain.ResolveTagRename(typed, old, l.derived.Peek().tags)
+	if r.Kind != domain.TagRenameRename {
+		return
+	}
+	target, merged := r.To, r.Merged
+	l.write(func(ctx context.Context) error {
+		if err := l.repo.RenameTag(ctx, old, target); err != nil {
+			return err
+		}
+		l.opts.Settings.RenameTag(old, target)
+		return nil
+	}, func() {
+		l.st.renameTagDone(old, target, merged)
+		if l.current.Peek() == "tag:"+old {
+			l.current.Set("tag:" + target)
+		}
+		if merged {
+			l.notice("已将“"+old+"”合并到“"+target+"”", nil)
+		}
+	})
+}
+
 // setSchedule applies what the date popover gave back.
 func (l *Live) setSchedule(id string, sc ui.Schedule) {
 	s := data.TaskSchedule{

@@ -227,4 +227,35 @@ import Testing
         again.setFocusTimer(nil)
         #expect(try db.getValueNow(Keys.focusTimer) == nil)
     }
+
+    @Test("renaming a tag migrates view prefs, keeps target prefs on merge, and updates matrix rules")
+    @MainActor
+    func renameTag() throws {
+        let db = try AppDatabase.inMemory()
+        let s = LocalSettings(db)
+        // Normal rename: prefs move to the new tag key.
+        s.setSort(.tag("工作"), .priority)
+        s.setLayout(.tag("工作"), .timeline)
+        s.renameTag("工作", to: "公司")
+        #expect(s.viewPrefs(for: .tag("工作")).isDefault)
+        #expect(s.viewPrefs(for: .tag("公司")) == ViewPrefs(layout: .timeline, sort: .priority))
+        #expect(LocalSettings(db).viewPrefs(for: .tag("公司")) == ViewPrefs(layout: .timeline, sort: .priority))
+        #expect(try db.getValueNow(Keys.listPrefs)?.contains("tag:工作") == false)
+
+        // Merge: when target already has prefs, target wins and old key is removed.
+        s.setSort(.tag("生活"), .title)
+        s.renameTag("公司", to: "生活")
+        #expect(s.viewPrefs(for: .tag("公司")).isDefault)
+        #expect(s.viewPrefs(for: .tag("生活")) == ViewPrefs(sort: .title))
+        #expect(LocalSettings(db).viewPrefs(for: .tag("生活")) == ViewPrefs(sort: .title))
+
+        // Matrix quadrant rules referencing the tag are updated too; standard matrix isn't written.
+        #expect(try db.getValueNow(Keys.matrixPrefs) == nil)
+        var matrix = MatrixPrefs.standard
+        matrix.quadrants[0] = MatrixQuadrant(name: "重要", rule: FilterRule(conditions: [FilterCondition(.tag, ["生活", "紧急"])]))
+        s.setMatrixPrefs(matrix)
+        s.renameTag("生活", to: "日常")
+        #expect(s.matrixPrefs.quadrants[0].filterRule.valuesOf(.tag) == ["日常", "紧急"])
+        #expect(LocalSettings(db).matrixPrefs.quadrants[0].filterRule.valuesOf(.tag) == ["日常", "紧急"])
+    }
 }

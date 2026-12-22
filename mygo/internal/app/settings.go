@@ -149,6 +149,24 @@ func (l *Live) setShowsDone(viewID string, on bool) {
 	l.st.hidingDone.Set(m)
 }
 
+func (st *settingsState) renameTagDone(old, target string, merged bool) {
+	oldID := "tag:" + old
+	cur := st.hidingDone.Peek()
+	if !cur[oldID] {
+		return
+	}
+	m := make(map[string]bool, len(cur))
+	for k, v := range cur {
+		if k != oldID {
+			m[k] = v
+		}
+	}
+	if !merged {
+		m["tag:"+target] = true
+	}
+	st.hidingDone.Set(m)
+}
+
 // MARK: - 设置
 
 // The choices of 设置 (SettingsOptions.swift).

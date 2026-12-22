@@ -705,4 +705,80 @@ private func sec(_ title: String?, _ tasks: [String]) -> String {
         #expect(tb.sectionId == s)
         #expect(tc.sectionId == nil && tc.sortOrder == 3)
     }
+
+    @Test("renaming a tag rewrites active, completed and trashed tasks and filters; untouched rows stay clean")
+    func renameTag() async throws {
+        let f = try RepoFixture()
+        let repo = f.repo
+        let open = try await repo.addTask(title: "进行中", tags: ["出行", "工作"])
+        let both = try await repo.addTask(title: "新旧都有", tags: ["工作", "公司", "生活"])
+        let done = try await repo.addTask(title: "已完成", tags: ["工作"])
+        try await repo.setCompleted(done, true)
+        let trashed = try await repo.addTask(title: "垃圾桶", tags: ["工作"])
+        try await repo.trashTask(trashed)
+        let purged = try await repo.addTask(title: "永久删除", tags: ["工作"])
+        try await repo.purgeTask(purged)
+        let targetOnly = try await repo.addTask(title: "只有新标签", tags: ["公司"])
+        let unrelated = try await repo.addTask(title: "无关", tags: ["生活"])
+
+        let fHit = try await repo.addFilter(
+            "带工作",
+            #"{"match":"any","conditions":[{"field":"assignee","values":["工作"]},{"field":"tag","values":["","工作","公司"],"exclude":true},{"field":"tag","values":["工作"]}]}"#
+        )
+        let fOther = try await repo.addFilter("无关过滤", #"{"match":"all","conditions":[{"field":"keyword","values":["工作"]},{"field":"tag","values":["生活"]}]}"#)
+        let fDeleted = try await repo.addFilter("已删过滤", #"{"match":"all","conditions":[{"field":"tag","values":["工作"]}]}"#)
+        try await repo.deleteFilter(fDeleted)
+
+        let beforeMs = f.clock.ms
+        try await f.db.writer.write {
+            try $0.execute(sql: "UPDATE tasks SET dirty = 0; UPDATE task_filters SET dirty = 0")
+        }
+        f.clock.advance(minutes: 5)
+        let afterMs = f.clock.ms
+
+        try await repo.renameTag("工作", to: "公司")
+
+        let tOpen = try await f.task(open)
+        let tBoth = try await f.task(both)
+        let tDone = try await f.task(done)
+        let tTrashed = try await f.task(trashed)
+        let tPurged = try await f.task(purged)
+        let tTarget = try await f.task(targetOnly)
+        let tUnrelated = try await f.task(unrelated)
+
+        #expect(tOpen.tags == ["出行", "公司"] && tOpen.dirty && tOpen.updatedAt == afterMs)
+        #expect(tBoth.tags == ["公司", "生活"] && tBoth.dirty && tBoth.updatedAt == afterMs)
+        #expect(tDone.tags == ["公司"] && tDone.dirty && tDone.updatedAt == afterMs)
+        #expect(tTrashed.tags == ["公司"] && tTrashed.dirty && tTrashed.updatedAt == afterMs)
+        // Permanently deleted tombstones and unrelated tasks aren't touched.
+        #expect(tPurged.tags == ["工作"] && !tPurged.dirty && tPurged.updatedAt == beforeMs)
+        #expect(tTarget.tags == ["公司"] && !tTarget.dirty && tTarget.updatedAt == beforeMs)
+        #expect(tUnrelated.tags == ["生活"] && !tUnrelated.dirty && tUnrelated.updatedAt == beforeMs)
+
+        let filterHit = try #require(try await f.db.writer.read { try TaskFilter.fetchOne($0, key: fHit) })
+        let filterOther = try #require(try await f.db.writer.read { try TaskFilter.fetchOne($0, key: fOther) })
+        let filterDeleted = try #require(try await f.db.writer.read { try TaskFilter.fetchOne($0, key: fDeleted) })
+
+        #expect(filterHit.dirty && filterHit.updatedAt == afterMs)
+        let parsed = FilterRule.parse(filterHit.rule)
+        #expect(!parsed.matchAll && parsed.conditions.count == 3)
+        #expect(!parsed.conditions[0].isKnown)
+        #expect(parsed.conditions[1] == FilterCondition(.tag, [noTag, "公司"], exclude: true))
+        #expect(parsed.conditions[2] == FilterCondition(.tag, ["公司"]))
+        #expect(!filterOther.dirty && filterOther.updatedAt == beforeMs)
+        #expect(!filterDeleted.dirty && filterDeleted.updatedAt == beforeMs)
+
+        // Case-only rename works too, and no-op leaves everything clean.
+        try await f.db.writer.write { try $0.execute(sql: "UPDATE tasks SET dirty = 0; UPDATE task_filters SET dirty = 0") }
+        let caseTask = try await repo.addTask(title: "英文", tags: ["work"])
+        try await f.db.writer.write { try $0.execute(sql: "UPDATE tasks SET dirty = 0") }
+        f.clock.advance(minutes: 1)
+        try await repo.renameTag("work", to: "Work")
+        let tCase = try await f.task(caseTask)
+        #expect(tCase.tags == ["Work"] && tCase.dirty)
+        try await f.db.writer.write { try $0.execute(sql: "UPDATE tasks SET dirty = 0") }
+        f.clock.advance(minutes: 1)
+        try await repo.renameTag("Work", to: "Work")
+        #expect(!(try await f.task(caseTask).dirty))
+    }
 }

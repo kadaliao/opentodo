@@ -29,7 +29,7 @@ public struct ConfirmRequest: Identifiable {
     }
 }
 
-/// One line of text: a section's name, a new tag.
+/// One line of text: a section's name, a new tag, renaming a tag.
 public struct TextPromptRequest: Identifiable {
     public let id = UUID()
     public var title: String
@@ -39,15 +39,22 @@ public struct TextPromptRequest: Identifiable {
     /// Tags to offer under the field, narrowed as it's typed
     /// (`tagSuggestions`); picking one submits it. Empty: none.
     public var suggestions: [String]
+    /// Optional note shown under the field (e.g. validation or merge warning).
+    public var note: (@MainActor (String) -> String?)?
+    /// Optional check for whether the text can be submitted; nil checks non-blank.
+    public var isValid: (@MainActor (String) -> Bool)?
     public var onSubmit: @MainActor (String) -> Void
 
     public init(title: String, placeholder: String, initial: String = "", action: String = "确定",
-                suggestions: [String] = [], onSubmit: @escaping @MainActor (String) -> Void) {
+                suggestions: [String] = [], note: (@MainActor (String) -> String?)? = nil,
+                isValid: (@MainActor (String) -> Bool)? = nil, onSubmit: @escaping @MainActor (String) -> Void) {
         self.title = title
         self.placeholder = placeholder
         self.initial = initial
         self.action = action
         self.suggestions = suggestions
+        self.note = note
+        self.isValid = isValid
         self.onSubmit = onSubmit
     }
 }

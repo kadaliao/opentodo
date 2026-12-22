@@ -207,6 +207,22 @@ public struct FilterRule: Sendable, Hashable {
         copy(conditions: conditions.filter { $0.isActive || !$0.isKnown })
     }
 
+    /// Replaces `old` with `new` in every tag condition's values, keeping
+    /// position and deduplicating. Leaves `exclude`, `noTag` (`""`), other
+    /// fields and unknown conditions as they are.
+    public func renamingTag(_ old: String, to new: String) -> FilterRule {
+        guard !old.isEmpty, !new.isEmpty, old != new else { return self }
+        var changed = false
+        let next = conditions.map { c -> FilterCondition in
+            guard c.field == .tag else { return c }
+            let values = replacingTag(c.values, old, with: new)
+            if values == c.values { return c }
+            changed = true
+            return c.copy(values: values)
+        }
+        return changed ? copy(conditions: next) : self
+    }
+
     /// A test for tasks as of `now`. Trashed tasks never match.
     public func matcher(_ now: LocalDateTime) -> (TodoTask) -> Bool {
         let tests = conditions.filter(\.isActive).map { conditionTest($0, now) }

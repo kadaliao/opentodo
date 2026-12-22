@@ -947,6 +947,98 @@ func TestOtherWritePlaceTasks(t *testing.T) {
 	expectEqual(t, tc.SortOrder, 3.0)
 }
 
+// OtherWriteTests: "renaming a tag rewrites active, completed and trashed
+// tasks and filters; untouched rows stay clean"
+func TestOtherWriteRenameTag(t *testing.T) {
+	f := newRepoFixture(t, nil, nil)
+	open := addTask(t, f.repo, AddTaskArgs{Title: "进行中", Tags: []string{"出行", "工作"}})
+	both := addTask(t, f.repo, AddTaskArgs{Title: "新旧都有", Tags: []string{"工作", "公司", "生活"}})
+	done := addTask(t, f.repo, AddTaskArgs{Title: "已完成", Tags: []string{"工作"}})
+	must(t, func() error { _, err := f.repo.SetCompleted(ctx, done, true); return err }())
+	trashed := addTask(t, f.repo, AddTaskArgs{Title: "垃圾桶", Tags: []string{"工作"}})
+	must(t, f.repo.TrashTask(ctx, trashed))
+	purged := addTask(t, f.repo, AddTaskArgs{Title: "永久删除", Tags: []string{"工作"}})
+	must(t, f.repo.PurgeTask(ctx, purged))
+	targetOnly := addTask(t, f.repo, AddTaskArgs{Title: "只有新标签", Tags: []string{"公司"}})
+	unrelated := addTask(t, f.repo, AddTaskArgs{Title: "无关", Tags: []string{"生活"}})
+
+	fHit := addFilter(t, f.repo, "带工作",
+		`{"match":"any","conditions":[{"field":"assignee","values":["工作"]},{"field":"tag","values":["","工作","公司"],"exclude":true},{"field":"tag","values":["工作"]}]}`)
+	fOther := addFilter(t, f.repo, "无关过滤", `{"match":"all","conditions":[{"field":"keyword","values":["工作"]},{"field":"tag","values":["生活"]}]}`)
+	fDeleted := addFilter(t, f.repo, "已删过滤", `{"match":"all","conditions":[{"field":"tag","values":["工作"]}]}`)
+	must(t, f.repo.DeleteFilter(ctx, fDeleted))
+
+	beforeMs := f.clock.ms()
+	clearDirty := func() {
+		t.Helper()
+		write(t, f.db, func(tx Tx) error {
+			for _, q := range []string{"UPDATE tasks SET dirty = 0", "UPDATE task_filters SET dirty = 0"} {
+				if err := exec(ctx, tx, q); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	clearDirty()
+	f.clock.advance(5 * time.Minute)
+	afterMs := f.clock.ms()
+
+	must(t, f.repo.RenameTag(ctx, "工作", "公司"))
+
+	tOpen, tBoth, tDone, tTrashed := f.task(t, open), f.task(t, both), f.task(t, done), f.task(t, trashed)
+	tPurged, tTarget, tUnrelated := f.task(t, purged), f.task(t, targetOnly), f.task(t, unrelated)
+
+	expectSlice(t, tOpen.Tags, []string{"出行", "公司"})
+	expectTrue(t, tOpen.Dirty && tOpen.UpdatedAt == afterMs, "open dirty and stamped")
+	expectSlice(t, tBoth.Tags, []string{"公司", "生活"})
+	expectTrue(t, tBoth.Dirty && tBoth.UpdatedAt == afterMs, "both dirty and stamped")
+	expectSlice(t, tDone.Tags, []string{"公司"})
+	expectTrue(t, tDone.Dirty && tDone.UpdatedAt == afterMs, "done dirty and stamped")
+	expectSlice(t, tTrashed.Tags, []string{"公司"})
+	expectTrue(t, tTrashed.Dirty && tTrashed.UpdatedAt == afterMs, "trashed dirty and stamped")
+	expectSlice(t, tPurged.Tags, []string{"工作"})
+	expectTrue(t, !tPurged.Dirty && tPurged.UpdatedAt == beforeMs, "purged untouched")
+	expectSlice(t, tTarget.Tags, []string{"公司"})
+	expectTrue(t, !tTarget.Dirty && tTarget.UpdatedAt == beforeMs, "targetOnly untouched")
+	expectSlice(t, tUnrelated.Tags, []string{"生活"})
+	expectTrue(t, !tUnrelated.Dirty && tUnrelated.UpdatedAt == beforeMs, "unrelated untouched")
+
+	getFilter := func(id string) domain.TaskFilter {
+		t.Helper()
+		var got domain.Opt[domain.TaskFilter]
+		must(t, f.db.Read(ctx, func(tx Tx) (err error) {
+			got, err = TaskFilterTable.Get(ctx, tx, id)
+			return err
+		}))
+		if !got.OK {
+			t.Fatalf("filter %s missing", id)
+		}
+		return got.V
+	}
+	filterHit, filterOther, filterDeleted := getFilter(fHit), getFilter(fOther), getFilter(fDeleted)
+	expectTrue(t, filterHit.Dirty && filterHit.UpdatedAt == afterMs, "hit filter dirty")
+	parsed := domain.ParseFilterRule(filterHit.Rule)
+	expectTrue(t, !parsed.MatchAll && len(parsed.Conditions) == 3, "match any and 3 conditions")
+	expectTrue(t, !parsed.Conditions[0].IsKnown(), "unknown condition kept")
+	expectTrue(t, parsed.Conditions[1].Equal(domain.NewFilterCondition(domain.FilterFieldTag, []string{domain.NoTag, "公司"}, true)), "exclude deduped")
+	expectTrue(t, parsed.Conditions[2].Equal(domain.NewFilterCondition(domain.FilterFieldTag, []string{"公司"}, false)), "tag updated")
+	expectTrue(t, !filterOther.Dirty && filterOther.UpdatedAt == beforeMs, "other filter untouched")
+	expectTrue(t, !filterDeleted.Dirty && filterDeleted.UpdatedAt == beforeMs, "deleted filter untouched")
+
+	// Case-only rename works too, and no-op leaves everything clean.
+	caseTask := addTask(t, f.repo, AddTaskArgs{Title: "英文", Tags: []string{"work"}})
+	clearDirty()
+	f.clock.advance(time.Minute)
+	must(t, f.repo.RenameTag(ctx, "work", "Work"))
+	expectSlice(t, f.task(t, caseTask).Tags, []string{"Work"})
+	expectTrue(t, f.task(t, caseTask).Dirty, "case rename dirty")
+	clearDirty()
+	f.clock.advance(time.Minute)
+	must(t, f.repo.RenameTag(ctx, "Work", "Work"))
+	expectTrue(t, !f.task(t, caseTask).Dirty, "no-op clean")
+}
+
 // MARK: - From LocationTests.swift
 
 // LocationTests: "two processes' worth of connections writing at once take

@@ -22,9 +22,11 @@ type Dialogs struct {
 	m *Model
 	// schedule is the task whose date dialog shows.
 	schedule *mui.Signal[string]
-	// tag is the task 添加标签 is for; section the view 添加分组 is for.
-	tag     *mui.Signal[string]
-	section *mui.Signal[string]
+	// tag is the task 添加标签 is for; section the view 添加分组 is for;
+	// renameTag is the tag 重命名标签 is for.
+	tag       *mui.Signal[string]
+	section   *mui.Signal[string]
+	renameTag *mui.Signal[string]
 	// list is the list editor: open, and the list it edits ("" adds one).
 	list *mui.Signal[listEdit]
 	// The questions: the list or filter to delete, the trash to empty.
@@ -55,6 +57,7 @@ func newDialogs(m *Model) *Dialogs {
 		schedule:     mui.NewSignal(""),
 		tag:          mui.NewSignal(""),
 		section:      mui.NewSignal(""),
+		renameTag:    mui.NewSignal(""),
 		list:         mui.NewSignal(listEdit{}),
 		deleteList:   mui.NewSignal(""),
 		deleteFilter: mui.NewSignal(""),
@@ -96,6 +99,13 @@ func (d *Dialogs) AskTag() func(taskID string) {
 		return nil
 	}
 	return d.tag.Set
+}
+
+func (d *Dialogs) AskRenameTag() func(tag string) {
+	if d == nil || d.m.RenameTag == nil {
+		return nil
+	}
+	return d.renameTag.Set
 }
 
 func (d *Dialogs) AskSection() func(viewID string) {
@@ -213,6 +223,53 @@ func (d *Dialogs) make() {
 	// 添加分组.
 	mui.DialogFor(d.section, func(viewID string, panel mui.Element) {
 		textPrompt(panel, d.section, "添加分组", "分组名称，比如“进行中”", "确定", nil, func(text string) { m.AddSection(viewID, text) })
+	})
+
+	// 重命名标签.
+	mui.DialogFor(d.renameTag, func(old string, panel mui.Element) {
+		panel.Style(dialogPanel, s.Width(dialogWidth(360)))
+		text := mui.NewSignal(old)
+		check := func(v string) (string, bool) {
+			if m.CheckRenameTag != nil {
+				return m.CheckRenameTag(old, v)
+			}
+			return "", strings.TrimSpace(v) != ""
+		}
+		submit := func() {
+			v := text.Peek()
+			if _, ok := check(v); !ok {
+				return
+			}
+			d.renameTag.Set("")
+			m.RenameTag(old, v)
+		}
+		mui.Text("重命名标签").Style(dialogTitle).Role(mui.RoleHeading)
+		var in *mui.TextInputElement
+		mui.Column().Style(s.Padding(0, 16), s.Gap(0)).Children(func() {
+			in = submitOn(mui.TextInputBase(text).Placeholder("标签名称"), submit)
+			in.Label("标签名称").Style(dialogField).AutoFocus()
+			mui.Show(func() bool {
+				note, _ := check(text.Get())
+				return note != ""
+			}, func() {
+				mui.Text(func() string {
+					note, _ := check(text.Get())
+					return note
+				}).Style(s.FontSize(12), s.TextColor(TextSecondary), s.Margin(6, 0, 0, 2))
+			})
+		})
+		mui.Row().Style(dialogFoot).Children(func() {
+			mui.Button("取消").OnClick(func() { d.renameTag.Set("") })
+			b := mui.PrimaryButton("确定")
+			b.OnClick(committing(b, submit)).Disabled(func() bool {
+				v := text.Get()
+				if strings.TrimSpace(v) == "" {
+					return in == nil || !in.Composing()
+				}
+				_, ok := check(v)
+				return !ok
+			})
+		})
 	})
 
 	// 添加清单 / 编辑清单.
