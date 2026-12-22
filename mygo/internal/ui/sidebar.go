@@ -34,6 +34,8 @@ type SidebarProps struct {
 	OnDeleteFilter func(filterID string)
 	// OnEditFilter is a filter's 编辑过滤器.
 	OnEditFilter func(filterID string)
+	// OnRenameTag is a tag's 重命名标签 (by its name, without "tag:").
+	OnRenameTag func(tag string)
 	// OnSearchFocus runs as the search field gains or loses the cursor.
 	OnSearchFocus func(on bool)
 	// OnAccount runs on a click on the foot; without it the foot only
@@ -187,7 +189,7 @@ func navItemRow(it NavItem, m *Metrics, chosen func() bool, onClick func()) mui.
 }
 
 // itemMenu is a sidebar item's context menu: a list's 编辑清单 and 删除清单,
-// a filter's 删除过滤器; nil for none.
+// a filter's 编辑过滤器 and 删除过滤器, a tag's 重命名标签; nil for none.
 func itemMenu(id string, p SidebarProps) func(*mui.Menu) {
 	if listID, ok := strings.CutPrefix(id, "list:"); ok && (p.OnEditList != nil || p.OnDeleteList != nil) {
 		return func(menu *mui.Menu) {
@@ -207,6 +209,11 @@ func itemMenu(id string, p SidebarProps) func(*mui.Menu) {
 			if p.OnDeleteFilter != nil {
 				menu.Item("删除过滤器").Danger().OnClick(func() { p.OnDeleteFilter(filterID) })
 			}
+		}
+	}
+	if tag, ok := strings.CutPrefix(id, "tag:"); ok && p.OnRenameTag != nil {
+		return func(menu *mui.Menu) {
+			menu.Item("重命名标签").OnClick(func() { p.OnRenameTag(tag) })
 		}
 	}
 	return nil

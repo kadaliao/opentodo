@@ -224,4 +224,26 @@ struct FiltersTests {
         let c = cond(.list, ["a"]).copy(values: ["b"], exclude: true)
         #expect(c == cond(.list, ["b"], exclude: true))
     }
+
+    @Test("renaming a tag updates tag conditions only, preserving exclude, noTag and unknown conditions")
+    func renamingTag() {
+        let unknown = FilterRule.parse(
+            #"{"match":"any","conditions":[{"field":"assignee","values":["工作"]},{"field":"tag","values":["","工作","公司"],"exclude":true},{"field":"keyword","values":["工作"]},{"field":"tag","values":["工作"]}]}"#
+        )
+        let renamed = unknown.renamingTag("工作", to: "公司")
+        #expect(!renamed.matchAll)
+        #expect(renamed.conditions.count == 4)
+        #expect(!renamed.conditions[0].isKnown)
+        #expect(renamed.conditions[0].toJSON().encoded() == #"{"field":"assignee","values":["工作"]}"#)
+        #expect(renamed.conditions[1] == cond(.tag, [noTag, "公司"], exclude: true))
+        #expect(renamed.conditions[2] == cond(.keyword, ["工作"]))
+        #expect(renamed.conditions[3] == cond(.tag, ["公司"]))
+
+        // A rule that doesn't name the old tag stays equal.
+        let untouched = rule([cond(.tag, [noTag, "生活"]), cond(.list, ["工作"])])
+        #expect(untouched.renamingTag("工作", to: "公司") == untouched)
+        // Same name or empty is a no-op.
+        #expect(unknown.renamingTag("工作", to: "工作") == unknown)
+        #expect(unknown.renamingTag("", to: "公司") == unknown)
+    }
 }

@@ -865,3 +865,88 @@ private func settle(_ model: AppModel) async throws {
         #expect(last.pinnedAt != nil || firstUnpinned?.id == last.id)
     }
 }
+
+// MARK: - Tag renaming and merging
+
+@Suite struct TagRenameTests {
+    @Test func renamesTagSwitchesViewMigratesPrefsAndUpdatesFilters() async throws {
+        let m = try await makeModel()
+        let filterId = try await m.repo.addFilter(
+            "工作筛",
+            FilterRule(conditions: [FilterCondition(.tag, ["工作", "财务"])]).encode()
+        )
+        try await settle(m)
+
+        m.select(.tag("工作"))
+        m.settings.setSort(.tag("工作"), .priority)
+        m.taskList.setShowsDone(false, .tag("工作"))
+
+        m.askRenameTag("工作")
+        let prompt = try #require(m.present.textPrompt)
+        #expect(prompt.title == "重命名标签" && prompt.initial == "工作")
+        #expect(prompt.isValid?("公司") == true)
+        #expect(prompt.isValid?("工作 紧急") == false)
+        #expect(prompt.note?("工作 紧急") != nil)
+        #expect(prompt.note?("财务")?.contains("财务") == true)
+
+        prompt.onSubmit(" #公司 ")
+        try await waitUntil { m.tags.contains("公司") && !m.tags.contains("工作") }
+
+        #expect(m.view == .tag("公司"))
+        #expect(m.prefs(for: .tag("公司")).sort == .priority)
+        #expect(m.prefs(for: .tag("工作")).isDefault)
+        #expect(!m.taskList.showsDone(.tag("公司")))
+        #expect(m.filterRules[filterId]?.valuesOf(.tag) == ["公司", "财务"])
+        #expect(m.notices.current == nil)
+    }
+
+    @Test func mergesTagWithNoticeKeepsTargetPrefsAndAdoptsCasing() async throws {
+        let m = try await makeModel()
+        let a = try await m.repo.addTask(title: "双标签", tags: ["work", "Home"])
+        let b = try await m.repo.addTask(title: "英文", tags: ["work"])
+        try await settle(m)
+
+        // Case-only rename of itself: allowed, no merge notice.
+        await m.renameTag("work", to: "Work")
+        try await settle(m)
+        #expect(m.task(b)?.tags == ["Work"] && m.notices.current == nil)
+
+        // Merge into existing tag differing only in case: adopts Home, deduplicates, shows notice, target prefs win.
+        m.settings.setSort(.tag("Work"), .title)
+        m.settings.setSort(.tag("Home"), .priority)
+        m.select(.tag("Work"))
+        await m.renameTag("Work", to: "home")
+        try await settle(m)
+        #expect(m.task(a)?.tags == ["Home"])
+        #expect(m.task(b)?.tags == ["Home"])
+        #expect(m.view == .tag("Home"))
+        #expect(m.prefs(for: .tag("Home")).sort == .priority)
+        #expect(m.prefs(for: .tag("Work")).isDefault)
+        #expect(m.notices.current?.text == "已将“Work”合并到“Home”")
+
+        // Unchanged and invalid inputs do nothing.
+        m.notices.dismiss()
+        await m.renameTag("Home", to: "Home")
+        await m.renameTag("Home", to: "a b")
+        await m.renameTag("Home", to: "   ")
+        try await settle(m)
+        #expect(m.task(b)?.tags == ["Home"] && m.notices.current == nil)
+    }
+
+    @Test func updatesPhonePathWithoutPushingFromRoot() async throws {
+        let root = try await makeModel(width: .compact)
+        #expect(root.phonePath.isEmpty)
+        await root.renameTag("工作", to: "公司")
+        try await settle(root)
+        #expect(root.phonePath.isEmpty)
+
+        let pushed = try await makeModel(width: .compact)
+        pushed.select(.tag("工作"))
+        pushed.open(taskId: "report")
+        #expect(pushed.phonePath == [.view(.tag("工作")), .task("report")])
+        await pushed.renameTag("工作", to: "公司")
+        try await settle(pushed)
+        #expect(pushed.view == .tag("公司"))
+        #expect(pushed.phonePath == [.view(.tag("公司")), .task("report")])
+    }
+}

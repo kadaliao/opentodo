@@ -270,6 +270,7 @@ func (st *shellState) sidebarProps(m *Metrics, onChoose func()) SidebarProps {
 		OnDeleteFilter: st.d.AskDeleteFilter(),
 		OnAddFilter:    st.d.AddFilter(),
 		OnEditFilter:   st.d.EditFilter(),
+		OnRenameTag:    st.d.AskRenameTag(),
 		OnSearchFocus: func(on bool) {
 			if on {
 				st.searchOpen.Set(true)

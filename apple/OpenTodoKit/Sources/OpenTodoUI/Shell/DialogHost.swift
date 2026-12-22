@@ -86,18 +86,29 @@ private struct TextPromptSheet: View {
         Array(tagSuggestions(request.suggestions, typed: text).prefix(Self.shown))
     }
 
+    private func canSubmit(_ value: String) -> Bool {
+        if let isValid = request.isValid { return isValid(value) }
+        return !value.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                // macOS puts a form field's title beside it and leaves the
-                // field blank; hidden, the field takes the row and shows
-                // the placeholder.
-                TextField(request.placeholder, text: $text, prompt: Text(request.placeholder))
-                    .labelsHidden()
-                    .focused($focused)
-                    .onSubmit { submit(highlighted.flatMap { matches.indices.contains($0) ? matches[$0] : nil } ?? text) }
-                    .onKeyPress(.downArrow) { move(1) }
-                    .onKeyPress(.upArrow) { move(-1) }
+                Section {
+                    // macOS puts a form field's title beside it and leaves the
+                    // field blank; hidden, the field takes the row and shows
+                    // the placeholder.
+                    TextField(request.placeholder, text: $text, prompt: Text(request.placeholder))
+                        .labelsHidden()
+                        .focused($focused)
+                        .onSubmit { submit(highlighted.flatMap { matches.indices.contains($0) ? matches[$0] : nil } ?? text) }
+                        .onKeyPress(.downArrow) { move(1) }
+                        .onKeyPress(.upArrow) { move(-1) }
+                } footer: {
+                    if let note = request.note?(text) {
+                        Text(note).uiDefaultFont(.subheadline)
+                    }
+                }
                 if !request.suggestions.isEmpty { suggestionsSection }
             }
             .formStyle(.grouped)
@@ -109,7 +120,7 @@ private struct TextPromptSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(request.action) { submit(text) }
-                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(!canSubmit(text))
                 }
             }
         }
@@ -165,7 +176,7 @@ private struct TextPromptSheet: View {
     }
 
     private func submit(_ value: String) {
-        guard !value.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard canSubmit(value) else { return }
         dismiss()
         request.onSubmit(value)
     }
