@@ -249,7 +249,7 @@ cd .. && mygo/scripts/release.sh --dry-run     # 打全部安装包，不发布�
 
 ## 4. 数据
 
-- 表结构和 Swift 版的 `Schema.swift` 一字不差（schema 8），`PRAGMA user_version` 一样。以后加表加列：两边一起加，版本加一、写迁移。
+- 表结构和 Swift 版的 `Schema.swift` 一字不差（schema 9，含效率模块与任务附件），`PRAGMA user_version` 一样。附件文件按内容哈希存在数据库旁的 `attachments/` 目录，退出登录时清空。以后加表加列：两边一起加，版本加一、写迁移。
 - 要同步的字段改动，三个 codec 都要改：Swift（`Codec.swift`）、Flutter（`codec.dart`）、这里（`internal/data/codec.go`），读的一侧给默认值。
 - 同步引擎先应用拉回的记录，再标记推送成功，顺序不能反。
 - 数据库文件是应用数据目录里的 `opentodo.sqlite`（`data.FileName`）。目录是 MyGo 的 `PathUserData`：系统给每个用户的配置目录下、以应用名（`mygo.json` 的 `name`，`OpenTodo`）命名的文件夹，Windows 是 `%AppData%\OpenTodo`，Linux 上库不放在这里，放在 `$XDG_DATA_HOME/OpenTodo`（默认 `~/.local/share/OpenTodo`，`datadir.go`），`PathUserData`（`~/.config/OpenTodo`）只留 MyGo 的窗口位置和日志；以前放在配置目录里的库（连 `-wal`、`-shm`）第一次启动时搬过去，新位置已经有库就不动。在 Mac 上开发时是 `~/Library/Application Support/OpenTodo`。Swift 版的库在沙盒容器或 App Group 里，碰不到。
