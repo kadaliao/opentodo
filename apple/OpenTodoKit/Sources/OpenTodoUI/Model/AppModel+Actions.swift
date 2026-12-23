@@ -126,6 +126,49 @@ extension AppModel {
         }
     }
 
+    /// Asks for a new name for `tag`. Naming another existing tag (ignoring
+    /// case) merges both into that tag.
+    public func askRenameTag(_ tag: String) {
+        present.textPrompt = TextPromptRequest(
+            title: "重命名标签",
+            placeholder: "标签名称",
+            initial: tag,
+            note: { [self] text in
+                switch resolveTagRename(text, from: tag, known: self.tags) {
+                case .invalid:
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return trimmed.isEmpty || trimmed == "#" ? nil : "标签名不能包含空格、逗号、顿号、分号或 #"
+                case .rename(let target, merged: true):
+                    return "将合并到已有标签“\(target)”，合并后无法撤销。"
+                case .unchanged, .rename(_, merged: false):
+                    return nil
+                }
+            },
+            isValid: { [self] text in resolveTagRename(text, from: tag, known: self.tags) != .invalid }
+        ) { [self] text in
+            run { await self.renameTag(tag, to: text) }
+        }
+    }
+
+    /// Renames `old` to `typed` (or merges it into an existing tag), updating
+    /// local view settings, the current view (and phone path) and showing a
+    /// note on merge.
+    public func renameTag(_ old: String, to typed: String) async {
+        guard case .rename(let new, let merged) = resolveTagRename(typed, from: old, known: tags) else { return }
+        var succeeded = false
+        await attempt {
+            try await repo.renameTag(old, to: new)
+            succeeded = true
+        }
+        guard succeeded else { return }
+        settings.renameTag(old, to: new)
+        taskList.renameTag(old, to: new, merged: merged)
+        replaceTagView(old, with: new)
+        if merged {
+            notices.show("已将“\(old)”合并到“\(new)”")
+        }
+    }
+
     /// 创建副本: the same task with its notes and subtasks, open beside it.
     @discardableResult
     public func duplicate(_ task: TodoTask) async -> String? {

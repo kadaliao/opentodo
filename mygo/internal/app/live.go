@@ -393,6 +393,8 @@ func (l *Live) Model() *ui.Model {
 		SetList:          l.setList,
 		AddTag:           l.addTag,
 		RemoveTag:        l.removeTag,
+		RenameTag:        l.renameTag,
+		CheckRenameTag:   l.checkRenameTag,
 
 		EditSchedule: l.editSchedule,
 		ScheduleOf:   l.scheduleOfTask,

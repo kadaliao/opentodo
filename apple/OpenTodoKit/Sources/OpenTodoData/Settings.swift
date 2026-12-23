@@ -431,6 +431,36 @@ public final class LocalSettings {
         save { try ViewPrefs.saveAll(all, to: database) }
     }
 
+    /// Moves `tag:<old>`'s view prefs to `tag:<new>` after renaming a tag,
+    /// and updates any matrix quadrant rules referencing `old`. When
+    /// `tag:<new>` already has prefs (merging into an existing tag), its
+    /// prefs win and the old key is removed.
+    public func renameTag(_ old: String, to new: String) {
+        guard !old.isEmpty, !new.isEmpty, old != new else { return }
+        let oldKey = viewPrefsKey(.tag(old))
+        let newKey = viewPrefsKey(.tag(new))
+        if let prefs = viewPrefs[oldKey] {
+            var all = viewPrefs
+            all.removeValue(forKey: oldKey)
+            if all[newKey] == nil && !prefs.isDefault {
+                all[newKey] = prefs
+            }
+            viewPrefs = all
+            save { try ViewPrefs.saveAll(all, to: database) }
+        }
+        var matrix = matrixPrefs
+        var matrixChanged = false
+        for i in matrix.quadrants.indices {
+            let rule = matrix.quadrants[i].filterRule
+            let next = rule.renamingTag(old, to: new)
+            if next != rule {
+                matrix.quadrants[i].rule = next.encode()
+                matrixChanged = true
+            }
+        }
+        if matrixChanged { setMatrixPrefs(matrix) }
+    }
+
     // MARK: Timeline and calendar
 
     public func setTimelinePrefs(_ prefs: TimelinePrefs) {

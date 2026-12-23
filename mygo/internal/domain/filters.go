@@ -401,6 +401,31 @@ func (r FilterRule) Tidy() FilterRule {
 	return r.Copy(None[bool](), Some(kept))
 }
 
+// RenamingTag replaces old with new in every tag condition's values,
+// keeping position and deduplicating. Leaves Exclude, NoTag (`""`), other
+// fields and unknown conditions as they are.
+func (r FilterRule) RenamingTag(old, new string) FilterRule {
+	if old == "" || new == "" || old == new {
+		return r
+	}
+	changed := false
+	next := make([]FilterCondition, len(r.Conditions))
+	for i, c := range r.Conditions {
+		if c.Field == Some(FilterFieldTag) {
+			values := ReplaceTag(c.Values, old, new)
+			if !slices.Equal(values, c.Values) {
+				changed = true
+				c = c.Copy(None[FilterField](), Some(values), None[bool]())
+			}
+		}
+		next[i] = c
+	}
+	if !changed {
+		return r
+	}
+	return r.Copy(None[bool](), Some(next))
+}
+
 // Matcher returns a test for tasks as of now. Trashed tasks never match.
 func (r FilterRule) Matcher(now LocalDateTime) func(Task) bool {
 	var tests []func(Task) bool

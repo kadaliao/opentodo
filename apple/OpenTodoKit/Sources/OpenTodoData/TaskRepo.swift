@@ -364,6 +364,41 @@ public final class TaskRepo: Sendable {
         try await updateTask(id) { $0.tags = tags }
     }
 
+    /// Renames `old` to `new` across every non-deleted task (including
+    /// completed and trashed ones) and every saved filter whose rule names
+    /// it, in one transaction. When `new` is already in use, tasks and
+    /// filter conditions with both end up with it once (merging the two
+    /// tags). Only rows that actually change get a new `updatedAt` and
+    /// `dirty = true`.
+    public func renameTag(_ old: String, to new: String) async throws {
+        guard !old.isEmpty, !new.isEmpty, old != new else { return }
+        try await write { try self.renameTag($0, old, to: new) }
+    }
+
+    func renameTag(_ db: Database, _ old: String, to new: String) throws {
+        guard !old.isEmpty, !new.isEmpty, old != new else { return }
+        let now = self.now
+        let tasks = try TodoTask.fetchAll(db, sql: "SELECT * FROM tasks WHERE deleted_at IS NULL AND tags != '[]'")
+        for var t in tasks {
+            let next = replacingTag(t.tags, old, with: new)
+            if next == t.tags { continue }
+            t.tags = next
+            t.updatedAt = now
+            t.dirty = true
+            try t.update(db)
+        }
+        let filters = try TaskFilter.fetchAll(db, sql: "SELECT * FROM task_filters WHERE deleted_at IS NULL")
+        for var f in filters {
+            let rule = FilterRule.parse(f.rule)
+            let next = rule.renamingTag(old, to: new)
+            if next == rule { continue }
+            f.rule = next.encode()
+            f.updatedAt = now
+            f.dirty = true
+            try f.update(db)
+        }
+    }
+
     // MARK: Completing and repeating
 
     /// Ticks a task off or back on. A repeating task isn't closed: it moves

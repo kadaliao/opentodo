@@ -612,6 +612,60 @@ func (r *TaskRepo) SetTags(ctx context.Context, id string, tags []string) error 
 	return r.UpdateTask(ctx, id, func(t *domain.Task) { t.Tags = tags })
 }
 
+// RenameTag renames old to new across every non-deleted task (including
+// completed and trashed ones) and every saved filter whose rule names it,
+// in one transaction. When new is already in use, tasks and filter
+// conditions with both end up with it once (merging the two tags). Only
+// rows that actually change get a new UpdatedAt and Dirty = true.
+func (r *TaskRepo) RenameTag(ctx context.Context, old, new string) error {
+	if old == "" || new == "" || old == new {
+		return nil
+	}
+	return r.write(ctx, func(w TaskTx) error { return w.RenameTag(old, new) })
+}
+
+// RenameTag is TaskRepo.RenameTag inside a transaction.
+func (w TaskTx) RenameTag(old, new string) error {
+	if old == "" || new == "" || old == new {
+		return nil
+	}
+	now := w.r.nowMs()
+	tasks, err := TaskTable.Fetch(w.ctx, w.tx, "WHERE deleted_at IS NULL AND tags != '[]'")
+	if err != nil {
+		return err
+	}
+	for _, t := range tasks {
+		next := domain.ReplaceTag(t.Tags, old, new)
+		if slices.Equal(next, t.Tags) {
+			continue
+		}
+		t.Tags = next
+		t.UpdatedAt = now
+		t.Dirty = true
+		if err := TaskTable.Update(w.ctx, w.tx, t); err != nil {
+			return err
+		}
+	}
+	filters, err := TaskFilterTable.Fetch(w.ctx, w.tx, "WHERE deleted_at IS NULL")
+	if err != nil {
+		return err
+	}
+	for _, f := range filters {
+		rule := domain.ParseFilterRule(f.Rule)
+		next := rule.RenamingTag(old, new)
+		if next.Equal(rule) {
+			continue
+		}
+		f.Rule = next.Encode()
+		f.UpdatedAt = now
+		f.Dirty = true
+		if err := TaskFilterTable.Update(w.ctx, w.tx, f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // MARK: Completing and repeating
 
 // SetCompleted ticks a task off or back on. A repeating task isn't closed:
