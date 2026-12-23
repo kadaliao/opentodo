@@ -187,6 +187,11 @@ func (fv *focusView) ring() {
 					return t
 				}
 				return "选择任务"
+			}).Tooltip(func() string {
+				if task() != "" {
+					return "更换任务"
+				}
+				return ""
 			}).OnClick(func() { fv.picking.Set(true) }).
 				Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5), s.Padding(6, 12), s.Radius(999), s.MaxWidth(200),
 					s.Background(s.Hex("#8E8E93").Alpha(0.12)), s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(0.6))).
@@ -210,6 +215,9 @@ func (fv *focusView) ring() {
 							}
 							return TextPrimary
 						}))
+					mui.Show(func() bool { return task() != "" }, func() {
+						Icon("chevron-down", fv.m.SmallIcon, TextSecondary)
+					})
 				})
 		})
 	})

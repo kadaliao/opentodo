@@ -12,9 +12,12 @@
 // Change).
 //
 // It also watches the task the timer is on. Deleted (moved to the trash,
-// deleted for good, or gone with the data), the timer lets go of it: what
-// runs goes on with no task, and the next focus doesn't start on a task
-// that isn't there. (A finished task stays: the focus was for it.)
+// deleted for good, or gone with the data), the timer lets go of it at
+// once: what runs goes on with no task, and the next focus doesn't start on
+// a task that isn't there. Finished (done or won't-do), it stays while a
+// focus stretch is underway (focusing or paused) so that stretch is still
+// recorded against it, and is let go once idle or resting (a repeating task
+// stays open after one occurrence, so it stays).
 //
 //	store := data.NewFocusTimerStore(eff, nil, data.FocusTimerStoreOptions{ScheduleEnd: book, OnStretchEnded: chime})
 //	defer store.Close()
@@ -252,7 +255,7 @@ func NewFocusTimerStore(repo *EfficiencyRepo, settings FocusTimerSettings, opts 
 	go s.watchLoop()
 	s.catchUp(false)
 	s.runTicker()
-	s.watchTask()
+	s.watchTask(false)
 	return s
 }
 
@@ -301,6 +304,7 @@ func (s *FocusTimerStore) Update(t domain.FocusTimer) {
 func (s *FocusTimerStore) Change(change func(t *domain.FocusTimer)) {
 	s.mu.Lock()
 	t := s.timer
+	wasPhase := t.Phase()
 	change(&t)
 	if t == s.timer {
 		s.mu.Unlock()
@@ -308,10 +312,11 @@ func (s *FocusTimerStore) Change(change func(t *domain.FocusTimer)) {
 	}
 	s.timer = t
 	s.version++
+	phaseChanged := t.Phase() != wasPhase
 	s.mu.Unlock()
 	s.passOn()
 	s.runTicker()
-	s.watchTask()
+	s.watchTask(phaseChanged)
 }
 
 // SetSettings saves new lengths, which an idle timer takes at once (a
@@ -334,10 +339,55 @@ func (s *FocusTimerStore) CatchUp() []domain.FocusSession { return s.catchUp(tru
 
 func (s *FocusTimerStore) catchUp(tell bool) []domain.FocusSession {
 	now := s.NowMillis()
+	// Peek whether a running stretch on a task has run out; read its status
+	// outside the lock so a finished task is dropped right after the
+	// stretch (before a break or any auto-started next pomodoro) and a gone
+	// task is dropped before ticking.
+	s.mu.Lock()
+	var peekID string
+	if !s.closed {
+		if id, ok := s.timer.TaskID.Get(); ok {
+			if end, ok := s.timer.EndsAt(now).Get(); ok && end <= now {
+				peekID = id
+			}
+		}
+	}
+	s.mu.Unlock()
+	var taskState watchedTaskState
+	if peekID != "" {
+		state, err := s.readTaskState(peekID)
+		if err != nil {
+			s.report(err)
+		} else {
+			taskState = state
+		}
+	}
+
 	s.mu.Lock()
 	t := s.timer
 	was := t.Phase()
-	recorded := t.Tick(now)
+	var recorded []domain.FocusSession
+	if peekID != "" && t.TaskID == domain.Some(peekID) && taskState != watchedTaskOpen {
+		if end, ok := t.EndsAt(now).Get(); ok && end <= now {
+			if shouldDropTask(taskState, t.Phase()) {
+				t.TaskID = domain.None[string]()
+				recorded = t.Tick(now)
+			} else {
+				// Focusing on a finished task: let this pomodoro finish and
+				// record against it, then drop the task before any break or
+				// auto-started next pomodoro.
+				recorded = t.Tick(end)
+				if shouldDropTask(taskState, t.Phase()) {
+					t.TaskID = domain.None[string]()
+				}
+				recorded = append(recorded, t.Tick(now)...)
+			}
+		} else {
+			recorded = t.Tick(now)
+		}
+	} else {
+		recorded = t.Tick(now)
+	}
 	// A break that ran out records nothing but still moves the timer on (to
 	// idle, or to the next focus with AutoStartNext): kept too.
 	if t == s.timer {
@@ -358,6 +408,7 @@ func (s *FocusTimerStore) catchUp(tell bool) []domain.FocusSession {
 		}
 	}
 	s.passOn()
+	s.watchTask(true)
 	if ended, ok := stretchEnded(was, t, len(recorded) > 0).Get(); tell && ok && s.onStretchEnded != nil {
 		s.onStretchEnded(ended)
 	}
@@ -473,13 +524,40 @@ func (s *FocusTimerStore) tick(ticks <-chan time.Time, stop func()) {
 	}
 }
 
-// watchTask watches the task the timer is on (again when it's another):
-// once it is in the trash or deleted, the timer has no task. The first look
-// is now, so a task that is gone already is let go of before this returns.
-func (s *FocusTimerStore) watchTask() {
+// watchedTaskState is what a watched task is to the focus timer: still open
+// (kept), finished (done or won't-do: kept while a focus stretch is
+// underway, let go once idle or resting), or gone (trashed, deleted, or
+// missing: let go at once).
+type watchedTaskState int
+
+const (
+	watchedTaskOpen watchedTaskState = iota
+	watchedTaskFinished
+	watchedTaskGone
+)
+
+func keepsFinishedTask(phase domain.FocusPhase) bool {
+	return phase.Kind == domain.FocusFocusing || phase.Kind == domain.FocusPaused
+}
+
+func shouldDropTask(state watchedTaskState, phase domain.FocusPhase) bool {
+	switch state {
+	case watchedTaskFinished:
+		return !keepsFinishedTask(phase)
+	case watchedTaskGone:
+		return true
+	}
+	return false
+}
+
+// watchTask watches the task the timer is on (again when it's another, or
+// when recheck is set after a phase change): once it is gone, or finished
+// with no focus underway, the timer has no task. The check is now, so such
+// a task is let go of before this returns.
+func (s *FocusTimerStore) watchTask(recheck bool) {
 	s.mu.Lock()
 	id := s.timer.TaskID
-	if s.closed || id == s.watched {
+	if s.closed || (!recheck && id == s.watched) {
 		s.mu.Unlock()
 		return
 	}
@@ -520,26 +598,40 @@ func (s *FocusTimerStore) watchLoop() {
 	}
 }
 
-// checkTask lets go of task id if it's in the trash, deleted or not there.
-func (s *FocusTimerStore) checkTask(id string) {
+func (s *FocusTimerStore) readTaskState(id string) (watchedTaskState, error) {
 	ctx := context.Background()
-	var there int64
+	var raw int
 	err := s.repo.DB().Read(ctx, func(tx Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT trashed_at IS NULL AND deleted_at IS NULL FROM tasks WHERE id = ?", id).Scan(&there)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		return err
+		return tx.QueryRowContext(ctx,
+			"SELECT status FROM tasks WHERE id = ? AND trashed_at IS NULL AND deleted_at IS NULL",
+			id).Scan(&raw)
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return watchedTaskGone, nil
+	}
+	if err != nil {
+		return watchedTaskOpen, err
+	}
+	if domain.TaskStatusOf(raw) != domain.TaskStatusOpen {
+		return watchedTaskFinished, nil
+	}
+	return watchedTaskOpen, nil
+}
+
+// checkTask lets go of task id if it's gone (in the trash, deleted or not
+// there), or if it's finished (done or won't-do) and no focus stretch is
+// underway.
+func (s *FocusTimerStore) checkTask(id string) {
+	state, err := s.readTaskState(id)
 	if err != nil {
 		s.report(err)
 		return
 	}
-	if there != 0 {
+	if state == watchedTaskOpen {
 		return
 	}
 	s.Change(func(t *domain.FocusTimer) {
-		if t.TaskID == domain.Some(id) {
+		if t.TaskID == domain.Some(id) && shouldDropTask(state, t.Phase()) {
 			t.TaskID = domain.None[string]()
 		}
 	})

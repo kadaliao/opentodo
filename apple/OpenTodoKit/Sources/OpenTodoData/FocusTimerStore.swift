@@ -10,9 +10,12 @@
 // show `timer` and hand changes in with `update(_:)`.
 //
 // It also watches the task the timer is on. Deleted (moved to the trash,
-// deleted for good, or gone with the data), the timer lets go of it: what
-// runs goes on with no task, and the next focus doesn't start on a task
-// that isn't there. (A finished task stays: the focus was for it.)
+// deleted for good, or gone with the data), the timer lets go of it at
+// once: what runs goes on with no task, and the next focus doesn't start on
+// a task that isn't there. Finished (done or won't-do), it stays while a
+// focus stretch is underway (focusing or paused) so that stretch is still
+// recorded against it, and is let go once idle or resting (a repeating task
+// stays open after one occurrence, so it stays).
 //
 //     services.focusTimer.update(t)        // after start / pause / abandon …
 //     services.focusTimer.timer            // what to show
@@ -44,9 +47,11 @@ public final class FocusTimerStore {
     @ObservationIgnored public var onError: (@MainActor (any Error) -> Void)?
     /// How often a running timer is looked at.
     @ObservationIgnored private let interval: Duration
-    /// The watch on the timer's task, and which task that is.
+    /// The watch on the timer's task, which task that is, and its last
+    /// observed state.
     @ObservationIgnored private var taskWatch: ObservationHandle?
     @ObservationIgnored private var watchedTask: String?
+    @ObservationIgnored private var watchedTaskState: WatchedTaskState = .open
 
     public init(settings: LocalSettings, repo: EfficiencyRepo, clock: @escaping @Sendable () -> Date = { Date() },
                 interval: Duration = .seconds(1)) {
@@ -68,6 +73,11 @@ public final class FocusTimerStore {
     /// booked. Sessions the change produced (an abandon, a stopwatch's end)
     /// are the caller's to save.
     public func update(_ t: FocusTimer) {
+        guard t != timer else { return }
+        var t = t
+        if let id = t.taskId, shouldDropTask(readTaskState(id), phase: t.phase) {
+            t.taskId = nil
+        }
         guard t != timer else { return }
         timer = t
         settings.setFocusTimer(t)
@@ -94,7 +104,30 @@ public final class FocusTimerStore {
         let now = nowMillis
         let was = t.phase
         let due = t.endsAt(at: now)
-        let recorded = t.tick(at: now)
+        var recorded: [FocusSession] = []
+        if let id = t.taskId, let end = due, end <= now {
+            let state = readTaskState(id)
+            if state != .open {
+                if shouldDropTask(state, phase: t.phase) {
+                    t.taskId = nil
+                    recorded = t.tick(at: now)
+                } else {
+                    // Focusing on a finished task: let this pomodoro finish and
+                    // record against it, then drop the task before any break or
+                    // auto-started next pomodoro.
+                    recorded = t.tick(at: end)
+                    if shouldDropTask(state, phase: t.phase) { t.taskId = nil }
+                    recorded += t.tick(at: now)
+                }
+            } else {
+                recorded = t.tick(at: now)
+            }
+        } else {
+            recorded = t.tick(at: now)
+        }
+        if let id = t.taskId, id == watchedTask, shouldDropTask(watchedTaskState, phase: t.phase) {
+            t.taskId = nil
+        }
         // A break that ran out records nothing but still moves the timer on
         // (to idle, or to the next focus with `autoStartNext`): kept too.
         guard t != timer else { return [] }
@@ -116,6 +149,7 @@ public final class FocusTimerStore {
         // Nothing runs after a break that ran out: its notification is due
         // now, so it's left alone.
         if !recorded.isEmpty || t.isRunning { bookEnd() }
+        watchTask()
         return recorded
     }
 
@@ -127,24 +161,32 @@ public final class FocusTimerStore {
         scheduleEnd(end, focusEndMessage(timer), sound)
     }
 
+    private func readTaskState(_ id: String) -> WatchedTaskState {
+        (try? repo.database.writer.read { try fetchWatchedTaskState($0, id: id) }) ?? .open
+    }
+
     /// Watches the task the timer is on (again when it's another): once it
-    /// is in the trash or deleted, the timer has no task.
+    /// is gone (in the trash or deleted), or finished with no focus
+    /// underway, the timer has no task.
     private func watchTask() {
         let id = timer.taskId
         guard id != watchedTask else { return }
         watchedTask = id
+        watchedTaskState = .open
         taskWatch = nil
         guard let id else { return }
         let handle = repo.database.observe { db in
-            try Bool.fetchOne(db, sql: "SELECT trashed_at IS NULL AND deleted_at IS NULL FROM tasks WHERE id = ?", arguments: [id]) ?? false
-        }.start { [weak self] there in
-            guard let self, !there, self.timer.taskId == id else { return }
+            try fetchWatchedTaskState(db, id: id)
+        }.start { [weak self] state in
+            guard let self, self.timer.taskId == id else { return }
+            self.watchedTaskState = state
+            guard shouldDropTask(state, phase: self.timer.phase) else { return }
             var t = self.timer
             t.taskId = nil
             self.update(t)
         }
         // The first answer comes before `start` returns: if the task was
-        // gone already there's nothing left to watch.
+        // dropped already there's nothing left to watch.
         if timer.taskId == id { taskWatch = handle }
     }
 
@@ -158,6 +200,39 @@ public final class FocusTimerStore {
             }
             self?.ticker = nil
         }
+    }
+}
+
+/// What a watched task is to the focus timer: still open (kept), finished
+/// (done or won't-do: kept while a focus stretch is underway, let go once
+/// idle or resting), or gone (trashed, deleted, or missing: let go at once).
+private enum WatchedTaskState: Sendable, Equatable {
+    case open
+    case finished
+    case gone
+}
+
+private func fetchWatchedTaskState(_ db: Database, id: String) throws -> WatchedTaskState {
+    guard let raw = try Int.fetchOne(
+        db,
+        sql: "SELECT status FROM tasks WHERE id = ? AND trashed_at IS NULL AND deleted_at IS NULL",
+        arguments: [id]
+    ) else { return .gone }
+    return (TaskStatus(rawValue: raw) ?? .open) == .open ? .open : .finished
+}
+
+private func keepsFinishedTask(_ phase: FocusPhase) -> Bool {
+    switch phase {
+    case .focusing, .paused: true
+    case .idle, .resting: false
+    }
+}
+
+private func shouldDropTask(_ state: WatchedTaskState, phase: FocusPhase) -> Bool {
+    switch state {
+    case .open: false
+    case .finished: !keepsFinishedTask(phase)
+    case .gone: true
     }
 }
 

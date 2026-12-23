@@ -908,11 +908,17 @@ func TestFocusPickerAndRecords(t *testing.T) {
 		t.Errorf("timer on %v", f.focusTimer().TaskID)
 	}
 	f.has("写周报")
+	if btn, ok := f.tt.AccessByRole(mui.RoleButton, "写周报"); !ok || btn.Description != "更换任务" {
+		t.Errorf("task button = %+v (ok=%v), want Description 更换任务", btn, ok)
+	}
 	// 不关联任务.
 	f.click("写周报")
 	f.click("不关联任务")
 	if f.focusTimer().TaskID.OK {
 		t.Error("still on a task")
+	}
+	if btn, ok := f.tt.AccessByRole(mui.RoleButton, "选择任务"); !ok || btn.Description != "" {
+		t.Errorf("empty task button = %+v (ok=%v), want empty Description", btn, ok)
 	}
 
 	// 专注记录: 补记 one, delete it, 撤销.

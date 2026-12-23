@@ -380,16 +380,26 @@ struct FocusRing: View {
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
                 Button(action: onTask) {
-                    Label(taskTitle ?? "选择任务", systemImage: taskTitle == nil ? "plus.circle" : "checklist")
-                        .uiFont(.subheadline)
-                        .lineLimit(1)
-                        .padding(.horizontal, 12 * s)
-                        .padding(.vertical, 6 * s)
-                        .background(Color.secondary.opacity(0.12), in: .capsule)
+                    HStack(spacing: 5 * s) {
+                        Label(taskTitle ?? "选择任务", systemImage: taskTitle == nil ? "plus.circle" : "checklist")
+                            .lineLimit(1)
+                        if taskTitle != nil {
+                            Image(systemName: "chevron.down")
+                                .uiFont(.caption2, weight: .semibold)
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .uiFont(.subheadline)
+                    .padding(.horizontal, 12 * s)
+                    .padding(.vertical, 6 * s)
+                    .background(Color.secondary.opacity(0.12), in: .capsule)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(taskTitle == nil ? .secondary : .primary)
                 .frame(maxWidth: 200 * s)
+                .accessibilityHint(taskTitle == nil ? "" : "更换任务")
+                .help(taskTitle == nil ? "" : "更换任务")
             }
             .padding(36 * s)
         }

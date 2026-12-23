@@ -270,19 +270,162 @@ func TestEfficiencyFocusDeletedTask(t *testing.T) {
 	must(t, f.tasks.PurgeTask(ctx, "okr"))
 	eventually(t, "let go of the deleted task", func() bool { return !store.Timer().TaskID.OK })
 
-	// A finished task stays: the focus was for it.
+	// Idle, a finished task is let go of at once.
 	tm = store.Timer()
 	tm.TaskID = some("slides")
 	store.Update(tm)
 	setCompleted(t, f.tasks, "slides", true)
-	settle(t, store)
-	expectEqual(t, store.Timer().TaskID, some("slides"))
+	eventually(t, "let go of the finished task while idle", func() bool { return !store.Timer().TaskID.OK })
+	eventually(t, "saved without finished task", func() bool { s := f.saved(t); return s.OK && !s.V.TaskID.OK })
 
 	// A task that isn't there at all (the data was cleared): let go of at
 	// once.
 	tm.TaskID = some("nothing")
 	store.Update(tm)
 	expectEqual(t, store.Timer().TaskID, domain.None[string]())
+}
+
+// EfficiencyFocusIntegrationTests: "a finished task stays until the focus ends"
+func TestEfficiencyFocusFinishedTask(t *testing.T) {
+	f := newTimerFixture(t)
+	store := f.store(t, FocusTimerStoreOptions{})
+
+	// Finished while focusing: stays through pause and resume, is recorded
+	// on the session, and is let go once the pomodoro runs out.
+	startOn(store, "report")
+	setCompleted(t, f.tasks, "report", true)
+	settle(t, store)
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusFocusing && store.Timer().TaskID == some("report"), "kept while focusing")
+	store.Change(func(tm *domain.FocusTimer) { tm.Pause(f.ms(5)) })
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusPaused && store.Timer().TaskID == some("report"), "kept while paused")
+	store.Change(func(tm *domain.FocusTimer) { tm.Resume(f.ms(10)) })
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusFocusing && store.Timer().TaskID == some("report"), "kept on resume")
+	f.clock.advance(31 * time.Minute)
+	expectEqual(t, len(store.CatchUp()), 1)
+	rows := focusSessionsOf(t, f.db)
+	expectTrue(t, len(rows) == 1 && rows[0].TaskID == some("report") && rows[0].IsPomodoro(), "session recorded on report")
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusIdle && store.Timer().UpNext() == domain.FocusStepShortBreak && !store.Timer().TaskID.OK,
+		"cleared after pomodoro ran out")
+	expectTrue(t, f.saved(t).OK && !f.saved(t).V.TaskID.OK, "saved without task")
+
+	// Abandoned after the task was finished: let go at once.
+	startOn(store, "okr")
+	setCompleted(t, f.tasks, "okr", true)
+	settle(t, store)
+	expectEqual(t, store.Timer().TaskID, some("okr"))
+	store.Change(func(tm *domain.FocusTimer) { tm.Abandon(store.NowMillis()) })
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusIdle && !store.Timer().TaskID.OK, "cleared on abandon")
+	expectTrue(t, f.saved(t).OK && !f.saved(t).V.TaskID.OK, "saved without task on abandon")
+
+	// Won't-do while idle is let go at once too.
+	wontID := addTask(t, f.tasks, AddTaskArgs{Title: "不做这个"})
+	store.Change(func(tm *domain.FocusTimer) { tm.TaskID = some(wontID) })
+	expectEqual(t, store.Timer().TaskID, some(wontID))
+	must(t, f.tasks.UpdateTask(ctx, wontID, func(x *domain.Task) { x.Status = domain.TaskStatusWontDo }))
+	eventually(t, "let go of wont-do task", func() bool { return !store.Timer().TaskID.OK })
+
+	// Finished during a break: let go at once.
+	restID := addTask(t, f.tasks, AddTaskArgs{Title: "休息前完成"})
+	startOn(store, restID)
+	f.clock.advance(26 * time.Minute)
+	store.CatchUp()
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusIdle && store.Timer().UpNext() == domain.FocusStepShortBreak && store.Timer().TaskID == some(restID),
+		"open task stays when waiting for break")
+	store.Change(func(tm *domain.FocusTimer) { tm.StartBreak(store.NowMillis()) })
+	expectTrue(t, store.Timer().Phase() == domain.RestingPhase(domain.FocusStepShortBreak) && store.Timer().TaskID == some(restID), "on break")
+	setCompleted(t, f.tasks, restID, true)
+	eventually(t, "let go of finished task during break", func() bool { return !store.Timer().TaskID.OK })
+	store.Change(func(tm *domain.FocusTimer) { tm.SkipBreak(store.NowMillis()) })
+
+	// Finished while focusing, then trashed: let go at once.
+	trashID := addTask(t, f.tasks, AddTaskArgs{Title: "完成后进垃圾桶"})
+	startOn(store, trashID)
+	setCompleted(t, f.tasks, trashID, true)
+	settle(t, store)
+	expectEqual(t, store.Timer().TaskID, some(trashID))
+	must(t, f.tasks.TrashTask(ctx, trashID))
+	eventually(t, "let go of trashed finished task", func() bool { return !store.Timer().TaskID.OK })
+	store.Change(func(tm *domain.FocusTimer) { tm.Abandon(store.NowMillis()) })
+
+	// A repeating task stays open after one occurrence: it stays on the timer.
+	today := domain.DayIn(f.clock.Now(), time.Local)
+	dailyID := addTask(t, f.tasks, AddTaskArgs{Title: "每天背单词", DueDate: some(today), RepeatRule: some("FREQ=DAILY")})
+	store.Change(func(tm *domain.FocusTimer) { tm.TaskID = some(dailyID) })
+	expectTrue(t, setCompleted(t, f.tasks, dailyID, true).OK, "repeating task moved on")
+	settle(t, store)
+	expectEqual(t, store.Timer().TaskID, some(dailyID))
+}
+
+// EfficiencyFocusIntegrationTests: "auto start next drops a finished task before the next pomodoro"
+func TestEfficiencyFocusAutoStartDropsFinishedTask(t *testing.T) {
+	f := newTimerFixture(t)
+	fs := domain.StandardFocusSettings()
+	fs.AutoStartNext = true
+	store := f.store(t, FocusTimerStoreOptions{})
+	store.SetSettings(fs)
+
+	// Step by step: pomodoro runs out -> resting has no task -> next pomodoro has no task.
+	startOn(store, "report")
+	setCompleted(t, f.tasks, "report", true)
+	settle(t, store)
+	f.clock.advance(26 * time.Minute)
+	expectEqual(t, len(store.CatchUp()), 1)
+	rows := focusSessionsOf(t, f.db)
+	expectTrue(t, len(rows) == 1 && rows[0].TaskID == some("report"), "first session on report")
+	expectTrue(t, store.Timer().Phase() == domain.RestingPhase(domain.FocusStepShortBreak) && !store.Timer().TaskID.OK, "resting without task")
+	f.clock.advance(5 * time.Minute)
+	store.CatchUp()
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusFocusing && !store.Timer().TaskID.OK, "next pomodoro without task")
+
+	// Catching up across both the pomodoro and the break at once still
+	// drops the finished task before the next pomodoro starts.
+	store.Change(func(tm *domain.FocusTimer) { tm.Abandon(store.NowMillis()) })
+	startOn(store, "okr")
+	setCompleted(t, f.tasks, "okr", true)
+	settle(t, store)
+	f.clock.advance(32 * time.Minute)
+	expectEqual(t, len(store.CatchUp()), 1)
+	rows = focusSessionsOf(t, f.db)
+	expectEqual(t, len(rows), 2)
+	expectEqual(t, rows[1].TaskID, some("okr"))
+	expectTrue(t, store.Timer().Phase().Kind == domain.FocusFocusing && !store.Timer().TaskID.OK, "auto-started pomodoro has no task")
+}
+
+// EfficiencyFocusIntegrationTests: "relaunch clears a finished task unless still focusing"
+func TestEfficiencyFocusRelaunchFinishedTask(t *testing.T) {
+	f := newTimerFixture(t)
+	settings := NewKeyValueFocusTimerSettings(f.db)
+	setCompleted(t, f.tasks, "slides", true)
+
+	// Idle on a finished task: cleared on launch.
+	idle := domain.NewFocusTimer(domain.StandardFocusSettings(), domain.FocusPomodoro)
+	idle.TaskID = some("slides")
+	must(t, settings.SetFocusTimer(ctx, some(idle)))
+	store1 := f.store(t, FocusTimerStoreOptions{})
+	expectTrue(t, store1.Timer().Phase().Kind == domain.FocusIdle && !store1.Timer().TaskID.OK, "idle cleared on launch")
+	expectTrue(t, f.saved(t).OK && !f.saved(t).V.TaskID.OK, "saved cleared on launch")
+
+	// Still focusing on a finished task: kept until it ends.
+	focusing := domain.NewFocusTimer(domain.StandardFocusSettings(), domain.FocusPomodoro)
+	focusing.Start(f.ms(0), some("slides"), domain.None[string]())
+	must(t, settings.SetFocusTimer(ctx, some(focusing)))
+	f.clock.advance(5 * time.Minute)
+	store2 := f.store(t, FocusTimerStoreOptions{})
+	expectTrue(t, store2.Timer().Phase().Kind == domain.FocusFocusing && store2.Timer().TaskID == some("slides"), "focusing kept on launch")
+
+	// Focusing when closed, and both pomodoro and break ran out with AutoStartNext:
+	// first pomodoro keeps the task, the auto-started next one doesn't.
+	auto := domain.StandardFocusSettings()
+	auto.AutoStartNext = true
+	must(t, settings.SetFocusSettings(ctx, auto))
+	running := domain.NewFocusTimer(auto, domain.FocusPomodoro)
+	running.Start(f.ms(5), some("slides"), domain.None[string]())
+	must(t, settings.SetFocusTimer(ctx, some(running)))
+	f.clock.advance(32 * time.Minute)
+	store3 := f.store(t, FocusTimerStoreOptions{})
+	expectTrue(t, store3.Timer().Phase().Kind == domain.FocusFocusing && !store3.Timer().TaskID.OK, "auto-started next has no task")
+	rows := focusSessionsOf(t, f.db)
+	expectTrue(t, len(rows) == 1 && rows[0].TaskID == some("slides"), "finished pomodoro kept the task")
 }
 
 // EfficiencyFocusIntegrationTests: "a pomodoro that ran out is recorded and the timer survives a relaunch"
