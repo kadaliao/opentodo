@@ -78,7 +78,13 @@ func main() {
 	if err := repo.SeedIfEmpty(ctx); err != nil {
 		log.Print(err)
 	}
-	sync := data.NewSyncController(db, tokens, data.SyncControllerOptions{})
+	attachStore, err := data.AttachmentStoreForDatabase(db)
+	if err != nil {
+		log.Fatal(err)
+	}
+	sync := data.NewSyncController(db, tokens, data.SyncControllerOptions{AttachmentStore: attachStore})
+	attachments := data.NewAttachmentTransfer(db, repo, attachStore, tokens, data.AttachmentTransferOptions{Sync: sync})
+	sync.SetOnAccountChange(attachments.AccountChanged)
 	// The AI assistant's own service key, where this device can keep one
 	// (never the database).
 	aiKeys := app.OpenAIKeyStore()
@@ -145,7 +151,7 @@ func main() {
 		opts.Content = mui.View(func() {
 			// The end of a focus or a break is a notification too,
 			// posted as the reminders are (and no more once they stop).
-			app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, TokensInDatabase: app.TokensInDatabase(tokens), Version: cfg.Version,
+			app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, Attachments: attachments, TokensInDatabase: app.TokensInDatabase(tokens), Version: cfg.Version,
 				Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places,
 				Sounds: app.NewFocusSounds(reminders.Quiet),
 				AI:     app.AIOptions{Keys: aiKeys}, Updates: updates, Widgets: widgets})
@@ -166,6 +172,7 @@ func main() {
 				log.Print("sync: loading the account: ", err)
 			}
 		}()
+		go attachments.Start()
 		// Reminders read the database and may ask for the permission.
 		go reminders.Start(ctx)
 		go widgets.Start()
@@ -183,6 +190,7 @@ func main() {
 	}
 	reminders.Stop()
 	widgets.Stop()
+	attachments.Stop()
 	sync.Stop()
 	if err != nil {
 		log.Fatal(err)

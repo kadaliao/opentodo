@@ -131,6 +131,8 @@ private struct TaskDetailForm: View {
 
             ChecklistSection(taskId: task.id, readOnly: trashed, sorting: $sortingChecklist)
 
+            AttachmentsSection(taskId: task.id, readOnly: trashed)
+
             Section {
             } footer: {
                 Text("创建于 \(stamp(task.createdAt))" + (finished ? " · 完成于 \(stamp(task.completedAt ?? task.updatedAt))" : ""))

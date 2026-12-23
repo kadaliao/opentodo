@@ -61,6 +61,13 @@ type Model struct {
 	AddSubtask    func(taskID, title string)
 	RenameSubtask func(taskID, subtaskID, title string)
 	DeleteSubtask func(taskID, subtaskID string)
+	// Attachment actions on a task's detail.
+	PickAttachments  func(taskID string)
+	DropAttachments  func(taskID string, paths []string)
+	OpenAttachment   func(taskID, attachmentID string)
+	ExportAttachment func(taskID, attachmentID string)
+	DeleteAttachment func(taskID, attachmentID string)
+	RetryAttachment  func(taskID, attachmentID string)
 	// Rename and SetNotes keep what was typed in the detail's title and
 	// notes.
 	Rename   func(taskID, title string)

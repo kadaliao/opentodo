@@ -173,7 +173,7 @@
 |---|---|
 | `POST /v1/auth/register`、`/v1/auth/login` | 邮箱 + 密码（bcrypt），返回不透明的会话令牌，服务器只存它的 SHA-256 |
 | `POST /v1/auth/logout`、`GET /v1/me` | 需要 `Authorization: Bearer <令牌>` |
-| `DELETE /v1/me` | 需要登录。删除账号：在一个事务里删掉这个用户的同步记录、AI 用量、所有会话和账号本身，回 204；之后它的令牌一律 401，同一个邮箱可以重新注册（全新的空账号） |
+| `DELETE /v1/me` | 需要登录。删除账号：在一个事务里删掉这个用户的同步记录、AI 用量、附件元数据、所有会话和账号本身，并删除磁盘上的附件文件，回 204；之后它的令牌一律 401，同一个邮箱可以重新注册（全新的空账号） |
 | `POST /v1/sync` | 推拉合一：请求带 `cursor` 和本地改动，响应带被接受的改动、新改动、新 `cursor` 和 `hasMore` |
 
 - 每个用户有自己的递增版本号。服务器每存一条改动就给它一个新版本号；客户端记住看到的最大版本号（`cursor`），下次只拉更新的。一页最多 500 条，`hasMore` 为真就接着拉。
@@ -182,7 +182,7 @@
 - 推送期间本地又改过的行，`updatedAt` 已经变了，不会被误标为已同步，下次再推。
 - 删除靠 `deletedAt` 删除标记传播；服务器确认后，客户端把已同步的删除标记物理删掉。
 - 已知限制：用设备时钟比较新旧，设备时间不准时可能误判；以后改成混合逻辑时钟（HLC）。
-- 记录类型：`list`、`task`、`checklist`、`filter`、`section`，Swift 版的效率模块加了 `habit`、`checkin`、`focus`、`countdown`（schema 8），服务端 `store.Entities` 是白名单，推上来不认识的类型整个请求被拒，所以加新类型要先部署服务端。客户端拉到不认识的类型会跳过，但 `cursor` 照样往前走，升级以后就再也拉不到那些记录了；所以加新类型的那次表结构迁移把 `sync.cursor` 归零，升级后从头拉一遍（v5 加过滤器、v6 加分组、v8 加效率模块时都这样做了）。
+- 记录类型：`list`、`task`、`checklist`、`filter`、`section`，Swift 版的效率模块加了 `habit`、`checkin`、`focus`、`countdown`（schema 8），任务附件加了 `attachment`（schema 9）。服务端 `store.Entities` 是白名单，推上来不认识的类型整个请求被拒，所以加新类型要先部署服务端。客户端拉到不认识的类型会跳过，但 `cursor` 照样往前走，升级以后就再也拉不到那些记录了；所以加新类型的那次表结构迁移把 `sync.cursor` 归零，升级后从头拉一遍（v5 加过滤器、v6 加分组、v8 加效率模块、v9 加附件时都这样做了）。
 
 Swift 客户端的同步在 `apple/OpenTodoKit/Sources/OpenTodoData/`：`Codec.swift`（逐字段照 `codec.dart`）、`SyncEngine.swift`、`Account.swift`，调度是 `SyncController.swift`；登录令牌存系统钥匙串。Flutter 客户端在 `app/lib/sync/`：`codec.dart`（逐字段的网络格式，旧客户端能读新字段）、`sync_engine.dart`（一次同步）、`account.dart`（登录接口和错误文案）；调度在 `app/lib/state/sync_providers.dart`。账号、令牌和同步进度存在本地的 `KeyValues` 表里，不参与同步。
 
@@ -235,3 +235,31 @@ AI 助手的多轮对话和工具调用都在客户端跑（最新的数据在�
 两个 `EXTRA` 启动时校验：不是 JSON 对象，或者想改服务端自己管的字段（`model`、`messages`、`tools`、`tool_choice`、`parallel_tool_calls`、`max_tokens`、`stream`、`stream_options`），服务就不启动。换别的厂商时，它不认识 `thinking` 的话把两个都设成 `{}`。
 
 每分钟和同时进行的上限可以用命令行参数 `-ai-per-minute`、`-ai-concurrent` 改。DeepSeek 的 `deepseek-chat` / `deepseek-reasoner` 两个老名字 2026-07-24 已停用，所以默认用现在的名字；换厂商时改上面的变量即可。
+
+## 任务附件
+
+附件元数据（`taskId`、`filename`、`mimeType`、`size`、`sha256`、`sortOrder`）作为 `attachment` 记录走现有的 `POST /v1/sync` 增量同步；文件内容单独存放在服务器磁盘（数据库旁边的 `attachments/<userId>/<sha256>`），不进 SQLite，避免每天 `VACUUM INTO` 整库备份时反复复制大文件。磁盘访问封装在 `store.BlobStore` 接口后面，日后需要可以换对象存储（S3 兼容）。
+
+| 接口 | 说明 |
+|---|---|
+| `GET /v1/attachments/status` | 需要登录。返回 `{"enabled", "maxFileBytes", "accountQuotaBytes", "usedBytes", "maxPerTask"}`，客户端用来判断服务端是否支持附件、显示配额和上限 |
+| `PUT /v1/attachments/{sha256}` | 需要登录。上传二进制内容，先写临时文件边收边算大小和 SHA-256，校验通过后再原子改名并记入 `blobs` 表；传输期间不占数据库连接。支持幂等重传，按用户限制并发（默认 `-upload-concurrent 3`） |
+| `GET` / `HEAD /v1/attachments/{sha256}` | 需要登录，只能访问自己账号下的文件。响应头固定为 `Content-Type: application/octet-stream`、`X-Content-Type-Options: nosniff`、`Content-Disposition: attachment` |
+
+- 上传下载单独放宽全局 60 秒读写超时至 10 分钟；Caddy 配置对 `/v1/attachments/*` 关闭压缩。
+- **配额和环境变量**（`/etc/opentodo/env`）：
+  - `OPENTODO_ATTACHMENTS_ENABLED`：是否启用（默认 `true`，设 `false` 可关闭）
+  - `OPENTODO_ATTACHMENTS_MAX_FILE_BYTES`：单文件上限（默认 20 MB）
+  - `OPENTODO_ATTACHMENTS_ACCOUNT_QUOTA_BYTES`：单账号已用上限（默认 200 MB，只计未孤立的有效文件，删除附件立即释放配额）
+  - `OPENTODO_ATTACHMENTS_GLOBAL_QUOTA_BYTES`：整台服务器总上限（默认 10 GB，计磁盘上全部附件文件含待清理的孤立文件）
+  - `OPENTODO_ATTACHMENTS_ORPHAN_RETENTION_DAYS`：无人引用后的保留天数（默认 15 天，略长于 14 份每日数据库备份）
+  - `OPENTODO_ATTACHMENTS_MAX_PER_TASK`：每个任务最多附件数（默认 20，由客户端限制）
+- **延迟清理**：附件记录被删除，或所属任务被永久删除（兼容旧客户端不顺带删附件记录的情况）时，`blobs.orphaned_at` 立即标记为当前时间；若被重新引用（例如重复任务或撤销）则清除标记。后台每 6 小时扫描一次，清理孤立满 15 天或超时未引用的文件。`DELETE /v1/me` 删除账号时立即删除该用户的 `blobs` 记录与磁盘文件。
+- **客户端（Swift 版与 MyGo 版，schema 9）**：
+  - 本机新增 `attachments` 表（含本地专用列 `uploaded`，不同步，拉取时恒为 `true`），迁移可重复执行并把 `sync.cursor` 归零。文件按内容哈希存于本机数据目录的 `attachments/<sha256>`（Swift 版在 App Group 容器内），退出登录时清空。
+  - 上传由独立的 `AttachmentTransfer` 在后台执行，不阻塞任务同步；文件内容上传成功后才将对应行标记为 `uploaded = 1` 并推送元数据。其他设备点击预览或导出时按需下载并校验 SHA-256。
+  - 兼容旧服务端：同步前探测 `/v1/attachments/status`，若返回 404/405/501 则跳过推送 `attachment` 记录，避免旧服务端拒掉整批同步，并在界面提示升级服务端。
+  - 任务行为：进垃圾桶保留附件；永久删除或清空垃圾桶时给附件写删除标记；重复任务完成时用推导出的固定 ID（UUID v5）复制附件记录并指向同一 `sha256`（不重复占空间），撤销时一并撤回。
+- **运维与安全说明**：
+  - 附件目录（`/var/lib/opentodo/attachments/`）**不在**现有的 SQLite 每日备份（`VACUUM INTO`）内，需要单独备份。
+  - 服务器上的附件文件**没有**端到端加密。

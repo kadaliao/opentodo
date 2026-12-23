@@ -56,7 +56,7 @@ import Testing
         try writer.close()
         let db = try AppDatabase.open(at: group)
         #expect(Set(try await db.observeTasks().first().map(\.title)) == ["旧任务", "在 WAL 里"])
-        #expect(try await db.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 8)
+        #expect(try await db.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == Schema.version)
         try db.close()
 
         // The old one is still there, still at 7, nothing of the Swift version's in it.

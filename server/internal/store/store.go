@@ -26,10 +26,12 @@ var (
 )
 
 // Entities lists the record types clients may sync. habit, checkin, focus
-// and countdown are the efficiency module of the Swift client (schema 8).
+// and countdown are the efficiency module (schema 8); attachment is task
+// file attachments (schema 9).
 var Entities = map[string]bool{
 	"list": true, "task": true, "checklist": true, "filter": true, "section": true,
 	"habit": true, "checkin": true, "focus": true, "countdown": true,
+	"attachment": true,
 }
 
 type Store struct {
@@ -108,6 +110,16 @@ var migrations = []string{
 		PRIMARY KEY (user_id, day)
 	);
 	CREATE INDEX ai_usage_day ON ai_usage(day);`,
+	// Attachment blobs stored outside SQLite (under <db-dir>/attachments/<user>/<sha256>).
+	`CREATE TABLE blobs (
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		sha256 TEXT NOT NULL,
+		size INTEGER NOT NULL,
+		created_at INTEGER NOT NULL,
+		orphaned_at INTEGER,
+		PRIMARY KEY (user_id, sha256)
+	);
+	CREATE INDEX blobs_orphaned ON blobs(orphaned_at) WHERE orphaned_at IS NOT NULL;`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -242,6 +254,7 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 	for _, q := range []string{
 		`DELETE FROM records WHERE user_id = ?`,
 		`DELETE FROM ai_usage WHERE user_id = ?`,
+		`DELETE FROM blobs WHERE user_id = ?`,
 		`DELETE FROM sessions WHERE user_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, userID); err != nil {
@@ -263,7 +276,7 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 // UserData counts what is kept for userID in each table (tests and checks).
 func (s *Store) UserData(ctx context.Context, userID string) (map[string]int, error) {
 	out := map[string]int{}
-	for table, col := range map[string]string{"users": "id", "sessions": "user_id", "records": "user_id", "ai_usage": "user_id"} {
+	for table, col := range map[string]string{"users": "id", "sessions": "user_id", "records": "user_id", "ai_usage": "user_id", "blobs": "user_id"} {
 		var n int
 		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table+` WHERE `+col+` = ?`, userID).Scan(&n); err != nil {
 			return nil, err
@@ -345,11 +358,13 @@ func (s *Store) Sync(ctx context.Context, userID string, cursor int64, changes [
 		return nil, err
 	}
 
+	touchedBlobs := map[string]bool{}
 	for _, c := range changes {
 		var curUpdated, curVersion int64
+		var curData string
 		err := tx.QueryRowContext(ctx,
-			`SELECT updated_at, version FROM records WHERE user_id = ? AND entity = ? AND id = ?`,
-			userID, c.Entity, c.ID).Scan(&curUpdated, &curVersion)
+			`SELECT updated_at, version, data FROM records WHERE user_id = ? AND entity = ? AND id = ?`,
+			userID, c.Entity, c.ID).Scan(&curUpdated, &curVersion, &curData)
 		switch {
 		case err == nil && curUpdated > c.UpdatedAt:
 			// Stale push: hand back the newer copy unless it's already going out.
@@ -385,6 +400,25 @@ func (s *Store) Sync(ctx context.Context, userID string, cursor int64, changes [
 			return nil, err
 		}
 		res.Accepted = append(res.Accepted, Accepted{Entity: c.Entity, ID: c.ID, Version: version})
+
+		if c.Entity == "attachment" {
+			if h, _ := attachmentFields(c.Data); ValidSHA256(h) {
+				touchedBlobs[h] = true
+			}
+			if curData != "" {
+				if h, _ := attachmentFields(json.RawMessage(curData)); ValidSHA256(h) {
+					touchedBlobs[h] = true
+				}
+			}
+		} else if c.Entity == "task" {
+			if err := collectTaskAttachmentHashesTx(ctx, tx, userID, c.ID, touchedBlobs); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if err := s.refreshBlobOrphanTx(ctx, tx, userID, touchedBlobs); err != nil {
+		return nil, err
 	}
 
 	if res.HasMore {

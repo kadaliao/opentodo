@@ -15,7 +15,8 @@
 //	7  + tasks.pinned_at (pinning)
 //	8  + habits, habit_checkins, focus_sessions, countdowns (效率模块);
 //	   sync.cursor back to 0
-//	9… the next: add a step to migrations, here and in Schema.swift.
+//	9  + attachments (任务附件); sync.cursor back to 0
+//	10… the next: add a step to migrations, here and in Schema.swift.
 
 package data
 
@@ -26,7 +27,7 @@ import (
 
 // SchemaVersion is the version a new database is created at, and the newest
 // this code knows how to upgrade to.
-const SchemaVersion = 8
+const SchemaVersion = 9
 
 const syncColumns = `"created_at" INTEGER NOT NULL, "updated_at" INTEGER NOT NULL, ` +
 	`"deleted_at" INTEGER NULL, "server_version" INTEGER NOT NULL DEFAULT 0, "dirty" INTEGER NOT NULL DEFAULT 1 ` +
@@ -88,9 +89,18 @@ const createCountdowns = `CREATE TABLE IF NOT EXISTS "countdowns" (` + syncColum
 
 var efficiencyTables = []string{createHabits, createHabitCheckins, createFocusSessions, createCountdowns}
 
-// createAll is drift's createAll, in its order, then the efficiency tables.
+// Version 9: task attachments.
+
+const createAttachments = `CREATE TABLE IF NOT EXISTS "attachments" (` + syncColumns +
+	`"id" TEXT NOT NULL, "task_id" TEXT NOT NULL, "filename" TEXT NOT NULL, ` +
+	`"mime_type" TEXT NOT NULL DEFAULT 'application/octet-stream', "size" INTEGER NOT NULL DEFAULT 0, ` +
+	`"sha256" TEXT NOT NULL, "sort_order" REAL NOT NULL DEFAULT 0.0, ` +
+	`"uploaded" INTEGER NOT NULL DEFAULT 0 CHECK ("uploaded" IN (0, 1)), PRIMARY KEY ("id"));`
+
+// createAll is drift's createAll, in its order, then the efficiency and attachment tables.
 func createAll(ctx context.Context, tx Tx) error {
 	all := append([]string{createTaskLists, createTasks, createChecklistItems, createTaskFilters, createListSections, createKeyValues}, efficiencyTables...)
+	all = append(all, createAttachments)
 	for _, sql := range all {
 		if _, err := tx.ExecContext(ctx, sql); err != nil {
 			return err
@@ -133,6 +143,11 @@ var migrations = map[int]func(ctx context.Context, tx Tx) error{
 			}
 		}
 		return resetCursor(ctx, tx)
+	},
+	9: func(ctx context.Context, tx Tx) error {
+		// Task attachments: pull everything again once so records synced
+		// before this upgrade arrive.
+		return firstErr(exec(ctx, tx, createAttachments), resetCursor(ctx, tx))
 	},
 }
 

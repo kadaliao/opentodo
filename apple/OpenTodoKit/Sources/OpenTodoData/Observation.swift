@@ -140,14 +140,51 @@ extension AppDatabase {
         observe { try Countdown.fetchAll($0, sql: "SELECT * FROM countdowns WHERE deleted_at IS NULL ORDER BY sort_order, created_at") }
     }
 
+    /// A task's attachments, in order.
+    public func observeAttachments(taskId: String) -> DatabaseObservation<[TaskAttachment]> {
+        observe {
+            try TaskAttachment.fetchAll(
+                $0,
+                sql: "SELECT * FROM attachments WHERE task_id = ? AND deleted_at IS NULL ORDER BY sort_order, created_at",
+                arguments: [taskId]
+            )
+        }
+    }
+
+    /// Active attachments whose blobs have not yet been uploaded to the server.
+    public func observePendingAttachmentUploads() -> DatabaseObservation<[TaskAttachment]> {
+        observe {
+            try TaskAttachment.fetchAll(
+                $0,
+                sql: "SELECT * FROM attachments WHERE uploaded = 0 AND deleted_at IS NULL ORDER BY created_at"
+            )
+        }
+    }
+
     /// Rows waiting to be pushed, across every synced table
-    /// (`watchDirtyCount`, for the sync scheduler).
+    /// (`watchDirtyCount`, for the sign-out warning and pending indicator).
     public func observeDirtyCount() -> DatabaseObservation<Int> {
         observe { try dirtyCount($0) }
+    }
+
+    /// Rows immediately ready to push in `/v1/sync` (excludes attachments
+    /// whose blob has not finished uploading yet).
+    public func observeSyncableDirtyCount() -> DatabaseObservation<Int> {
+        observe { try syncableDirtyCount($0) }
     }
 }
 
 func dirtyCount(_ db: Database) throws -> Int {
     let sum = SyncedTable.allCases.map { "(SELECT COUNT(*) FROM \($0.rawValue) WHERE dirty)" }.joined(separator: " + ")
     return try Int.fetchOne(db, sql: "SELECT " + sum) ?? 0
+}
+
+func syncableDirtyCount(_ db: Database) throws -> Int {
+    let parts: [String] = SyncedTable.allCases.map { table in
+        if table == .attachments {
+            return "(SELECT COUNT(*) FROM attachments WHERE dirty = 1 AND (uploaded = 1 OR (deleted_at IS NOT NULL AND server_version > 0)))"
+        }
+        return "(SELECT COUNT(*) FROM \(table.rawValue) WHERE dirty)"
+    }
+    return try Int.fetchOne(db, sql: "SELECT " + parts.joined(separator: " + ")) ?? 0
 }

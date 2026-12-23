@@ -261,6 +261,7 @@ func (l *Live) row(d *derived, t domain.Task, now domain.LocalDateTime, showList
 		r.List, r.ListEmoji, r.ListIcon, r.ListTint = d.listLook(t.ListID)
 	}
 	r.ChecklistDone, r.ChecklistTotal = d.progress(t.ID)
+	r.AttachmentCount = len(d.attachments[t.ID])
 	return r
 }
 
@@ -305,6 +306,12 @@ func (l *Live) detail() *ui.TaskDetail {
 	}
 	for _, it := range d.checklists[t.ID] {
 		out.Subtasks = append(out.Subtasks, ui.Subtask{ID: it.ID, Title: it.Title, Done: it.Done})
+	}
+	if l.att != nil {
+		signedIn := l.acct != nil && l.acct.state.Get().Account.OK
+		out.Attachments = l.att.itemsFor(d.attachments[t.ID], signedIn)
+		out.AttachmentNotice = l.att.notice(signedIn)
+		out.AttachmentLimit = l.att.limit()
 	}
 	out.Created = "创建于 " + l.stamp(t.CreatedAt, today)
 	if finished {

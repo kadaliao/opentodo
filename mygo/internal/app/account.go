@@ -63,7 +63,12 @@ func newAccount(l *Live, ctrl *data.SyncController) *account {
 	})
 	switch runtime.GOOS {
 	case "android", "ios":
-		mui.OnCleanup(mygo.App.OnDidBecomeActive(ctrl.AppDidBecomeActive))
+		mui.OnCleanup(mygo.App.OnDidBecomeActive(func() {
+			ctrl.AppDidBecomeActive()
+			if l.att != nil {
+				l.att.appDidBecomeActive()
+			}
+		}))
 	default:
 		active := l.c.WindowActive()
 		opening := true
@@ -71,6 +76,9 @@ func newAccount(l *Live, ctrl *data.SyncController) *account {
 			// The first call is the window as it opens: Start syncs then.
 			if now && !before && !opening {
 				ctrl.AppDidBecomeActive()
+				if l.att != nil {
+					l.att.appDidBecomeActive()
+				}
 			}
 			opening = false
 		})
@@ -163,14 +171,19 @@ func (a *account) view() ui.AccountState {
 	if !ok {
 		return ui.AccountState{}
 	}
+	var quota string
+	if a.l.att != nil {
+		quota = a.l.att.quotaText()
+	}
 	return ui.AccountState{
-		SignedIn:  true,
-		Email:     acct.Email,
-		Server:    serverName(acct.ServerURL),
-		ServerURL: acct.ServerURL,
-		Line:      syncLine(st.Status, st.Progress, a.nowTime(), a.l.loc),
-		Pending:   st.PendingChanges,
-		AuthError: st.Status.Error.OK && st.Status.Error.V.IsAuth(),
+		SignedIn:        true,
+		Email:           acct.Email,
+		Server:          serverName(acct.ServerURL),
+		ServerURL:       acct.ServerURL,
+		Line:            syncLine(st.Status, st.Progress, a.nowTime(), a.l.loc),
+		Pending:         st.PendingChanges,
+		AuthError:       st.Status.Error.OK && st.Status.Error.V.IsAuth(),
+		AttachmentQuota: quota,
 	}
 }
 

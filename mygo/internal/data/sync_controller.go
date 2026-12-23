@@ -130,18 +130,24 @@ type SyncControllerOptions struct {
 	PageSize int
 	// Clock is the time; nil is SystemClock.
 	Clock Clock
+	// AttachmentStore, when set, is cleared on sign-out.
+	AttachmentStore *AttachmentStore
+	// OnAccountChange, when set, is called after sign-in or sign-out.
+	OnAccountChange func()
 }
 
 // SyncController signs in and out and decides when to sync. Make it with
 // NewSyncController.
 type SyncController struct {
-	db       *DB
-	tokens   TokenStore
-	client   *http.Client
-	engine   *SyncEngine
-	debounce time.Duration
-	interval time.Duration
-	clock    Clock
+	db              *DB
+	tokens          TokenStore
+	client          *http.Client
+	engine          *SyncEngine
+	attachmentStore *AttachmentStore
+	onAccountChange func()
+	debounce        time.Duration
+	interval        time.Duration
+	clock           Clock
 
 	// life keeps Start, Stop, SignIn (once the server has answered),
 	// SignOut and SetPreviewState one at a time. Never taken by the
@@ -182,7 +188,9 @@ type SyncController struct {
 func NewSyncController(db *DB, tokens TokenStore, opts SyncControllerOptions) *SyncController {
 	c := &SyncController{
 		db: db, tokens: tokens, client: opts.Client,
-		debounce: opts.Debounce, interval: opts.Interval, clock: opts.Clock,
+		attachmentStore: opts.AttachmentStore,
+		onAccountChange: opts.OnAccountChange,
+		debounce:        opts.Debounce, interval: opts.Interval, clock: opts.Clock,
 		wake: make(chan struct{}, 1),
 	}
 	if c.debounce <= 0 {
@@ -200,6 +208,19 @@ func NewSyncController(db *DB, tokens TokenStore, opts SyncControllerOptions) *S
 	}
 	c.engine = &SyncEngine{DB: db, Client: opts.Client, Tokens: tokens, PageSize: pageSize}
 	return c
+}
+
+// SetAttachmentsSupported tells the underlying SyncEngine whether serverURL
+// knows the attachment entity.
+func (c *SyncController) SetAttachmentsSupported(serverURL string, supported domain.Opt[bool]) {
+	c.engine.SetAttachmentsSupported(serverURL, supported)
+}
+
+// SetOnAccountChange registers a hook called after sign-in or sign-out.
+func (c *SyncController) SetOnAccountChange(fn func()) {
+	c.mu.Lock()
+	c.onAccountChange = fn
+	c.mu.Unlock()
 }
 
 // State returns what the controller shows now.
@@ -289,10 +310,15 @@ func (c *SyncController) SignIn(ctx context.Context, serverURL, email, password 
 	if err := CompleteSignIn(ctx, c.db, account, c.tokens); err != nil {
 		return err
 	}
+	c.engine.SetAttachmentsSupported(account.ServerURL, domain.None[bool]())
 	c.mu.Lock()
 	c.state.Account = domain.Some(account)
+	onChange := c.onAccountChange
 	c.mu.Unlock()
 	c.begin(ctx)
+	if onChange != nil {
+		onChange()
+	}
 	return nil
 }
 
@@ -304,12 +330,17 @@ func (c *SyncController) SignOut(ctx context.Context) {
 	defer c.life.Unlock()
 	c.mu.Lock()
 	account := c.state.Account
+	onChange := c.onAccountChange
 	c.mu.Unlock()
 	c.end()
 	if a, ok := account.Get(); ok {
+		c.engine.SetAttachmentsSupported(a.ServerURL, domain.None[bool]())
 		AuthAPI{Client: c.client}.SignOut(ctx, a)
 	}
 	err := ClearLocalData(ctx, c.db, c.tokens)
+	if c.attachmentStore != nil {
+		c.attachmentStore.ClearAll()
+	}
 	c.mu.Lock()
 	if err != nil {
 		c.state.Status = SyncStatus{Phase: SyncPhaseSignedOut,
@@ -318,6 +349,9 @@ func (c *SyncController) SignOut(ctx context.Context) {
 	c.state.Account = domain.None[Account]()
 	c.mu.Unlock()
 	c.notify()
+	if onChange != nil {
+		onChange()
+	}
 }
 
 // AppDidBecomeActive syncs when the app is back in the foreground.
@@ -540,7 +574,7 @@ func (c *SyncController) begin(ctx context.Context) {
 	}
 	c.notify()
 
-	dirty := c.db.ObserveDirtyCount().Start(func(n int) {
+	dirty := c.db.ObserveSyncableDirtyCount().Start(func(n int) {
 		if n > 0 {
 			c.syncSoon(generation)
 		}

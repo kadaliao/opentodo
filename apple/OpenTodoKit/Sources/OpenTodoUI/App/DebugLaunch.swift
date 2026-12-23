@@ -235,6 +235,8 @@ public enum DebugRoute: Sendable, Hashable {
     case selftest(String)
     /// A real notification a few seconds ahead: `task`, `habit:10` …
     case notify(String)
+    /// Task detail with demo attachments (for screenshots).
+    case attachmentsDemo
 
     /// The Settings window's tab a `settings:<tab>` route asks for.
     public var settingsTab: SettingsTab? {
@@ -292,6 +294,7 @@ public enum DebugRoute: Sendable, Hashable {
         case ("quickadd", "guess"): self = .quickAdd("guess")
         case ("selftest", let a?) where !a.isEmpty: self = .selftest(a)
         case ("notify", let a?) where !a.isEmpty: self = .notify(a)
+        case ("attachments", nil): self = .attachmentsDemo
         default: return nil
         }
     }
@@ -326,6 +329,7 @@ public enum DebugRoute: Sendable, Hashable {
         case .quickAdd(let s): "quickadd:\(s)"
         case .selftest(let s): "selftest:\(s)"
         case .notify(let s): "notify:\(s)"
+        case .attachmentsDemo: "attachments"
         }
     }
 }

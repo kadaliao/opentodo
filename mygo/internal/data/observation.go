@@ -188,12 +188,26 @@ func (d *DB) ObserveValue(key string) Observation[domain.Opt[string]] {
 }
 
 // ObserveDirtyCount watches how many rows wait to be pushed, across every
-// synced table (`watchDirtyCount`, for the sync scheduler).
+// synced table (`watchDirtyCount`, for the sign-out warning).
 func (d *DB) ObserveDirtyCount() Observation[int] {
 	return Observe(d, DirtyCount)
 }
 
-// ObserveTaskData watches the five task tables as one snapshot (Swift's
+// ObserveSyncableDirtyCount watches rows immediately ready to push in
+// `/v1/sync` (excluding un-uploaded attachments).
+func (d *DB) ObserveSyncableDirtyCount() Observation[int] {
+	return Observe(d, SyncableDirtyCount)
+}
+
+// ObservePendingAttachmentUploads watches active attachments whose blobs have
+// not yet been uploaded to the server.
+func (d *DB) ObservePendingAttachmentUploads() Observation[[]domain.TaskAttachment] {
+	return ObserveFunc(d, func(ctx context.Context, tx Tx) ([]domain.TaskAttachment, error) {
+		return AttachmentTable.Fetch(ctx, tx, "WHERE uploaded = 0 AND deleted_at IS NULL ORDER BY created_at")
+	}, slices.Equal)
+}
+
+// ObserveTaskData watches the task tables as one snapshot (Swift's
 // `observeTaskData`, in TaskData.swift).
 func (d *DB) ObserveTaskData() Observation[TaskData] {
 	return ObserveFunc(d, ReadTaskData, taskDataEqual)
@@ -206,5 +220,6 @@ func taskDataEqual(a, b TaskData) bool {
 		slices.EqualFunc(a.Tasks, b.Tasks, domain.Task.Equal) &&
 		slices.Equal(a.ChecklistItems, b.ChecklistItems) &&
 		slices.Equal(a.Sections, b.Sections) &&
-		slices.Equal(a.Filters, b.Filters)
+		slices.Equal(a.Filters, b.Filters) &&
+		slices.Equal(a.Attachments, b.Attachments)
 }

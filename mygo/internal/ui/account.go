@@ -50,6 +50,8 @@ type AccountState struct {
 	Pending int
 	// AuthError: the server no longer takes the token; 重新登录 shows.
 	AuthError bool
+	// AttachmentQuota is the account's attachment usage line (e.g. "12 MB / 200 MB").
+	AttachmentQuota string
 }
 
 // SyncLine is the one line saying how syncing goes (SyncLine.swift): its
@@ -350,6 +352,14 @@ func accountSummary(a *AccountModel, m *Metrics, phone bool, h *settingsHost) {
 				}
 				return "没有"
 			}).Style(s.FontSize(m.Body), s.TextColor(TextSecondary), s.NoWrap(true))
+		})
+		mui.Show(func() bool { return st.Get().AttachmentQuota != "" }, func() {
+			formSep(m)
+			formRow(m, func() {
+				mui.Text("附件空间").Style(formTitle(m))
+				mui.Text(func() string { return st.Get().AttachmentQuota }).
+					Style(s.FontSize(m.Body), s.TextColor(TextSecondary), s.NoWrap(true))
+			})
 		})
 		syncing := func() bool { return st.Get().Line.Busy }
 		if phone {

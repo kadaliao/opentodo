@@ -39,19 +39,26 @@ type Server struct {
 	// dummyHash keeps login timing the same whether or not the email exists.
 	dummyHash []byte
 
-	ai       ai.Config
-	client   *http.Client
-	now      func() time.Time
-	aiRate   *limiter  // per user per minute
-	inflight *inflight // per user at once
+	ai             ai.Config
+	attachments    AttachmentConfig
+	blobs          store.BlobStore
+	client         *http.Client
+	now            func() time.Time
+	aiRate         *limiter   // per user per minute
+	inflight       *inflight  // AI requests per user at once
+	uploadInflight *inflight  // attachment uploads per user at once
+	blobLocks      *keyLocker // per (user, sha256)
 }
 
-// Options configures NewWithOptions. Zero values mean: AI off, a default
-// HTTP client, the real clock.
+// Options configures NewWithOptions. Zero values mean: AI off, attachments
+// off (unless Blobs is provided with Attachments.Enabled), a default HTTP
+// client, the real clock.
 type Options struct {
-	AI         ai.Config
-	HTTPClient *http.Client
-	Now        func() time.Time
+	AI          ai.Config
+	Attachments AttachmentConfig
+	Blobs       store.BlobStore
+	HTTPClient  *http.Client
+	Now         func() time.Time
 }
 
 func New(st *store.Store, log *slog.Logger) http.Handler {
@@ -60,7 +67,16 @@ func New(st *store.Store, log *slog.Logger) http.Handler {
 
 func NewWithOptions(st *store.Store, log *slog.Logger, opt Options) http.Handler {
 	h, _ := bcrypt.GenerateFromPassword([]byte("not-a-real-password"), BcryptCost)
-	s := &Server{store: st, log: log, dummyHash: h, ai: opt.AI, client: opt.HTTPClient, now: opt.Now}
+	s := &Server{
+		store:       st,
+		log:         log,
+		dummyHash:   h,
+		ai:          opt.AI,
+		attachments: opt.Attachments,
+		blobs:       opt.Blobs,
+		client:      opt.HTTPClient,
+		now:         opt.Now,
+	}
 	if s.client == nil {
 		s.client = defaultAIClient()
 	}
@@ -70,6 +86,8 @@ func NewWithOptions(st *store.Store, log *slog.Logger, opt Options) http.Handler
 	s.aiRate = newLimiter(AIPerMinute, AIPerMinute)
 	s.aiRate.now = s.now
 	s.inflight = newInflight(AIConcurrent)
+	s.uploadInflight = newInflight(UploadConcurrent)
+	s.blobLocks = newKeyLocker()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -87,6 +105,9 @@ func NewWithOptions(st *store.Store, log *slog.Logger, opt Options) http.Handler
 	mux.HandleFunc("POST /v1/sync", s.authed(s.sync))
 	mux.HandleFunc("POST /v1/ai/chat", s.authed(s.aiChat))
 	mux.HandleFunc("GET /v1/ai/status", s.authed(s.aiStatus))
+	mux.HandleFunc("GET /v1/attachments/status", s.authed(s.attachmentStatus))
+	mux.HandleFunc("PUT /v1/attachments/{sha256}", s.authed(s.uploadAttachment))
+	mux.HandleFunc("GET /v1/attachments/{sha256}", s.authed(s.downloadAttachment))
 	return mux
 }
 
@@ -270,6 +291,11 @@ func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.internal(w, r, err)
 		return
+	}
+	if s.blobs != nil {
+		if err := s.blobs.DeleteUser(context.WithoutCancel(r.Context()), u.ID); err != nil {
+			s.log.Error("delete user blobs", "user", u.ID, "err", err)
+		}
 	}
 	s.log.Info("account deleted", "user", u.ID)
 	w.WriteHeader(http.StatusNoContent)

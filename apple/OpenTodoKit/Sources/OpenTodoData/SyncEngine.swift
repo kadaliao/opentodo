@@ -7,6 +7,7 @@
 
 import Foundation
 import GRDB
+import Synchronization
 
 public struct SyncReport: Sendable, Hashable {
     public let pushed: Int
@@ -42,12 +43,27 @@ public final class SyncEngine: Sendable {
     public let session: URLSession
     public let tokens: any TokenStore
     public let pageSize: Int
+    /// Cached per-server answer to whether `/v1/attachments/status` exists
+    /// (old servers don't know the `attachment` entity and reject the entire
+    /// `/v1/sync` batch if we push one).
+    private let attachmentsSupported = Mutex<[String: Bool]>([:])
 
     public init(_ database: AppDatabase, session: URLSession = .shared, tokens: any TokenStore, pageSize: Int = 500) {
         self.database = database
         self.session = session
         self.tokens = tokens
         self.pageSize = pageSize
+    }
+
+    /// Records (or clears, with nil) whether `serverUrl` knows the `attachment` entity.
+    public func setAttachmentsSupported(for serverUrl: String, supported: Bool?) {
+        attachmentsSupported.withLock { map in
+            if let supported {
+                map[serverUrl] = supported
+            } else {
+                map.removeValue(forKey: serverUrl)
+            }
+        }
     }
 
     private var writer: any DatabaseWriter { database.writer }
@@ -66,7 +82,10 @@ public final class SyncEngine: Sendable {
 
         // Bounded so a misbehaving server can't keep us looping.
         for _ in 0 ..< 10000 {
-            let pending = try await writer.read { [pageSize] in try dirtyRecords($0, limit: pageSize) }
+            let includeAttachments = try await resolveAttachmentsSupported(account)
+            let pending = try await writer.read { [pageSize] in
+                try dirtyRecords($0, limit: pageSize, includeAttachments: includeAttachments)
+            }
             let res = try await post(account, cursor, pending)
             try await writer.write { [tokens, database] db in
                 try ensureStillSignedIn(db, database, account, tokens)
@@ -93,6 +112,34 @@ public final class SyncEngine: Sendable {
             try db.setValue(String(nowMilliseconds()), forKey: Keys.lastSyncedAt)
         }
         return SyncReport(pushed: pushed, pulled: pulled)
+    }
+
+    /// Probes `/v1/attachments/status` when we have attachment records waiting
+    /// to push and don't yet know if this server supports them.
+    private func resolveAttachmentsSupported(_ account: Account) async throws -> Bool {
+        if let cached = attachmentsSupported.withLock({ $0[account.serverUrl] }) {
+            return cached
+        }
+        let hasDirtyAttachments = try await writer.read { db in
+            try Bool.fetchOne(
+                db,
+                sql: "SELECT EXISTS (SELECT 1 FROM attachments WHERE dirty = 1 AND (uploaded = 1 OR (deleted_at IS NOT NULL AND server_version > 0)))"
+            ) ?? false
+        }
+        guard hasDirtyAttachments else { return false }
+        let (status, data) = try await send(
+            session, "GET", "\(account.serverUrl)/v1/attachments/status",
+            body: nil, token: account.token, timeout: 20
+        )
+        if status == 200 {
+            setAttachmentsSupported(for: account.serverUrl, supported: true)
+            return true
+        }
+        if status == 404 || status == 405 || status == 501 {
+            setAttachmentsSupported(for: account.serverUrl, supported: false)
+            return false
+        }
+        throw errorFrom(status: status, body: data)
     }
 
     private func post(_ account: Account, _ cursor: Int, _ pending: [WireRecord]) async throws -> SyncResponse {
@@ -134,9 +181,10 @@ func ensureStillSignedIn(_ db: Database, _ database: AppDatabase, _ account: Acc
 
 /// Dirty rows, in `SyncedTable` order: lists first so a task never
 /// arrives before its list.
-func dirtyRecords(_ db: Database, limit: Int) throws -> [WireRecord] {
+func dirtyRecords(_ db: Database, limit: Int, includeAttachments: Bool = true) throws -> [WireRecord] {
     var out: [WireRecord] = []
     for table in SyncedTable.allCases where out.count < limit {
+        if table == .attachments && !includeAttachments { continue }
         out += try table.dirtyRecords(db, limit: limit - out.count)
     }
     return out
@@ -210,7 +258,7 @@ public func completeSignIn(_ database: AppDatabase, _ account: Account, tokens: 
 /// row, the local settings and the token. (The Swift version's own mark,
 /// `Keys.swiftOpenedAt`, stays, so the next launch doesn't take this for a
 /// Flutter database.)
-public func clearLocalData(_ database: AppDatabase, tokens: any TokenStore) async throws {
+public func clearLocalData(_ database: AppDatabase, tokens: any TokenStore, attachmentStore: AttachmentStore? = nil) async throws {
     try tokens.setToken(nil)
     try await database.writer.write { db in
         for table in SyncedTable.allCases.reversed() {
@@ -218,4 +266,5 @@ public func clearLocalData(_ database: AppDatabase, tokens: any TokenStore) asyn
         }
         try db.execute(sql: "DELETE FROM key_values WHERE key <> ?", arguments: [Keys.swiftOpenedAt])
     }
+    attachmentStore?.clearAll()
 }

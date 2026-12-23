@@ -466,6 +466,24 @@ public final class TaskRepo: Sendable {
         }
         let reopened = items.filter(\.done).map(\.id)
         try setChecklistDone(db, reopened, false)
+
+        // Repeating tasks share the same attachment blobs on the finished copy
+        // using deterministic UUID v5 IDs, so no extra upload or quota is used.
+        let attachments = try TaskAttachment.fetchAll(
+            db, sql: "SELECT * FROM attachments WHERE task_id = ? AND deleted_at IS NULL", arguments: [t.id]
+        )
+        for att in attachments {
+            var c = att
+            c.id = Ids.occurrenceId(of: att.id, dueDate: t.dueDate)
+            c.taskId = copyId
+            c.createdAt = now
+            c.updatedAt = now
+            c.deletedAt = nil
+            c.serverVersion = 0
+            c.dirty = true
+            try c.upsert(db)
+        }
+
         try update(db, t.id) {
             $0.dueDate = advance.date
             $0.repeatRule = advance.rule.description
@@ -487,6 +505,7 @@ public final class TaskRepo: Sendable {
         let now = self.now
         try update(db, c.copyId) { $0.deletedAt = now }
         try tombstoneChecklists(db, [c.copyId])
+        try tombstoneAttachments(db, [c.copyId])
     }
 
     /// Skips this occurrence of a repeating task: it moves to the next date
@@ -537,13 +556,14 @@ public final class TaskRepo: Sendable {
         try await updateTask(id) { $0.trashedAt = nil }
     }
 
-    /// Permanent delete: leaves tombstones (the task's and its checklist's)
-    /// for sync.
+    /// Permanent delete: leaves tombstones (the task's, its checklist's and
+    /// its attachments') for sync.
     public func purgeTask(_ id: String) async throws {
         try await write { db in
             let now = self.now
             try self.update(db, id) { $0.deletedAt = now }
             try self.tombstoneChecklists(db, [id])
+            try self.tombstoneAttachments(db, [id])
         }
     }
 
@@ -557,6 +577,7 @@ public final class TaskRepo: Sendable {
                 arguments: args([now, now], trashed)
             )
             try self.tombstoneChecklists(db, trashed)
+            try self.tombstoneAttachments(db, trashed)
         }
     }
 
@@ -567,6 +588,23 @@ public final class TaskRepo: Sendable {
             sql: """
                 UPDATE checklist_items SET deleted_at = ?, updated_at = ?, dirty = 1
                 WHERE task_id IN (\(databaseQuestionMarks(count: taskIds.count))) AND deleted_at IS NULL
+                """,
+            arguments: args([now, now], taskIds)
+        )
+    }
+
+    func tombstoneAttachments(_ db: Database, _ taskIds: [String]) throws {
+        guard !taskIds.isEmpty else { return }
+        let now = self.now
+        let marks = databaseQuestionMarks(count: taskIds.count)
+        try db.execute(
+            sql: "DELETE FROM attachments WHERE task_id IN (\(marks)) AND server_version = 0 AND uploaded = 0",
+            arguments: StatementArguments(taskIds)
+        )
+        try db.execute(
+            sql: """
+                UPDATE attachments SET deleted_at = ?, updated_at = ?, dirty = 1
+                WHERE task_id IN (\(marks)) AND deleted_at IS NULL
                 """,
             arguments: args([now, now], taskIds)
         )
@@ -748,6 +786,83 @@ public final class TaskRepo: Sendable {
     func deleteChecklistItem(_ db: Database, _ id: String) throws {
         let now = self.now
         try db.execute(sql: "UPDATE checklist_items SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", arguments: [now, now, id])
+    }
+
+    // MARK: - Attachments
+
+    /// Adds an attachment row to `taskId`, enforcing `maxAttachmentsPerTask`.
+    @discardableResult
+    public func addAttachment(
+        taskId: String,
+        filename: String,
+        mimeType: String,
+        size: Int,
+        sha256: String,
+        uploaded: Bool = false,
+        id: String? = nil
+    ) async throws -> TaskAttachment {
+        let id = id ?? newId()
+        return try await write { db in
+            let count = try Int.fetchOne(
+                db,
+                sql: "SELECT COUNT(*) FROM attachments WHERE task_id = ? AND deleted_at IS NULL",
+                arguments: [taskId]
+            ) ?? 0
+            if count >= maxAttachmentsPerTask {
+                throw AttachmentError.tooManyAttachments(limit: maxAttachmentsPerTask)
+            }
+            let now = self.now
+            let att = TaskAttachment(
+                id: id,
+                taskId: taskId,
+                filename: sanitizeAttachmentFilename(filename),
+                mimeType: mimeType.isEmpty ? mimeTypeForFilename(filename) : mimeType,
+                size: max(0, size),
+                sha256: sha256,
+                sortOrder: Double(now),
+                uploaded: uploaded,
+                createdAt: now,
+                updatedAt: now
+            )
+            try att.insert(db)
+            return att
+        }
+    }
+
+    /// Deletes one attachment: drops an un-uploaded local-only row directly,
+    /// or writes a sync tombstone for one that was uploaded / synced.
+    public func deleteAttachment(_ id: String) async throws {
+        try await write { db in
+            guard let att = try TaskAttachment.fetchOne(db, key: id) else { return }
+            if att.serverVersion == 0 && !att.uploaded {
+                try db.execute(sql: "DELETE FROM attachments WHERE id = ?", arguments: [id])
+            } else if att.deletedAt == nil {
+                let now = self.now
+                try db.execute(
+                    sql: "UPDATE attachments SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?",
+                    arguments: [now, now, id]
+                )
+            }
+        }
+    }
+
+    /// Marks every active attachment sharing `sha256` as uploaded so the sync
+    /// engine can push its metadata record.
+    public func markAttachmentsUploaded(sha256: String) async throws {
+        try await write { db in
+            try db.execute(
+                sql: "UPDATE attachments SET uploaded = 1 WHERE sha256 = ? AND uploaded = 0 AND deleted_at IS NULL",
+                arguments: [sha256]
+            )
+        }
+    }
+
+    /// All hashes still referenced by any non-deleted attachment row locally.
+    public func referencedAttachmentSHA256s() async throws -> Set<String> {
+        try await database.writer.read { db in
+            let hashes = try String.fetchAll(db, sql: "SELECT DISTINCT sha256 FROM attachments WHERE deleted_at IS NULL")
+            return Set(hashes)
+        }
     }
 
     // MARK: - First run

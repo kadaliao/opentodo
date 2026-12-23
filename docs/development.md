@@ -211,11 +211,13 @@ Swift 版的数据库在 App Group 容器里（macOS：`~/Library/Group Containe
 |---|---|
 | 程序 | `/opt/opentodo/opentodo-server`，systemd 服务 `opentodo.service`，专用用户 `opentodo`，只监听 `127.0.0.1:8686` |
 | 数据 | `/var/lib/opentodo/opentodo.db`（SQLite，WAL 模式） |
-| 备份 | `opentodo-backup.timer` 每天约 4:30 写到 `/var/lib/opentodo/backups/`，留 14 份 |
+| 附件 | `/var/lib/opentodo/attachments/`（按用户目录存放附件二进制文件，不在数据库备份内，需单独备份） |
+| 备份 | `opentodo-backup.timer` 每天约 4:30 写到 `/var/lib/opentodo/backups/`，留 14 份（仅备份 SQLite，不含附件目录） |
 | 反代 | Caddy 站点配置见 `server/deploy/Caddyfile.snippet` |
 
 - 第一次部署：DNS 指向服务器，把 `Caddyfile.snippet` 加进服务器的 Caddyfile 并重载 Caddy，然后在 `server/` 下运行 `OPENTODO_HOST=<ssh 主机> ./deploy/deploy.sh --setup`（建用户和目录、装 systemd 单元）。
 - 之后更新：`OPENTODO_HOST=<ssh 主机> ./deploy/deploy.sh`（交叉编译、上传、重启、等健康检查）。
+- 附件存储与配额：`/etc/opentodo/env` 可配置 `OPENTODO_ATTACHMENTS_ENABLED`、`OPENTODO_ATTACHMENTS_MAX_FILE_BYTES`、`OPENTODO_ATTACHMENTS_ACCOUNT_QUOTA_BYTES`、`OPENTODO_ATTACHMENTS_GLOBAL_QUOTA_BYTES` 等变量（详见 [architecture.md](architecture.md) 的“任务附件”）；`--setup` 会创建 `/var/lib/opentodo/attachments` 并写入注释示例。官方服务升级时请根据磁盘剩余空间确认全局上限，并记得对 `/var/lib/opentodo/attachments/` 做单独备份（以及注意附件在服务端未做端到端加密）。更新 Caddyfile 时同步 `server/deploy/Caddyfile.snippet`（不对 `/v1/attachments/*` 启用压缩）。涉及同步新类型 `attachment` 的版本需先部署服务端再发客户端。
 - AI 转发的配置：`/etc/opentodo/env`（`root:root 0600`，systemd 启动服务时读，不存在也能启动，只是 AI 关闭）。`--setup` 在它不存在时建一个只有注释的空文件；在这之前部署过的服务器，再跑一次 `--setup` 就会补上（其他步骤都可以重复跑）。密钥只写在服务器上，不进仓库：
   ```sh
   sudoedit /etc/opentodo/env          # 写一行 OPENTODO_AI_KEY=<密钥>，其他变量按需（见 architecture.md 的“AI 转发”）

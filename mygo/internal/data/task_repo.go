@@ -763,6 +763,24 @@ func (w TaskTx) finishOccurrence(t domain.Task, advance domain.RepeatAdvance) (R
 	if err := w.setChecklistDone(reopened, false); err != nil {
 		return RepeatCompletion{}, err
 	}
+	// Repeating tasks duplicate attachment metadata using deterministic UUID v5
+	// IDs pointing to the same blob hash (no extra space or upload).
+	atts, err := AttachmentTable.Fetch(w.ctx, w.tx, "WHERE task_id = ? AND deleted_at IS NULL", t.ID)
+	if err != nil {
+		return RepeatCompletion{}, err
+	}
+	for _, att := range atts {
+		ca := att
+		ca.ID = OccurrenceID(att.ID, t.DueDate)
+		ca.TaskID = copyID
+		ca.CreatedAt, ca.UpdatedAt = now, now
+		ca.DeletedAt = domain.None[int64]()
+		ca.ServerVersion = 0
+		ca.Dirty = true
+		if err := AttachmentTable.Upsert(w.ctx, w.tx, ca); err != nil {
+			return RepeatCompletion{}, err
+		}
+	}
 	err = w.Update(t.ID, func(t *domain.Task) {
 		t.DueDate = domain.Some(advance.Date)
 		t.RepeatRule = domain.Some(advance.Rule.String())
@@ -795,7 +813,10 @@ func (w TaskTx) UndoRepeatCompletion(c RepeatCompletion) error {
 	if err := w.Update(c.CopyID, func(t *domain.Task) { t.DeletedAt = domain.Some(now) }); err != nil {
 		return err
 	}
-	return w.tombstoneChecklists([]string{c.CopyID})
+	if err := w.tombstoneChecklists([]string{c.CopyID}); err != nil {
+		return err
+	}
+	return w.tombstoneAttachments([]string{c.CopyID})
 }
 
 // SkipOccurrence skips this occurrence of a repeating task: it moves to the
@@ -860,15 +881,18 @@ func (r *TaskRepo) RestoreTask(ctx context.Context, id string) error {
 	return r.UpdateTask(ctx, id, func(t *domain.Task) { t.TrashedAt = domain.None[int64]() })
 }
 
-// PurgeTask deletes the task for good: it leaves tombstones (the task's and
-// its subtasks') for sync.
+// PurgeTask deletes the task for good: it leaves tombstones (the task's,
+// its subtasks' and its attachments') for sync.
 func (r *TaskRepo) PurgeTask(ctx context.Context, id string) error {
 	return r.write(ctx, func(w TaskTx) error {
 		now := r.nowMs()
 		if err := w.Update(id, func(t *domain.Task) { t.DeletedAt = domain.Some(now) }); err != nil {
 			return err
 		}
-		return w.tombstoneChecklists([]string{id})
+		if err := w.tombstoneChecklists([]string{id}); err != nil {
+			return err
+		}
+		return w.tombstoneAttachments([]string{id})
 	})
 }
 
@@ -886,7 +910,10 @@ func (r *TaskRepo) EmptyTrash(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		return w.tombstoneChecklists(trashed)
+		if err := w.tombstoneChecklists(trashed); err != nil {
+			return err
+		}
+		return w.tombstoneAttachments(trashed)
 	})
 }
 
@@ -900,6 +927,25 @@ func (w TaskTx) tombstoneChecklists(taskIDs []string) error {
 	return exec(w.ctx, w.tx, `
 		UPDATE checklist_items SET deleted_at = ?, updated_at = ?, dirty = 1
 		WHERE task_id IN (`+questionMarks(len(taskIDs))+`) AND deleted_at IS NULL`,
+		listArgs([]any{now, now}, taskIDs)...)
+}
+
+// tombstoneAttachments removes un-uploaded local-only attachments of taskIDs
+// directly and writes sync tombstones for uploaded/synced ones.
+func (w TaskTx) tombstoneAttachments(taskIDs []string) error {
+	if len(taskIDs) == 0 {
+		return nil
+	}
+	marks := questionMarks(len(taskIDs))
+	if err := exec(w.ctx, w.tx,
+		"DELETE FROM attachments WHERE task_id IN ("+marks+") AND server_version = 0 AND uploaded = 0",
+		listArgs(nil, taskIDs)...); err != nil {
+		return err
+	}
+	now := w.r.nowMs()
+	return exec(w.ctx, w.tx, `
+		UPDATE attachments SET deleted_at = ?, updated_at = ?, dirty = 1
+		WHERE task_id IN (`+marks+`) AND deleted_at IS NULL`,
 		listArgs([]any{now, now}, taskIDs)...)
 }
 
@@ -1191,6 +1237,101 @@ func (r *TaskRepo) DeleteChecklistItem(ctx context.Context, id string) error {
 func (w TaskTx) DeleteChecklistItem(id string) error {
 	now := w.r.nowMs()
 	return exec(w.ctx, w.tx, "UPDATE checklist_items SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", now, now, id)
+}
+
+// MARK: - Attachments
+
+// AddAttachmentArgs are AddAttachment's arguments.
+type AddAttachmentArgs struct {
+	ID       domain.Opt[string]
+	TaskID   string
+	Filename string
+	MimeType string
+	Size     int64
+	SHA256   string
+	Uploaded bool
+}
+
+// AddAttachment adds an attachment row to the task, enforcing
+// domain.MaxAttachmentsPerTask.
+func (r *TaskRepo) AddAttachment(ctx context.Context, a AddAttachmentArgs) (domain.TaskAttachment, error) {
+	id := a.ID.OrElse(r.NewID)
+	var out domain.TaskAttachment
+	err := r.write(ctx, func(w TaskTx) error {
+		count, err := AttachmentTable.Count(ctx, w.tx, "WHERE task_id = ? AND deleted_at IS NULL", a.TaskID)
+		if err != nil {
+			return err
+		}
+		if count >= domain.MaxAttachmentsPerTask {
+			return AttachmentError{Code: "too_many", Message: "每个任务最多添加 20 个附件"}
+		}
+		now := r.nowMs()
+		mime := a.MimeType
+		if mime == "" {
+			mime = domain.MimeTypeForFilename(a.Filename)
+		}
+		att := domain.NewTaskAttachment(id)
+		att.TaskID = a.TaskID
+		att.Filename = domain.SanitizeAttachmentFilename(a.Filename)
+		att.MimeType = mime
+		att.Size = max(int64(0), a.Size)
+		att.SHA256 = a.SHA256
+		att.SortOrder = float64(now)
+		att.Uploaded = a.Uploaded
+		att.CreatedAt, att.UpdatedAt = now, now
+		if err := AttachmentTable.Insert(ctx, w.tx, att); err != nil {
+			return err
+		}
+		out = att
+		return nil
+	})
+	return out, err
+}
+
+// DeleteAttachment deletes an attachment: drops an un-uploaded local-only row
+// directly, or writes a sync tombstone for an uploaded/synced one.
+func (r *TaskRepo) DeleteAttachment(ctx context.Context, id string) error {
+	return r.write(ctx, func(w TaskTx) error {
+		got, err := AttachmentTable.Get(ctx, w.tx, id)
+		if err != nil || !got.OK {
+			return err
+		}
+		if got.V.ServerVersion == 0 && !got.V.Uploaded {
+			return exec(ctx, w.tx, "DELETE FROM attachments WHERE id = ?", id)
+		}
+		if !got.V.DeletedAt.OK {
+			now := r.nowMs()
+			return exec(ctx, w.tx, "UPDATE attachments SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?", now, now, id)
+		}
+		return nil
+	})
+}
+
+// MarkAttachmentsUploaded marks all active attachments sharing sha256Hex as
+// uploaded so the sync engine can push their metadata records.
+func (r *TaskRepo) MarkAttachmentsUploaded(ctx context.Context, sha256Hex string) error {
+	return r.write(ctx, func(w TaskTx) error {
+		return exec(ctx, w.tx,
+			"UPDATE attachments SET uploaded = 1 WHERE sha256 = ? AND uploaded = 0 AND deleted_at IS NULL",
+			sha256Hex)
+	})
+}
+
+// ReferencedAttachmentSHA256s returns every sha256 still referenced by a
+// non-deleted local attachment row.
+func (r *TaskRepo) ReferencedAttachmentSHA256s(ctx context.Context) (map[string]bool, error) {
+	out := map[string]bool{}
+	err := r.db.Read(ctx, func(tx Tx) error {
+		hashes, err := queryStrings(ctx, tx, "SELECT DISTINCT sha256 FROM attachments WHERE deleted_at IS NULL")
+		if err != nil {
+			return err
+		}
+		for _, h := range hashes {
+			out[h] = true
+		}
+		return nil
+	})
+	return out, err
 }
 
 // MARK: - First run

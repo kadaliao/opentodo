@@ -13,7 +13,8 @@
 //   7  + tasks.pinned_at (pinning)
 //   8  + habits, habit_checkins, focus_sessions, countdowns (效率模块, the
 //      Swift version's first); sync.cursor back to 0
-//   9… the Swift version's next: add a step to `migrations`.
+//   9  + attachments (任务附件); sync.cursor back to 0
+//  10… the next: add a step to `migrations`.
 //
 // The Flutter version can still open a version-8 database: drift runs its
 // `onUpgrade` (nothing for `from` 8) and writes `user_version` back to 7,
@@ -25,7 +26,7 @@ import GRDB
 enum Schema {
     /// The version a new database is created at, and the newest this code
     /// knows how to upgrade to.
-    static let version = 8
+    static let version = 9
 
     static let createTaskLists = """
         CREATE TABLE IF NOT EXISTS "task_lists" ("created_at" INTEGER NOT NULL, "updated_at" INTEGER NOT NULL, \
@@ -113,10 +114,21 @@ enum Schema {
 
     static let efficiencyTables = [createHabits, createHabitCheckins, createFocusSessions, createCountdowns]
 
+    // MARK: Version 9: task attachments.
+
+    static let createAttachments = """
+        CREATE TABLE IF NOT EXISTS "attachments" ("created_at" INTEGER NOT NULL, "updated_at" INTEGER NOT NULL, \
+        "deleted_at" INTEGER NULL, "server_version" INTEGER NOT NULL DEFAULT 0, "dirty" INTEGER NOT NULL DEFAULT 1 \
+        CHECK ("dirty" IN (0, 1)), "id" TEXT NOT NULL, "task_id" TEXT NOT NULL, "filename" TEXT NOT NULL, \
+        "mime_type" TEXT NOT NULL DEFAULT 'application/octet-stream', "size" INTEGER NOT NULL DEFAULT 0, \
+        "sha256" TEXT NOT NULL, "sort_order" REAL NOT NULL DEFAULT 0.0, \
+        "uploaded" INTEGER NOT NULL DEFAULT 0 CHECK ("uploaded" IN (0, 1)), PRIMARY KEY ("id"));
+        """
+
     /// drift's `createAll`, in its order, then the Swift version's tables.
     static func create(_ db: Database) throws {
         for sql in [createTaskLists, createTasks, createChecklistItems, createTaskFilters, createListSections, createKeyValues]
-            + efficiencyTables {
+            + efficiencyTables + [createAttachments] {
             try db.execute(sql: sql)
         }
     }
@@ -150,6 +162,12 @@ enum Schema {
             // New kinds of synced records: pull everything again once, so
             // ones another device synced before this version arrive.
             for sql in efficiencyTables { try db.execute(sql: sql) }
+            try resetCursor(db)
+        },
+        9: { db in
+            // Task attachments: pull from the beginning once so records
+            // synced by another device before this upgrade arrive.
+            try db.execute(sql: createAttachments)
             try resetCursor(db)
         },
     ]

@@ -43,6 +43,9 @@ func TestDeleteUserRemovesEverything(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		if _, err := st.RecordBlob(ctx, u.ID, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 123, 1000, 10000); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if err := st.DeleteUser(ctx, a.ID); err != nil {
@@ -67,8 +70,8 @@ func TestDeleteUserRemovesEverything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]int{"users": 1, "sessions": 2, "records": 2, "ai_usage": 2}; len(got) != len(want) ||
-		got["users"] != 1 || got["sessions"] != 2 || got["records"] != 2 || got["ai_usage"] != 2 {
+	if want := map[string]int{"users": 1, "sessions": 2, "records": 2, "ai_usage": 2, "blobs": 1}; len(got) != len(want) ||
+		got["users"] != 1 || got["sessions"] != 2 || got["records"] != 2 || got["ai_usage"] != 2 || got["blobs"] != 1 {
 		t.Errorf("other user: %v, want %v", got, want)
 	}
 }

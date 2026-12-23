@@ -51,7 +51,7 @@ apple/
 ## 3. 数据和兼容（不能破坏的约定）
 
 - **数据库结构和 Flutter 版（drift，schema 7）完全一样**：表名、列名、类型、默认值都照 `app/lib/data/db.dart` 生成的结果（`task_lists`、`tasks`、`checklist_items`、`task_filters`、`list_sections`、`key_values`，列名是下划线小写）。正式版和 Flutter 版用同一个包名 `com.liaoxingyi.opentodo`，装上 Swift 版直接接着用原来的数据：数据库现在放在 App Group 容器里（应用和扩展共用，第 9 节），第一次启动时把 Flutter 版位置（macOS：`Application Support/com.liaoxingyi.opentodo/opentodo.sqlite`；iOS：`Library/Application Support/opentodo.sqlite`）的库复制进去，老文件留着；Swift 版第一次打开 Flutter 的库时还会在旁边留一份 `opentodo.sqlite.before-swift`。
-- 版本号继续用 `PRAGMA user_version`：7 及以前是 Flutter 版的迁移（Swift 版也要能从 1–6 升上来，照 `db.dart` 的 `onUpgrade`），8 起是 Swift 版加的。加表、加列的规矩和以前一样：版本加一、写迁移、不能删库重建。
+- 版本号继续用 `PRAGMA user_version`：7 及以前是 Flutter 版的迁移（Swift 版也要能从 1–6 升上来，照 `db.dart` 的 `onUpgrade`），8 起是 Swift 版加的（schema 8 效率模块，schema 9 任务附件；附件文件按内容哈希存在 App Group 容器里数据库旁的 `attachments/` 目录）。加表、加列的规矩和以前一样：版本加一、写迁移、不能删库重建。
 - **`key_values` 里的 JSON 格式也照旧**（设置、每个视图的分组和排序、日历和时间线的选项、稍后提醒、种子数据 ID），键名见 `app/lib/data/keys.dart`。读不出来或字段不认识时用默认值。
 - **同步的网络格式逐字段照 `app/lib/sync/codec.dart`**，读的一侧给默认值。同步引擎先应用拉回的记录、再标记推送成功。新加一种要同步的数据时，先部署服务端。
 - **调试版用另一个包名 `com.liaoxingyi.opentodo.dev`**，碰不到正式数据。测试和截图用的数据库放临时目录。
@@ -104,7 +104,7 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 |---|---|---|
 | 基础 | 完成 | 包和工程骨架、模型、`Day` 和日期工具、编译和截图脚本、应用图标 |
 | 领域层 | 完成 | `app/lib/domain` 全部移植，测试照搬；另加艾宾浩斯重复、年视图 / 多周 / 跨天条的排布、效率模块的逻辑 |
-| 数据和同步 | 完成 | 数据库（schema 8）、迁移、TaskRepo、EfficiencyRepo、本机设置、同步、钥匙串、提醒调度、AppServices；同步集成测试对着真实 Go 服务跑 |
+| 数据和同步 | 完成 | 数据库（schema 9）、迁移、TaskRepo、EfficiencyRepo、附件存储与传输、本机设置、同步、钥匙串、提醒调度、AppServices；同步集成测试对着真实 Go 服务跑 |
 | 界面 | 完成 | 任务模块（侧栏、列表、快速添加、详情、菜单、多选和批量）、日期对话框、看板、时间线、日历、搜索和过滤器、效率模块、设置和账号，都接在真实数据上（第 7、8 节） |
 | 系统集成 | 完成 | App Group、小组件、菜单栏小窗、全局快捷键快速添加、分享扩展、快捷指令、Spotlight（第 9 节） |
 | AI 助手 | 0.6.0 发了指令和语音，0.7.0 发了推荐、复盘和系统入口；0.7.1 按钮改 fast 档，0.7.2 排今天改在本机，0.7.3 回答变短，0.7.4 修 iPhone 面板被挤出屏幕 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、没有窗口时跑一句（`BackgroundCommand`）、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风和“下一步做什么”，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。统计和计划：领域层 `Insights/`（完成统计、今日候选、空档、过期摊开、我有 N 分钟、本地猜清单），统计、日程、排今天、习惯打卡、习惯和倒数日的增改删、专注、改设置 8 个工具，评测 63 条；“帮我排一下”和“整理过期”0.7.2 起在本机按规则排（`DayPlan.swift`、`LocalPlan.swift`），不经模型；界面上的今日计划卡片、拆成子任务、回顾页、收集箱猜清单、周日回顾提醒（第 10 节“界面”）。系统入口：Siri / 快捷指令“用 OpenTodo 记一下”（后台跑完整的一轮）、控制中心 / 锁屏控件“和 OpenTodo 说”、今天小组件（中号、大号）的麦克风（第 9 节“AI 助手的系统入口”），真机还没试 |

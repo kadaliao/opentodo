@@ -26,6 +26,7 @@ func send(_ request: SignInRequest, to sync: SyncController) async -> String? {
 /// 设置 › 账号: the sign-in form while signed out, the account once in.
 public struct AccountPane: View {
     let sync: SyncController
+    let attachments: AttachmentTransfer?
     @State private var request: SignInRequest
     @State private var busy = false
     @State private var error: String?
@@ -37,14 +38,15 @@ public struct AccountPane: View {
     private let confirmingSignOut: Bool
     private let confirmingDelete: Bool
 
-    public init(sync: SyncController) {
-        self.init(sync: sync, confirmingSignOut: false)
+    public init(sync: SyncController, attachments: AttachmentTransfer? = nil) {
+        self.init(sync: sync, attachments: attachments, confirmingSignOut: false)
     }
 
     /// For debug routes: open on the sign-out or delete confirmation, or a
     /// form error.
-    init(sync: SyncController, confirmingSignOut: Bool, confirmingDelete: Bool = false, error: String? = nil, register: Bool = false) {
+    init(sync: SyncController, attachments: AttachmentTransfer? = nil, confirmingSignOut: Bool, confirmingDelete: Bool = false, error: String? = nil, register: Bool = false) {
         self.sync = sync
+        self.attachments = attachments
         self.confirmingSignOut = confirmingSignOut
         self.confirmingDelete = confirmingDelete
         _request = State(initialValue: SignInRequest(email: error == nil ? "" : "me@example.com", password: "",
@@ -58,7 +60,9 @@ public struct AccountPane: View {
                 if let account = sync.account {
                     AccountSummary(
                         account: account, status: sync.status, progress: sync.progress,
-                        pendingChanges: sync.pendingChanges, now: context.date,
+                        pendingChanges: sync.pendingChanges,
+                        attachmentQuota: attachmentQuotaText,
+                        now: context.date,
                         onSyncNow: { Task { await sync.syncNow() } },
                         onSignInAgain: { signingInAgain = true },
                         onSignOut: { Task { await sync.signOut() } },
@@ -96,6 +100,23 @@ public struct AccountPane: View {
         .navigationTitle("账号")
         .sheet(isPresented: $signingInAgain) {
             SignInSheet(sync: sync, email: sync.account?.email, server: sync.account?.serverUrl)
+        }
+        .task(id: sync.account?.userId) {
+            if sync.account != nil { _ = await attachments?.refreshStatus() }
+        }
+    }
+
+    private var attachmentQuotaText: String? {
+        guard let cap = attachments?.capability else { return nil }
+        switch cap {
+        case .available(let st):
+            return "\(formatFileSize(st.usedBytes)) / \(formatFileSize(st.accountQuotaBytes))"
+        case .disabled:
+            return "未开启"
+        case .unsupported:
+            return "服务端版本较旧"
+        case .unknown:
+            return nil
         }
     }
 

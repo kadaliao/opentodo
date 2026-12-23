@@ -129,6 +129,8 @@ type TaskRow struct {
 	// ChecklistDone of ChecklistTotal subtasks are done; nothing shows
 	// when the total is 0.
 	ChecklistDone, ChecklistTotal int
+	// AttachmentCount is the number of active attachments; 0 shows nothing.
+	AttachmentCount int
 	// Tags show as #tag in the accent, three at most.
 	Tags   []string
 	Pinned bool
@@ -251,6 +253,21 @@ type Subtask struct {
 	Done  bool
 }
 
+// AttachmentItem is one attachment row in the task detail.
+type AttachmentItem struct {
+	ID       string
+	Filename string
+	Size     string
+	// Icon is a Lucide icon name (image, file-text, archive, headphones, film).
+	Icon     string
+	Status   string
+	Error    string
+	Busy     bool
+	CanRetry bool
+	Local    bool
+	Uploaded bool
+}
+
 // TaskDetail is what the detail shows of a task (TaskDetailView.swift).
 type TaskDetail struct {
 	ID       string
@@ -274,6 +291,10 @@ type TaskDetail struct {
 	ListTint  s.Color
 	Pinned    bool
 	Subtasks  []Subtask
+	// Attachments are the task's active file attachments.
+	Attachments      []AttachmentItem
+	AttachmentNotice string
+	AttachmentLimit  int
 	// Created is the line at the foot (创建于 11月30日 上午10:30).
 	Created string
 	// ListID is the task's list ("inbox" for 收集箱).
