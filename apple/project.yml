@@ -13,7 +13,7 @@ settings:
     DEVELOPMENT_TEAM: HMDAVG9B8J
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.10.0"
+    MARKETING_VERSION: "0.11.0"
     CURRENT_PROJECT_VERSION: "1"
     OT_UPDATE_FEED: ""
     # The public half of the key scripts/release.sh signs updates with.
