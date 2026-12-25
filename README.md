@@ -1,5 +1,7 @@
 # OpenTodo
 
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/opentodo)
+
 开源的多端待办清单，Go 写的同步服务可以自己部署。客户端连同一个账号、用同一种数据：
 
 - **苹果平台（macOS、iOS / iPadOS）用 Swift 原生客户端**（`apple/`），界面用系统自带的组件，像系统的提醒事项和日历。
