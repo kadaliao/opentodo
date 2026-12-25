@@ -1,0 +1,18 @@
+<!-- The receivers of the app's own updates, merged into its manifest. The
+     permissions (REQUEST_INSTALL_PACKAGES, UPDATE_PACKAGES_WITHOUT_USER_ACTION)
+     are not here: a store's build must not have them, so mygo/scripts/release.sh
+     adds them to the APKs of the GitHub release only. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="com.github.kadaliao.opentodo.mygo.internal.appupdate.apk.InstallReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="com.github.kadaliao.opentodo.mygo.internal.appupdate.apk.UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

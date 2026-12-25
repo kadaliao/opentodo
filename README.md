@@ -25,8 +25,8 @@ brew install --cask kadaliao/tap/opentodo
 | macOS | macOS 26 起 | DMG（签名、公证）、Homebrew | 应用里自动更新（0.9.0 和更早的版本要先手动升级一次） |
 | iOS / iPadOS | — | 目前要自己编 | — |
 | Windows | Windows 10、11，64 位 | 安装程序（装给当前用户，不要管理员）、免安装版 zip | 应用里自动更新 |
-| Linux | x86-64，GTK 4.14 起 | `.deb`、`.rpm`、`.tar.gz`（带 `install.sh`）、AUR 的 PKGBUILD | `.deb` / `.rpm` 由软件包管理器更新，`.tar.gz` 装的在应用里更新 |
-| Android | Android 8 起 | APK（arm64-v8a 和 armeabi-v7a 各一个） | 下载新的 APK 覆盖安装 |
+| Linux | x86-64，GTK 4.14 起 | `.deb`、`.rpm`、`.tar.gz`（带 `install.sh`）、AUR 的 PKGBUILD | 应用里自动更新（`.deb` / `.rpm` 要输管理员密码，0.10.0 和更早的版本要先手动升级一次）；AUR 的包由包管理器更新 |
+| Android | Android 8 起 | APK（arm64-v8a 和 armeabi-v7a 各一个） | 应用里自动更新（0.10.0 和更早的版本要先手动装一次新的 APK） |
 
 Windows、Linux、Android 版从 0.8.0 起在[发布页](https://github.com/kadaliao/opentodo/releases)里。哪边没有改动就不跟着发，所以 DMG 和这几个平台的安装包不一定在同一版里：DMG 在标着 Latest 的那一版，网站的下载区会给每个平台找带着它安装包的最新一版。Windows 的安装包暂时没有代码签名，第一次打开时 SmartScreen 会提示，点“更多信息”再点“仍要运行”。
 

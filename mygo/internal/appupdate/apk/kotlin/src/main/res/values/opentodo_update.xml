@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notification after an update: no Go runs then. -->
+<resources>
+    <string name="opentodo_update_channel">软件更新</string>
+    <string name="opentodo_update_title">OpenTodo 已更新到 %1$s</string>
+    <string name="opentodo_update_text">点一下重新打开</string>
+</resources>

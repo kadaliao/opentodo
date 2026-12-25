@@ -57,6 +57,9 @@ func updateView(st UpdateState) ui.UpdateView {
 	switch st.Phase {
 	case UpdateIdle:
 		v.Line, v.Button = "还没有检查过更新", "检查更新"
+		if at := st.Checked; !at.IsZero() {
+			v.Line = fmt.Sprintf("上次检查：%d月%d日 %d:%02d", at.Month(), at.Day(), at.Hour(), at.Minute())
+		}
 	case UpdateChecking:
 		v.Line, v.Busy = "正在检查更新…", true
 	case UpdateCurrent:
@@ -66,10 +69,24 @@ func updateView(st UpdateState) ui.UpdateView {
 		}
 	case UpdateAvailable:
 		v.Line, v.Button = "有新版本 "+st.Version, "下载并安装"
+		if st.Installer {
+			v.Button = "下载"
+		}
 	case UpdateDownloading:
 		v.Line, v.Progress = fmt.Sprintf("正在下载 %s… %d%%", st.Version, int(st.Progress*100)), st.Progress
+		if st.Progress >= 1 && !st.Installer {
+			// Checked and put in place; a .deb asks for the password now.
+			v.Line, v.Progress, v.Busy = "正在安装 "+st.Version+"…", -1, true
+		}
 	case UpdateReady:
 		v.Line, v.Button = st.Version+" 已经装好，重新启动后生效", "重新启动"
+		if st.Installer {
+			v.Line, v.Button = st.Version+" 已经下载好", "安装"
+			if st.Applying {
+				// No spinner: the system's window is over the app.
+				v.Line = "正在交给系统安装…"
+			}
+		}
 	case UpdateFailed:
 		v.Line, v.Problem, v.Button = st.Error, true, "重试"
 	case UpdateUnavailable:
@@ -83,12 +100,19 @@ func updateView(st UpdateState) ui.UpdateView {
 	}
 	if st.Phase == UpdateReady {
 		v.Note = "不重新启动的话，下次打开 OpenTodo 就是新版本。"
+		if st.Installer {
+			v.Note = "安装时 OpenTodo 会关掉，装好后点通知重新打开。系统第一次可能会问要不要允许 OpenTodo 安装应用。"
+		}
 		if v.Notes != "" {
 			v.Notes += "\n\n" + v.Note
 		}
 	}
 	if st.Found {
 		v.Found = st.Version
+	}
+	switch st.Phase {
+	case UpdateAvailable, UpdateDownloading, UpdateReady:
+		v.Newer = st.Version
 	}
 	return v
 }

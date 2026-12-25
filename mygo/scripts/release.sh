@@ -184,6 +184,10 @@ build windows/amd64,linux/amd64 desktop
 # Android: every ABI for the AAB (a store splits it), then an APK per ABI
 # to download: one with all three is 89 MB, one is about 30.
 build android android
+# The APKs may install updates of the app; the AAB may not, as Google Play
+# forbids (internal/appupdate/apk).
+jq '.android.permissions = ((.android.permissions // []) + ["REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION"])' \
+  mygo.json > "$WORK/m.json" && mv "$WORK/m.json" mygo.json
 build android/arm64 android-arm64
 build android/arm android-arm
 cd "$ROOT"
@@ -218,6 +222,19 @@ cp "$B/android-arm/android/opentodo-$VERSION.apk" "$(apkname armeabi-v7a)"
 mkdir -p "$OUT/store"
 cp "$B/android/android/opentodo-$VERSION.aab" "$OUT/store/"
 
+# The update manifests of what the system installs as a package: the APKs,
+# the .deb and the .rpm (internal/appupdate). Signed by the same key as
+# mygo build's archives.
+if [ -n "$dry_notes" ]; then echo '（试运行）' > "$WORK/notes.md"; else notes > "$WORK/notes.md"; fi
+manifest() { # <platform> <file>
+  (cd "$SRC/mygo" && go run ./internal/appupdate/cmd/manifest -public "$UPDATE_PUB" -version "$VERSION" -notes "$WORK/notes.md" \
+    -url "https://github.com/$REPO/releases/download/$TAG/$2" -file "$OUT/$2" -o "$OUT/update-$1.json") || fail "no update manifest of $2"
+}
+manifest android-arm64-v8a "opentodo-$VERSION-arm64-v8a.apk"
+manifest android-armeabi-v7a "opentodo-$VERSION-armeabi-v7a.apk"
+manifest linux-amd64-deb "opentodo_${VERSION}_amd64.deb"
+manifest linux-amd64-rpm "opentodo-$VERSION-1.x86_64.rpm"
+
 # MARK: - Check what was built
 
 say "check"
@@ -229,12 +246,18 @@ if [ -n "$BT" ]; then
     "$BT/apksigner" verify --min-sdk-version 26 "$apk" || fail "$apk: the signature doesn't verify"
     "$BT/aapt2" dump badging "$apk" | grep -E "^package:|^native-code:|^minSdkVersion|^targetSdkVersion|^uses-permission" | sed "s|^|  $abi  |"
     [ "$("$BT/aapt2" dump badging "$apk" | sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\1/p")" = "$BUILD" ] || fail "$apk: versionCode isn't $BUILD"
+    "$BT/aapt2" dump permissions "$apk" | grep REQUEST_INSTALL_PACKAGES >/dev/null || fail "$apk: can't install its updates"
   done
   "$BT/apksigner" verify --print-certs "$(apkname arm64-v8a)" | grep -E "certificate DN|SHA-256" | sed 's/^/  /'
 else
   say "no Android build-tools: the APKs' signatures are unchecked"
 fi
-for f in update-windows-amd64.json update-linux-amd64.json; do
+# The AAB's manifest is a protocol buffer: its strings are plain in it.
+if unzip -p "$OUT/store/opentodo-$VERSION.aab" base/manifest/AndroidManifest.xml | LC_ALL=C grep -a REQUEST_INSTALL_PACKAGES >/dev/null; then
+  fail "the AAB asks to install packages: Google Play would refuse it"
+fi
+for f in update-windows-amd64.json update-linux-amd64.json update-linux-amd64-deb.json update-linux-amd64-rpm.json \
+  update-android-arm64-v8a.json update-android-armeabi-v7a.json; do
   jq -e --arg v "$VERSION" '.version == $v and (.url | startswith("https://github.com/'"$REPO"'/releases/download/v"))' "$OUT/$f" >/dev/null ||
     fail "$f: not version $VERSION on the release's URL"
 done

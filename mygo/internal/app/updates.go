@@ -1,10 +1,18 @@
 package app
 
-// The app updating itself on Windows and Linux (docs/mygo.md, 打包和发布):
-// MyGo's updater downloads a signed archive from the GitHub release and
-// replaces the app's files; the new version runs after a restart. The
-// Swift client has no such part (the Mac app comes from the DMG or
-// Homebrew), so the words are this client's own.
+// The app updating itself (docs/mygo.md, 自动更新), in one of three ways
+// (updates_system.go):
+//
+//   - Windows, and Linux's archive: MyGo's updater downloads a signed
+//     archive from the GitHub release and replaces the app's files; the new
+//     version runs after a restart.
+//   - A .deb or .rpm: the new package is downloaded and checked, then the
+//     system's package manager installs it, once the person gave their
+//     password; the new version runs after a restart.
+//   - Android: the new APK is downloaded and checked; 安装 hands it to the
+//     system, which ends the app and puts the new version in place.
+//
+// The Mac app has Sparkle; the words here are this client's own.
 //
 // Updates is the controller: what the updater is doing, checks (one 10
 // seconds after launch, then daily while the app runs, unless 设置 › 关于's
@@ -12,10 +20,9 @@ package app
 // progress, the restart. It is made in main.go, before the window, and
 // lives as long as the app; the window's view follows it (updatesView).
 //
-// It is off where the app can't replace itself: Android (a store or the
-// APK updates it), a .deb or .rpm in /opt (the package manager does), a
-// folder the person can't write to, and builds without the update key
-// (development). Then 关于 says why, or nothing.
+// It is off where the app can't be replaced: a store's Android app, Arch's
+// package, a folder the person can't write to, and builds without the
+// update key (development). Then 关于 says why, or nothing.
 //
 // Threading: the updater's calls (network, disk) run on goroutines of
 // their own; the state is behind a mutex, and subscribers are called on
@@ -24,10 +31,12 @@ package app
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/kadaliao/opentodo/mygo/internal/appupdate"
 	"github.com/kadaliao/opentodo/mygo/internal/data"
 	"github.com/kadaliao/opentodo/mygo/internal/domain"
 )
@@ -35,6 +44,10 @@ import (
 // KeyUpdatesAutoCheck is "0" when 自动检查更新 is off; unset (the default)
 // checks.
 const KeyUpdatesAutoCheck = "updates.autoCheck"
+
+// KeyUpdatesLastCheck is when a check last ended well, in milliseconds,
+// where the app starts many times a day (UpdatesOptions.Daily).
+const KeyUpdatesLastCheck = "updates.lastCheck"
 
 // How often checks run on their own.
 const (
@@ -51,13 +64,27 @@ type UpdateSystem interface {
 	Relaunch()
 }
 
+// UpdateInstaller is an UpdateSystem whose updates the system puts in place:
+// their Install only downloads them, and Apply, 安装, does the rest.
+type UpdateInstaller interface {
+	UpdateSystem
+	// Unavailable is why this copy can't update itself, "" when it can. It
+	// is asked once the app runs.
+	Unavailable() string
+	// Apply hands the downloaded update to the system, which ends the app
+	// when it works. It returns appupdate.ErrCanceled when the person said
+	// no.
+	Apply(ctx context.Context, up Update) error
+}
+
 // Update is a newer version than the running one.
 type Update interface {
 	Version() string
 	// Notes are its release notes, in Markdown (the CHANGELOG's section).
 	Notes() string
 	// Install downloads it, checks its signature and replaces the app's
-	// files; progress is called with the bytes so far.
+	// files; progress is called with the bytes so far. It returns
+	// appupdate.ErrCanceled when the person didn't let the system install it.
 	Install(ctx context.Context, progress func(done, total int64)) error
 }
 
@@ -73,7 +100,8 @@ const (
 	// UpdateAvailable: a newer version can be installed.
 	UpdateAvailable
 	UpdateDownloading
-	// UpdateReady: installed; it runs after a restart.
+	// UpdateReady: installed; it runs after a restart. With an
+	// UpdateInstaller: downloaded, for 安装.
 	UpdateReady
 	// UpdateFailed: the person's check or the install didn't work.
 	UpdateFailed
@@ -96,8 +124,12 @@ type UpdateState struct {
 	Found bool
 	// AutoCheck is 自动检查更新.
 	AutoCheck bool
-	// Checked is when the last check ended well; zero before.
+	// Checked is when the last check ended well, with Daily one of an
+	// earlier start too; zero before.
 	Checked time.Time
+	// Installer: the system is an UpdateInstaller; Applying: it was handed
+	// the update (Ready).
+	Installer, Applying bool
 }
 
 // Updates is the app's updater (see the top of the file).
@@ -121,12 +153,21 @@ type Updates struct {
 	wg       sync.WaitGroup
 	// failedInstall: Retry installs again rather than checking.
 	failedInstall bool
+	// daily and lastCheck keep UpdatesOptions.Daily.
+	daily     bool
+	lastCheck time.Time
+	// apply ends the Apply in progress; the next one takes its place.
+	apply context.CancelFunc
 }
 
 // UpdatesOptions are NewUpdates' parts beyond the updater.
 type UpdatesOptions struct {
 	// Why is why this copy can't update itself, "" when it can.
 	Why string
+	// Daily counts the day between checks from the last one, over the app's
+	// starts, rather than checking at each start: a phone starts the app
+	// many times a day.
+	Daily bool
 	// Now and After are the clock; nil are the real ones.
 	Now   func() time.Time
 	After func(d time.Duration, f func()) (stop func())
@@ -134,7 +175,7 @@ type UpdatesOptions struct {
 
 // NewUpdates makes the controller over sys; the database keeps 自动检查更新.
 func NewUpdates(db *data.DB, sys UpdateSystem, opts UpdatesOptions) *Updates {
-	u := &Updates{sys: sys, db: db, now: opts.Now, after: opts.After, subs: map[int]func(){}}
+	u := &Updates{sys: sys, db: db, now: opts.Now, after: opts.After, daily: opts.Daily, subs: map[int]func(){}}
 	if u.now == nil {
 		u.now = time.Now
 	}
@@ -146,6 +187,7 @@ func NewUpdates(db *data.DB, sys UpdateSystem, opts UpdatesOptions) *Updates {
 	}
 	u.ctx, u.cancel = context.WithCancel(context.Background())
 	u.st.AutoCheck = true
+	_, u.st.Installer = sys.(UpdateInstaller)
 	if opts.Why != "" {
 		u.st = UpdateState{Phase: UpdateUnavailable, Why: opts.Why}
 	}
@@ -194,13 +236,59 @@ func (u *Updates) Start(ctx context.Context) {
 	if u.State().Phase == UpdateUnavailable {
 		return
 	}
+	if sys, ok := u.sys.(UpdateInstaller); ok {
+		if why := sys.Unavailable(); why != "" {
+			u.set(func(st *UpdateState) { *st = UpdateState{Phase: UpdateUnavailable, Why: why} })
+			return
+		}
+	}
 	auto := true
 	if v, err := u.db.GetValue(ctx, KeyUpdatesAutoCheck); err == nil && v == domain.Some("0") {
 		auto = false
 	}
+	if u.daily {
+		if v, err := u.db.GetValue(ctx, KeyUpdatesLastCheck); err == nil && v.OK {
+			if ms, err := strconv.ParseInt(v.V, 10, 64); err == nil {
+				u.mu.Lock()
+				u.lastCheck = time.UnixMilli(ms).In(u.now().Location())
+				u.st.Checked = u.lastCheck
+				u.mu.Unlock()
+			}
+		}
+	}
 	u.set(func(st *UpdateState) { st.AutoCheck = auto })
 	if auto {
-		u.schedule(updateFirstCheck)
+		u.schedule(u.firstCheck())
+	}
+}
+
+// firstCheck is how long until the first check on its own: a moment, or
+// with Daily the rest of the day since the last one.
+func (u *Updates) firstCheck() time.Duration {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.daily && !u.lastCheck.IsZero() {
+		// A last check in the future is a clock that was set back.
+		if since := u.now().Sub(u.lastCheck); since >= 0 && since < updateInterval {
+			return max(updateInterval-since, updateFirstCheck)
+		}
+	}
+	return updateFirstCheck
+}
+
+// Woke is the app in front again. A phone's timers stand still while it
+// sleeps, so a check that is due by the clock is scheduled anew.
+func (u *Updates) Woke() {
+	st := u.State()
+	if !u.daily || !st.AutoCheck || st.Phase == UpdateUnavailable {
+		return
+	}
+	u.mu.Lock()
+	waiting := u.stop != nil
+	u.mu.Unlock()
+	if waiting {
+		u.unschedule()
+		u.schedule(u.firstCheck())
 	}
 }
 
@@ -258,7 +346,7 @@ func (u *Updates) SetAutoCheck(on bool) {
 	u.set(func(st *UpdateState) { st.AutoCheck = on })
 	value := domain.None[string]()
 	if on {
-		u.schedule(updateFirstCheck)
+		u.schedule(u.firstCheck())
 	} else {
 		value = domain.Some("0")
 		u.unschedule()
@@ -296,6 +384,13 @@ func (u *Updates) check(asked bool) {
 	ctx, cancel := context.WithTimeout(u.ctx, time.Minute)
 	defer cancel()
 	up, err := u.sys.Check(ctx)
+	if err == nil && u.daily {
+		now := u.now()
+		u.mu.Lock()
+		u.lastCheck = now
+		u.mu.Unlock()
+		_ = u.db.SetValue(ctx, KeyUpdatesLastCheck, domain.Some(strconv.FormatInt(now.UnixMilli(), 10)))
+	}
 	u.set(func(st *UpdateState) {
 		switch {
 		case err != nil && !asked:
@@ -353,6 +448,10 @@ func (u *Updates) Install() {
 				if u.ctx.Err() != nil {
 					return
 				}
+				if errors.Is(err, appupdate.ErrCanceled) {
+					st.Phase = UpdateAvailable
+					return
+				}
 				st.Phase, st.Error = UpdateFailed, updateError("更新没有成功", err)
 				u.failedInstall = true
 				return
@@ -374,11 +473,46 @@ func (u *Updates) Retry() {
 	u.Check()
 }
 
-// Restart is 重新启动, once the new version is in place.
+// Restart is 重新启动, once the new version is in place; with an
+// UpdateInstaller it is 安装.
 func (u *Updates) Restart() {
-	if u.State().Phase == UpdateReady {
-		u.sys.Relaunch()
+	if u.State().Phase != UpdateReady {
+		return
 	}
+	if sys, ok := u.sys.(UpdateInstaller); ok {
+		u.applyUpdate(sys)
+		return
+	}
+	u.sys.Relaunch()
+}
+
+// applyUpdate hands the downloaded update to the system. The person may
+// leave the system's question without an answer, which nothing tells: 安装
+// stays, and asks again in place of the first.
+func (u *Updates) applyUpdate(sys UpdateInstaller) {
+	u.mu.Lock()
+	if u.apply != nil {
+		u.apply()
+	}
+	ctx, cancel := context.WithCancel(u.ctx)
+	u.apply = cancel
+	up := u.update
+	u.mu.Unlock()
+	u.set(func(st *UpdateState) { st.Applying = true })
+	u.run(func() {
+		err := sys.Apply(ctx, up)
+		if ctx.Err() != nil {
+			return // another 安装, or the app's end
+		}
+		cancel()
+		u.set(func(st *UpdateState) {
+			st.Applying = false
+			if err != nil && !errors.Is(err, appupdate.ErrCanceled) {
+				st.Phase, st.Error = UpdateFailed, updateError("更新没有装上", err)
+				u.failedInstall = true
+			}
+		})
+	})
 }
 
 // Seen: the window said that Found's version is out.

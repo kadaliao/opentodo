@@ -91,12 +91,16 @@ func main() {
 	appearance := app.LoadAppearance(ctx, db)
 	var cfg struct {
 		Version string
-		Updates struct{ GitHub string }
+		Updates struct{ GitHub, PublicKey string }
 	}
 	_ = json.Unmarshal(config, &cfg)
-	// Windows and Linux update themselves from the GitHub releases, once
-	// the build has the update key (docs/mygo.md, 打包和发布); nil elsewhere.
-	updates := app.SystemUpdates(db, cfg.Updates.GitHub)
+	// The app updates itself from the GitHub releases, once the build has
+	// the update key (docs/mygo.md, 自动更新); nil in development.
+	updates := app.SystemUpdates(db, app.UpdateConfig{Repo: cfg.Updates.GitHub, PublicKey: cfg.Updates.PublicKey,
+		Version: cfg.Version, Dir: filepath.Join(dir, "updates")})
+	if updates != nil {
+		mygo.App.OnDidBecomeActive(updates.Woke)
+	}
 
 	// Reminders: the controller over the platform's backend (docs/mygo.md,
 	// 提醒). A notification clicked, the one that launched the app

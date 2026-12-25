@@ -156,12 +156,16 @@ func newSettingsHost(m *Model, isPhone func() bool) *settingsHost {
 // enabled: the model has 设置 to show.
 func (h *settingsHost) enabled() bool { return h.m.Settings != nil || h.m.Account != nil }
 
-// openAt opens 设置 on a tab (on a phone: 账号, or the list).
+// openAt opens 设置 on a tab (on a phone: 账号, 软件更新 for 关于, or the
+// list).
 func (h *settingsHost) openAt(tab int) {
 	if h.isPhone() {
-		if tab == settingsAccount && h.m.Account != nil {
+		switch {
+		case tab == settingsAccount && h.m.Account != nil:
 			h.phone.Set(phoneAccount)
-		} else {
+		case tab == settingsAbout && h.updatesOn():
+			h.phone.Set(phoneUpdates)
+		default:
 			h.phone.Set(phoneSettings)
 		}
 		return
@@ -188,7 +192,7 @@ func (h *settingsHost) onAccount(phone bool, fallback func()) func() {
 // back closes the phone's top screen; false when none shows.
 func (h *settingsHost) back() bool {
 	switch h.phone.Peek() {
-	case phoneAccount, phoneAI:
+	case phoneAccount, phoneAI, phoneUpdates:
 		h.phone.Set(phoneSettings)
 	case phoneSettings:
 		h.phone.Set(0)
@@ -325,7 +329,7 @@ func (h *settingsHost) pane(t int) {
 	case settingsAbout:
 		appBadge(sm.Version, m)
 		aboutSection(sm, m, false)
-		updatesSection(sm.Updates, m)
+		updatesSection(sm.Updates, m, true)
 	}
 }
 
@@ -347,6 +351,7 @@ func (h *settingsHost) phoneScreens() {
 				})
 			})
 			h.assistantPhoneScreen()
+			h.updatesPhoneScreen()
 		})
 	})
 }
@@ -387,6 +392,7 @@ func (h *settingsHost) phoneSettingsList() {
 	formSpace(m)
 	appearanceSection(sm, m)
 	aboutSection(sm, m, true)
+	h.updatesRow(m)
 }
 
 // accountSettingsRow is the account at the top of the phone's 设置

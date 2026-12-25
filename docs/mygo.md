@@ -27,6 +27,7 @@ mygo/
   internal/fonts/        Linux 上系统没有中文字体时注册自带的“OpenTodo Han”（思源黑体简体的子集，han.otf，OFL，见 OFL.txt；scripts/linux/han-font.sh 重新生成）
   scripts/linux/         Linux 实机验证（第 10 节）：Docker 里的桌面（Dockerfile、session.sh）、截图和操作的小脚本、装包测试（pkgtest.sh）、一次跑完（check.sh）
   internal/alarms/       Android 的提醒：Kotlin 插件（AlarmManager、开机重排、通知上的按钮）和它的 data.ReminderBackend
+  internal/appupdate/    把整个安装包当更新装（.deb、.rpm、APK）：清单、签名、下载（appupdate.go），经 pkexec 交给包管理器（linux.go），apk/ 是 Android 的原生模块（PackageInstaller），cmd/manifest 在发布时写清单
   internal/app/          把数据接到界面上：库的快照、派生出侧栏和各页、所有写操作（Live）
     account.go           同步控制器的状态接到侧栏底部和“设置 › 账号”（登录、注册、立即同步、退出登录）
     assistant*.go        AI 助手：会话、回合、发送 / 停止 / 确认 / 撤销 / 采纳建议（assistant.go），一个回合的状态（_turn），给引擎的 UIBridge（_bridge：跳转、专注、模块开关），面板要画的东西（_view），“设置 › AI 助手”和密钥（_settings）
@@ -56,7 +57,7 @@ mygo/
     timeline.go          时间线：泳道和任务条（PackRows）、顶上的日子、时间线选项，拖动、拖边、无日期、点空白处新建写库
     tokens.go            令牌存储：系统的凭据库（mygo.Secrets），没有时放库里，“设置 › 账号”里说明（TokensInDatabase）
     undo.go              最近一条提示的撤销，Ctrl+Z
-    updates*.go          自动更新（Windows、Linux）：检查、下载、重启的状态机（updates.go），从 GitHub Release 找清单（_github），MyGo 的更新器（_system），“设置 › 关于”上显示的字（_view）
+    updates*.go          自动更新（Windows、Linux、Android）：检查、下载、安装的状态机（updates.go），从 GitHub Release 找清单（_github），按平台和装法选更新器（_system），.deb / .rpm / APK 的更新器（_package），“设置 › 关于”上显示的字（_view）
   internal/ui/           界面（MyGo 的原生 UI），只认 viewmodel.go 里的普通结构体和 Model 上的函数
     account.go           账号页（登录表单、登录后的摘要）、重新登录的对话框
     assistant_*.go       AI 助手：面板（_panel，电脑是窗口上的浮层，手机是整页）、结果卡片 / 确认 / 建议 / 错误卡片（_cards）、入口、Ctrl+K 和今日计划卡片（_host）、手机上标签栏上面的“问点什么…”（_bar）、“设置 › AI 助手”（_settings），接口（_model）
@@ -82,7 +83,7 @@ mygo/
     settings.go          设置：桌面是窗口上的一张表（通用、任务、通知、AI 助手、账号、关于六个标签），手机是推进来的页面；外观
     settings_system.go   设置里和系统有关的行：系统通知、闹钟和提醒（Android）、后台运行、快速添加的快捷键
     settings_spans.go    “设置 › 任务”的时间段默认时长
-    settings_updates.go  “设置 › 关于”的软件更新，自己查到新版本时的提示条
+    settings_updates.go  “设置 › 关于”的软件更新，手机上单独的“设置 › 软件更新”页，自己查到新版本时的提示条
     actions.go           外面叫外壳做的事（Model.Actions）：点通知打开任务、托盘和快捷键的快速添加
     back.go              系统返回键和返回手势：只在有地方可退时由应用接（外壳、推进来的页面各自接），根上交给系统
     ime.go               输入法还在组合的字：回车、保存类按钮、手机上从任务返回之前先并进值里
@@ -356,7 +357,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 提醒（应用层）、托盘、全局快捷键 | 完成 | 提醒接进应用（各平台）：到点弹通知、点通知打开任务、醒来补弹、“设置 › 通知”的系统通知一行；Windows、Linux：关窗口留在托盘（托盘菜单）、开机时启动、单实例、快速添加的全局快捷键（默认关）；Android：AlarmManager 插件（应用没开也弹、开机重排、“完成”“稍后提醒”），2026-12-09 在模拟器上验证过（第 8 节）；侧栏搜索的快捷键提示按平台写（⌘F / Ctrl+F / 手机不写）。专注结束的通知（应用开着时）；Android 12 起没允许精确闹钟时“设置 › 通知”里的“闹钟和提醒”一行。没做：Windows / Linux 通知上的按钮（MyGo 的通知没有按钮） |
 | Android 实机 | 模拟器上走过一遍 | 2026-12-09 在模拟器上把各页走了一遍（第 8 节）：系统返回键和返回手势、输入法组合中的字（回车、保存类按钮、从任务返回）、键盘弹出时藏标签栏、深色时系统栏一圈、系统字体大小、手机上看板翻到“添加分组”、时间线在泳道下面也能横划、后台被系统结束后回到原处、同步（本地服务端）、提醒全部 8 步。没做：搜索跟着输入法组合中的字实时出结果（MyGo 读不到组合中的字）；平板只看了布局 |
 | Linux 实机 | Docker 里走过一遍 | 2026-12-10 在 Debian 13、Ubuntu 24.04、Fedora 42、Arch 的容器里（第 10 节）：X11 和 Wayland 下启动、字体（只有 DejaVu 时用自带的中文字体）、HiDPI、三种布局和最小尺寸、托盘和菜单、关窗口留在托盘、没有托盘时退出、单实例、开机启动、X11 的全局快捷键、通知和点通知、Secret Service 和没有它时的说明、IBus 和 Fcitx 5 拼音、剪贴板、右键、滚轮、四种拖动、同步（本地服务端）、两个进程同一个库、四种包的装和卸。没做：真机的 GPU、GNOME 和 KDE 本身、Wayland 上的门户快捷键 |
-| 打包发布 | 0.8.0 起发布 | 第 9 节：`scripts/release.sh`（2026-12-10 第一次 `--publish`，单独的 v0.8.0，不是最新：Mac 版那次没改动没发）做 Windows 安装程序和免安装版、Linux 的 tar.gz / deb / rpm / AUR、Android 每种 CPU 的 APK 和 AAB、`SHA256SUMS`、签名的更新清单；“设置 › 关于”的软件更新（Windows、Linux）；图标由脚本生成；网站下载区写着 0.8.0 的文件，打开时换成带这个平台文件的最新一版，用这几个系统打开时顶上的按钮也换成这个平台的。Linux 的 .deb、.rpm、PKGBUILD、tar.gz + install.sh 在干净的系统里装、开、卸过（第 10 节）。没做：Windows 代码签名（要证书）、真机上的安装和升级没试过 |
+| 打包发布 | 0.8.0 起发布 | 第 9 节：`scripts/release.sh`（2026-12-10 第一次 `--publish`，单独的 v0.8.0，不是最新：Mac 版那次没改动没发）做 Windows 安装程序和免安装版、Linux 的 tar.gz / deb / rpm / AUR、Android 每种 CPU 的 APK 和 AAB、`SHA256SUMS`、签名的更新清单；软件更新（Windows、Linux、Android，.deb / .rpm 和 APK 从 0.10.0 之后的第一版起）；图标由脚本生成；网站下载区写着 0.8.0 的文件，打开时换成带这个平台文件的最新一版，用这几个系统打开时顶上的按钮也换成这个平台的。Linux 的 .deb、.rpm、PKGBUILD、tar.gz + install.sh 在干净的系统里装、开、卸过（第 10 节）。没做：Windows 代码签名（要证书）、真机上的安装和升级没试过 |
 
 ## 7. 踩过的坑
 
@@ -487,12 +488,12 @@ mygo/scripts/release.sh --publish   # 打包后传到 GitHub Release v<版本>�
 | `opentodo-setup-<版本>-amd64.exe` | Windows 安装程序（NSIS）：装给当前用户（`%LOCALAPPDATA%\Programs\OpenTodo`，不要管理员），开始菜单、可选的桌面快捷方式、“设置 › 应用”里能卸载；中文和英文；升级直接装在原处（先关掉正在运行的），数据不动 |
 | `opentodo-<版本>-windows-amd64-portable.zip` | 免安装版：解压就能用，数据照样在 `%AppData%\OpenTodo`；能自己更新（文件夹能写的话） |
 | `opentodo-<版本>-windows-amd64.tar.gz`、`update-windows-amd64.json`、`install.ps1` | 自动更新用的包和清单（签了名），一行命令安装的脚本 |
-| `opentodo_<版本>_amd64.deb`、`opentodo-<版本>-1.x86_64.rpm` | 装在 `/opt/opentodo`，命令 `/usr/bin/opentodo`，依赖 GTK 4.14 以上、libsecret、一个中文字体和彩色 Emoji 字体（第 10 节）；由软件包管理器更新，应用里不自己更新 |
+| `opentodo_<版本>_amd64.deb`、`opentodo-<版本>-1.x86_64.rpm`、`update-linux-amd64-deb.json`、`update-linux-amd64-rpm.json` | 装在 `/opt/opentodo`，命令 `/usr/bin/opentodo`，依赖 GTK 4.14 以上、libsecret、一个中文字体和彩色 Emoji 字体（第 10 节）；能在应用里更新（要输管理员密码） |
 | `opentodo-<版本>-linux-amd64.tar.gz`、`install.sh`、`update-linux-amd64.json` | `sh install.sh` 装在 `~/.local/opentodo.app`，命令在 `~/.local/bin`；能在应用里自己更新；`sh install.sh --uninstall` 卸载（数据留着） |
 | `aur/PKGBUILD` | AUR 的 `opentodo-bin`：从 Release 下载上面的 tar.gz，校验和已经填好（模板 `packaging/linux/aur/PKGBUILD.in`） |
 | `pkgbuild/` | MyGo 生成的 PKGBUILD（`makepkg` 本地装），不发 |
-| `opentodo-<版本>-arm64-v8a.apk`、`-armeabi-v7a.apk` | Android 8 起，每种 CPU 一个（约 30 MB；一个包全装的要 89 MB）。x86_64 只在 AAB 里 |
-| `store/opentodo-<版本>.aab` | 给应用商店的 AAB（四种 CPU），不传到 GitHub |
+| `opentodo-<版本>-arm64-v8a.apk`、`-armeabi-v7a.apk`、`update-android-arm64-v8a.json`、`update-android-armeabi-v7a.json` | Android 8 起，每种 CPU 一个（约 30 MB；一个包全装的要 89 MB）；能在应用里更新。x86_64 只在 AAB 里 |
+| `store/opentodo-<版本>.aab` | 给应用商店的 AAB（四种 CPU），不传到 GitHub；没有安装应用的权限，不自己更新 |
 | `SHA256SUMS` | 所有发布的文件；和 DMG 同一个 Release 时合进原来那份 |
 
 ### 密钥（都不进仓库）
@@ -526,14 +527,27 @@ keytool -genkeypair -keystore ~/.config/opentodo/upload.jks -storetype PKCS12 \
 
 - **Windows** 安装程序和 exe 暂时没有代码签名：SmartScreen 第一次会说“Windows 已保护你的电脑”，要点“更多信息 › 仍要运行”；用的人多了（同一个文件被下载的次数）才会慢慢不再提示。买证书或开 Azure Trusted Signing 后，设好上面的变量就会签。
 - **Linux** 的 deb、rpm 没有 GPG 签名（不是从软件源装的，`apt install ./文件` 不验）；校验靠 `SHA256SUMS`。
-- **更新包**都签了名（ed25519），签名对不上的应用不装。
+- **更新包**（包括应用里下载的 deb、rpm、APK）都签了名（ed25519），签名对不上的应用不装。
 
-### 自动更新（`internal/app/updates*.go`、`internal/ui/settings_updates.go`）
+### 自动更新（`internal/app/updates*.go`、`internal/appupdate/`、`internal/ui/settings_updates.go`）
 
-- 用 MyGo 的 `mygo.Updater`，换了它的来源：`GitHubUpdates` 在 Release 列表里找带着 `update-<平台>.json` 的最新一版（API 被限流时退回 `releases/latest/download/…`）。下载、验签名、替换、重启都是 MyGo 做的。
-- 启动 10 秒后查一次，之后每 24 小时；“设置 › 关于 › 软件更新”能手动查、下载并安装（有进度条）、重新启动，“自动检查更新”能关（存在 `key_values` 的 `updates.autoCheck`）。自己查到新版本时弹一次提示条，“查看”打开“关于”。自己查失败了不出声，手动查才说。
-- 不自己更新的：Android（没有这一块）、开发构建、没有 `updates` 配置的构建（都不显示“软件更新”）；装在不能写的文件夹的（`.deb`、`.rpm` 装在 `/opt`）显示“由系统的软件包管理器更新”。
-- 测试对着本地的 `httptest` 服务器（`updates_github_test.go`）和假的更新器、假的计时器（`updates_test.go`），不联网。
+都从 GitHub Release 更新：`GitHubUpdates` 在 Release 列表里找带着这个平台清单（`update-<平台>.json`）的最新一版（API 被限流时退回 `releases/latest/download/…`）。清单里有版本、说明、地址、大小和文件 SHA-256 的 ed25519 签名，公钥是编进应用的 `updates.publicKey`；签名对不上就不装。怎么装看应用是怎么装上的（`SystemUpdates`）：
+
+| 装法 | 清单 | 怎么更新 |
+|---|---|---|
+| Windows（安装程序、免安装版）、Linux 的 `.tar.gz` | `update-windows-amd64.json`、`update-linux-amd64.json` | MyGo 的 `mygo.Updater`：下载压缩包（有增量包就只下增量）、替换应用的文件，重新启动后生效 |
+| `.deb`、`.rpm` | `update-linux-amd64-deb.json`、`-rpm.json` | `internal/appupdate`：下载、验签名，经 `pkexec` 问管理员密码，交给 `apt-get` / `dnf` / `zypper` 装，重新启动后生效 |
+| Android 的 APK | `update-android-arm64-v8a.json`、`-armeabi-v7a.json` | 下载、验签名；点“安装”经原生模块 `internal/appupdate/apk` 交给系统的 `PackageInstaller` |
+
+- 启动 10 秒后查一次，之后每 24 小时；“设置 › 关于 › 软件更新”（手机上是“设置 › 软件更新”，单独一页）能手动查、下载并安装（有进度条）、重新启动，“自动检查更新”能关（存在 `key_values` 的 `updates.autoCheck`）。自己查到新版本时弹一次提示条，“查看”打开那一页。自己查失败了不出声，手动查才说。Android 一天要启动很多次，隔一天查一次是跨启动算的（`UpdatesOptions.Daily`，上次的时间在 `updates.lastCheck`），回到前台时按钟点重新排（`Woke`：手机睡着时计时器不走）。
+- `.deb`、`.rpm` 没有软件源，不这样做就永远没有更新。root 跑的脚本（`installScript`）先把下载的文件拷成自己的、核对验过签名的那个 SHA-256，再交给包管理器：下载的文件夹普通用户能写，不能直接拿来装。关掉密码框就当没点过。没有 `pkexec` 的系统说明原因。
+- Android：Android 12 起应用更新自己可以不弹确认（`UPDATE_PACKAGES_WITHOUT_USER_ACTION`），系统不肯时照样弹；第一次系统会问要不要允许 OpenTodo 安装应用。系统装的时候会结束应用，装好后也不会替人打开（没有“打开”那一页），由 `UpdatedReceiver` 发一条通知，点了重新打开。系统的窗口没回答就离开时没有任何回音，所以“安装”一直能再点。APK 必须和手机上那份是同一把签名。
+- 应用商店的包（AAB）没有 `REQUEST_INSTALL_PACKAGES`（Google Play 不让应用自己更新）：权限只在 `release.sh` 编 APK 时加上，没有这个权限的应用显示“由应用商店更新”。
+- 不自己更新的：开发构建、没有 `updates` 配置的构建（不显示“软件更新”）；AUR 的包、装在不能写的文件夹里的 Windows 免安装版（说明原因）。iOS 上系统不允许应用自己更新。
+- 除了 MyGo 自己的两份，清单都由 `internal/appupdate/cmd/manifest` 写（`release.sh` 调），私钥和 `updates.publicKey` 对不上时不写。
+- 测试对着本地的 `httptest` 服务器（`updates_github_test.go`、`updates_package_test.go`）和假的更新器、假的安装器、假的计时器（`updates_test.go`），不联网。
+- 2026-12-25 走过一遍（临时密钥、本地的发布服务器）：Android 15 模拟器上从 0.10.0 更新到 0.11.0，提示条、下载、系统第一次询问（取消后能再点、允许后装上）、允许过以后不再弹窗直接装、装好的通知点开新版本、任务还在、改过一个字节的 APK 被拒；Debian 13 和 Fedora 42 的容器里用小的测试包过 `pkexec` + `apt-get` / `dnf`：不授权不装、核对后被换掉的文件不装、授权后装上。没试过：真的手机（各家系统的安装窗口不一样）、GNOME / KDE 的密码框、`zypper`。
+- 在模拟器上试更新用 `-gpu host`：软件渲染时系统的安装窗口会卡到“没有响应”。
 
 ### 图标
 
