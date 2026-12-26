@@ -1,10 +1,12 @@
 package widgets
 
 // The snapshot Go hands Kotlin (homescreen.Widgets.Publish): everything the
-// two widgets draw until the next one, with every text written here, so
+// widgets draw until the next one, with every text written here, so
 // Kotlin only lays it out. As WidgetKit's timelines, it covers what changes
 // by itself while no Go runs: 今天 has an entry for each moment a task turns
-// due and for the next midnights; 专注's view says what follows when its
+// due and for the next midnights, 习惯 one for each of those midnights; each
+// 倒数日 has the days it turns on, between which its number moves by one a
+// day; 专注's view says what follows when its
 // countdown runs out (Next) and what a press of its button shows (After),
 // worked out with the domain's FocusTimer, so the widget keeps going after
 // the app is gone. Kotlin picks the entry or the view for the time it
@@ -12,6 +14,8 @@ package widgets
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,23 +24,35 @@ import (
 )
 
 // SnapshotVersion is the snapshot's format; Kotlin ignores one it doesn't
-// know.
+// know. A part added since (习惯, 倒数日) is missing from an older version's
+// snapshot, still kept after an update: Kotlin draws its placeholder until
+// the app runs.
 const SnapshotVersion = 1
 
 // TodayLimit is how many task lines a 今天 entry carries: the most the
 // largest widget shows (Swift's large widget).
 const TodayLimit = 10
 
-// MoreDays are the midnights after the next one that 今天 has entries for,
-// so a widget left alone for a few days still turns over.
+// HabitsLimit is how many habits a 习惯 entry carries: the most the widget
+// has room for, in two columns.
+const HabitsLimit = 20
+
+// MoreDays are the midnights after the next one that 今天 and 习惯 have
+// entries for, so a widget left alone for a few days still turns over.
 const MoreDays = 3
+
+// CountdownDays is how far ahead a repeating countdown's occurrences go,
+// and the order of the countdowns.
+const CountdownDays = 366
 
 // Snapshot is what the widgets show, as of At.
 type Snapshot struct {
-	Version int           `json:"v"`
-	At      int64         `json:"at"`
-	Today   TodaySnapshot `json:"today"`
-	Focus   FocusSnapshot `json:"focus"`
+	Version    int                `json:"v"`
+	At         int64              `json:"at"`
+	Today      TodaySnapshot      `json:"today"`
+	Habits     HabitsSnapshot     `json:"habits"`
+	Countdowns CountdownsSnapshot `json:"countdowns"`
+	Focus      FocusSnapshot      `json:"focus"`
 }
 
 // TodaySnapshot is the 今天 widget's.
@@ -78,6 +94,84 @@ type TodayLine struct {
 	// accessibility label.
 	Open  string `json:"open"`
 	Check string `json:"check"`
+}
+
+// HabitsSnapshot is the 习惯 widget's.
+type HabitsSnapshot struct {
+	Title string `json:"title"`
+	// Empty is said on a day without habits.
+	Empty string `json:"empty"`
+	// Label is under the count in the small size's ring.
+	Label   string        `json:"label"`
+	Open    string        `json:"open"`
+	Entries []HabitsEntry `json:"entries"`
+}
+
+// HabitsEntry is 习惯 from a moment on (epoch ms) until the next entry's.
+type HabitsEntry struct {
+	From  int64       `json:"from"`
+	Done  int         `json:"done"`
+	Due   int         `json:"due"`
+	Lines []HabitLine `json:"lines"`
+}
+
+// HabitLine is a habit's line.
+type HabitLine struct {
+	Name string `json:"name"`
+	// Icon is in the ring until it's done: the emoji, or the name's first
+	// character.
+	Icon string `json:"icon"`
+	// Color is ARGB; 0 for the accent.
+	Color    int64   `json:"color,omitempty"`
+	Progress float64 `json:"progress"`
+	Done     bool    `json:"done,omitempty"`
+	// Amount is 3/8杯 for a count.
+	Amount string `json:"amount,omitempty"`
+	// State is 已完成 or 未完成, for accessibility.
+	State string `json:"state"`
+}
+
+// CountdownsSnapshot is the 倒数日 widgets': each shows the one picked in
+// its settings, or the first. Its days are calendar days (2026-11-26), not
+// moments: Kotlin counts them wherever the phone has got to.
+type CountdownsSnapshot struct {
+	// Empty is said when there are none.
+	Empty string `json:"empty"`
+	// Unit is beside the number.
+	Unit string `json:"unit"`
+	Open string `json:"open"`
+	// First are the countdowns shown where none is picked, each from its
+	// day on.
+	First []CountdownFirst `json:"first"`
+	// Items are all of them, in the countdowns page's order.
+	Items []CountdownItem `json:"items"`
+}
+
+// CountdownFirst is the first of the countdowns page from a day on.
+type CountdownFirst struct {
+	From domain.Day `json:"from"`
+	ID   string     `json:"id"`
+}
+
+// CountdownItem is a countdown.
+type CountdownItem struct {
+	ID string `json:"id"`
+	// Title has its emoji in front.
+	Title string `json:"title"`
+	// Color is ARGB; 0 for the accent.
+	Color int64           `json:"color,omitempty"`
+	Spans []CountdownSpan `json:"spans"`
+}
+
+// CountdownSpan is what a countdown says from a day on until the next
+// span's: Days that day, Step more each day after.
+type CountdownSpan struct {
+	From domain.Day `json:"from"`
+	Days int        `json:"days"`
+	Step int        `json:"step"`
+	// Lead is 还有 / 就是 / 已经; Date the day it's about.
+	Lead string `json:"lead"`
+	Date string `json:"date"`
 }
 
 // FocusSnapshot is the 专注 widget's.
@@ -164,8 +258,11 @@ const (
 
 // Input is what a snapshot is made of.
 type Input struct {
-	Tasks []domain.Task
-	Lists []domain.TaskList
+	Tasks      []domain.Task
+	Lists      []domain.TaskList
+	Habits     []domain.Habit
+	Checkins   []domain.HabitCheckin
+	Countdowns []domain.Countdown
 	// Timer is the focus timer; Sessions the focus records (today's sums,
 	// the pomodoros a view's timer finishes are added).
 	Timer    domain.FocusTimer
@@ -182,7 +279,8 @@ func Make(in Input) Snapshot {
 		loc = time.Local
 	}
 	at := in.Now.UnixMilli()
-	return Snapshot{Version: SnapshotVersion, At: at, Today: makeToday(in, loc), Focus: makeFocus(in, at, loc)}
+	return Snapshot{Version: SnapshotVersion, At: at, Today: makeToday(in, loc), Habits: makeHabits(in, loc),
+		Countdowns: makeCountdowns(in.Countdowns, domain.DayIn(in.Now, loc)), Focus: makeFocus(in, at, loc)}
 }
 
 // JSON is the snapshot as Publish takes it.
@@ -208,11 +306,17 @@ func (s Snapshot) Same(o Snapshot) bool {
 	if s.Focus.View.Clock.Mode != ClockStill || o.Focus.View.Clock.Mode != ClockStill {
 		return false
 	}
-	// 今天's first entry is "from now on": its moment doesn't matter.
+	// 今天's and 习惯's first entry is "from now on": its moment doesn't
+	// matter.
 	if len(a.Today.Entries) > 0 && len(b.Today.Entries) > 0 {
 		a.Today.Entries = append([]TodayEntry{}, a.Today.Entries...)
 		b.Today.Entries = append([]TodayEntry{}, b.Today.Entries...)
 		a.Today.Entries[0].From, b.Today.Entries[0].From = 0, 0
+	}
+	if len(a.Habits.Entries) > 0 && len(b.Habits.Entries) > 0 {
+		a.Habits.Entries = append([]HabitsEntry{}, a.Habits.Entries...)
+		b.Habits.Entries = append([]HabitsEntry{}, b.Habits.Entries...)
+		a.Habits.Entries[0].From, b.Habits.Entries[0].From = 0, 0
 	}
 	return a.JSON() == b.JSON()
 }
@@ -247,6 +351,84 @@ func makeToday(in Input, loc *time.Location) TodaySnapshot {
 		s.Entries = append(s.Entries, e)
 	}
 	return s
+}
+
+// MARK: - 习惯
+
+func makeHabits(in Input, loc *time.Location) HabitsSnapshot {
+	s := HabitsSnapshot{Title: "习惯", Empty: "今天没有要打卡的习惯", Label: "已打卡", Open: ClickHabits}
+	today := domain.DayIn(in.Now, loc)
+	for i := 0; i <= 1+MoreDays; i++ {
+		day := today.AddDays(i)
+		from := in.Now.UnixMilli()
+		if i > 0 {
+			from = day.Start(loc).UnixMilli()
+		}
+		w := HabitsWidget(in.Habits, in.Checkins, day)
+		e := HabitsEntry{From: from, Done: w.Done, Due: w.Due, Lines: []HabitLine{}}
+		for _, h := range w.Habits[:min(len(w.Habits), HabitsLimit)] {
+			l := HabitLine{Name: h.Name, Icon: h.Emoji.Or(domain.FirstCharacter(h.Name)), Color: h.Color.Or(0),
+				Progress: h.Progress, Done: h.Done, Amount: h.AmountText.Or(""), State: "未完成"}
+			if h.Done {
+				l.State = "已完成"
+			}
+			e.Lines = append(e.Lines, l)
+		}
+		s.Entries = append(s.Entries, e)
+	}
+	return s
+}
+
+// MARK: - 倒数日
+
+func makeCountdowns(countdowns []domain.Countdown, today domain.Day) CountdownsSnapshot {
+	s := CountdownsSnapshot{Empty: "还没有倒数日", Unit: "天", Open: ClickCountdowns, First: []CountdownFirst{}, Items: []CountdownItem{}}
+	// Two countdowns change places only on a day one of them turns on.
+	turns := map[domain.Day]bool{today: true}
+	for _, c := range domain.SortCountdowns(countdowns, today) {
+		title := c.Title
+		if emoji, ok := c.Emoji.Get(); ok {
+			title = emoji + " " + title
+		}
+		item := CountdownItem{ID: c.ID, Title: title, Color: c.Color.Or(0), Spans: countdownSpans(c, today)}
+		for _, x := range item.Spans {
+			turns[x.From] = true
+		}
+		s.Items = append(s.Items, item)
+	}
+	for _, d := range slices.Sorted(maps.Keys(turns)) {
+		c, ok := CountdownWidget(countdowns, domain.None[string](), d).Get()
+		if ok && (len(s.First) == 0 || s.First[len(s.First)-1].ID != c.ID) {
+			s.First = append(s.First, CountdownFirst{From: d, ID: c.ID})
+		}
+	}
+	return s
+}
+
+// countdownSpans are what c says from today on: the days to go, the day
+// itself, then the days since or, for one that repeats, to its next.
+func countdownSpans(c domain.Countdown, today domain.Day) []CountdownSpan {
+	spans := []CountdownSpan{}
+	for d := today; d <= today+CountdownDays; {
+		w, ok := countdownOn(c, d).Get()
+		if !ok {
+			break
+		}
+		x := CountdownSpan{From: d, Days: w.Days, Lead: w.Lead(), Date: w.DateText}
+		switch {
+		case w.Past:
+			// It counts up from here on.
+			x.Step = 1
+			return append(spans, x)
+		case w.Days == 0:
+			d++
+		default:
+			x.Step = -1
+			d += domain.Day(w.Days)
+		}
+		spans = append(spans, x)
+	}
+	return spans
 }
 
 // MARK: - 专注

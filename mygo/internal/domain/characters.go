@@ -38,6 +38,10 @@ func characterPrefix(s string, n int) string {
 	return s
 }
 
+// FirstCharacter returns the first character of s, "" for "". Swift's
+// `String(s.prefix(1))`.
+func FirstCharacter(s string) string { return characterPrefix(s, 1) }
+
 // characterCount returns how many characters s has. Swift's `s.count`.
 func characterCount(s string) int {
 	var seg graphemeSegmenter

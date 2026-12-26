@@ -1,9 +1,10 @@
 package widgets
 
 // Ported from apple/OpenTodoKit/Tests/OpenTodoSystemTests/SystemTests.swift:
-// TodayWidgetContent, WidgetRefresh and OtherWidgets.focusText.
+// TodayWidgetContent, WidgetRefresh and OtherWidgets.
 
 import (
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -157,6 +158,125 @@ func TestWidgetRefreshTimes(t *testing.T) {
 	}
 	if got := WidgetRefreshTimes(tasks, now, 2); len(got) != 2 {
 		t.Fatalf("limit %v", got)
+	}
+}
+
+func habit(id, name string, opts ...func(*domain.Habit)) domain.Habit {
+	h := domain.NewHabit(id)
+	h.Name, h.StartDate = name, today-10
+	for _, o := range opts {
+		o(&h)
+	}
+	return h
+}
+
+func count(goal float64, unit string) func(*domain.Habit) {
+	return func(h *domain.Habit) { h.GoalKind, h.Goal, h.Unit = domain.HabitGoalCount, goal, unit }
+}
+
+func checkin(habitID string, d domain.Day, value float64, status domain.CheckinStatus) domain.HabitCheckin {
+	c := domain.NewHabitCheckin(habitID, d)
+	c.Value, c.Status = value, status
+	return c
+}
+
+// OtherWidgets.habitsOfToday
+func TestHabitsWidgetOfToday(t *testing.T) {
+	habits := []domain.Habit{
+		habit("water", "喝水", count(8, "杯")),
+		habit("read", "读书"),
+		habit("old", "旧的", func(h *domain.Habit) { h.ArchivedAt = domain.Some[int64](1) }),
+	}
+	checkins := []domain.HabitCheckin{
+		checkin("water", today, 3, domain.CheckinPartial),
+		checkin("read", today, 1, domain.CheckinDone),
+		checkin("read", today-1, 1, domain.CheckinDone),
+	}
+	w := HabitsWidget(habits, checkins, today)
+	by := map[string]Habit{}
+	for _, h := range w.Habits {
+		by[h.ID] = h
+	}
+	if len(w.Habits) != 2 || len(by) != 2 {
+		t.Fatalf("habits %+v", w.Habits)
+	}
+	if h := by["read"]; !h.Done || h.Progress != 1 || h.AmountText.OK {
+		t.Errorf("read %+v", h)
+	}
+	if h := by["water"]; h.Done || h.AmountText != domain.Some("3/8杯") || math.Abs(h.Progress-0.375) > 0.001 {
+		t.Errorf("water %+v", h)
+	}
+	if w.Done != 1 || w.Due != 2 {
+		t.Errorf("done %d of %d", w.Done, w.Due)
+	}
+}
+
+// Amounts keep at most one decimal; a deleted check-in doesn't count.
+func TestHabitsWidgetAmounts(t *testing.T) {
+	gone := checkin("run", today, 9, domain.CheckinDone)
+	gone.DeletedAt = domain.Some[int64](1)
+	w := HabitsWidget([]domain.Habit{habit("run", "跑步", count(2.5, "公里"))}, []domain.HabitCheckin{gone}, today)
+	if h := w.Habits[0]; h.AmountText != domain.Some("0/2.5公里") || h.Done || h.Progress != 0 || w.Done != 0 {
+		t.Fatalf("deleted %+v", w)
+	}
+	w = HabitsWidget([]domain.Habit{habit("run", "跑步", count(2.5, "公里"))},
+		[]domain.HabitCheckin{checkin("run", today, 1.26, domain.CheckinPartial)}, today)
+	if h := w.Habits[0]; h.AmountText != domain.Some("1.3/2.5公里") {
+		t.Fatalf("amount %+v", h)
+	}
+}
+
+func countdown(id, title string, kind domain.CountdownKind, date domain.Day, opts ...func(*domain.Countdown)) domain.Countdown {
+	c := domain.NewCountdown(id)
+	c.Title, c.Kind, c.Date = title, kind, date
+	for _, o := range opts {
+		o(&c)
+	}
+	return c
+}
+
+func repeating(r domain.CountdownRepeat) func(*domain.Countdown) {
+	return func(c *domain.Countdown) { c.Repeats = r }
+}
+
+// OtherWidgets.countdownPickedOrFirst
+func TestCountdownWidgetPickedOrFirst(t *testing.T) {
+	trip := countdown("trip", "旅行", domain.CountdownDays, today+10)
+	exam := countdown("exam", "考试", domain.CountdownDays, today+3)
+	wed := countdown("wed", "结婚纪念日", domain.CountdownAnniversary, domain.NewDay(2020, 5, 20))
+	all := []domain.Countdown{trip, exam, wed}
+	none := domain.None[string]()
+	first := CountdownWidget(all, none, today)
+	if !first.OK || first.V.ID != "exam" || first.V.Days != 3 || first.V.Lead() != "还有" || first.V.DateText != "2026年11月29日 周日" {
+		t.Errorf("first %+v", first)
+	}
+	picked := CountdownWidget(all, domain.Some("wed"), today)
+	if !picked.V.Past || picked.V.Lead() != "已经" || picked.V.Days != domain.NewDay(2020, 5, 20).DaysTo(today) {
+		t.Errorf("picked %+v", picked)
+	}
+	if got := CountdownWidget([]domain.Countdown{trip}, domain.Some("gone"), today); got.V.ID != "trip" {
+		t.Errorf("gone %+v", got)
+	}
+	if got := CountdownWidget(nil, none, today); got.OK {
+		t.Errorf("empty %+v", got)
+	}
+}
+
+// The day itself, and a lunar one's date.
+func TestCountdownWidgetWords(t *testing.T) {
+	none := domain.None[string]()
+	exam := countdown("exam", "考试", domain.CountdownDays, today)
+	if got := CountdownWidget([]domain.Countdown{exam}, none, today).V; got.Lead() != "就是" || got.Days != 0 {
+		t.Errorf("the day %+v", got)
+	}
+	if got := CountdownWidget([]domain.Countdown{exam}, none, today+2).V; got.Lead() != "已经" || got.Days != 2 {
+		t.Errorf("gone by %+v", got)
+	}
+	// 2026-02-17 is 正月初一; the next is on 2027-02-06.
+	spring := countdown("spring", "春节", domain.CountdownHoliday, domain.NewDay(2026, 2, 17),
+		repeating(domain.CountdownRepeatYearly), func(c *domain.Countdown) { c.Lunar = true })
+	if got := CountdownWidget([]domain.Countdown{spring}, none, today).V; got.DateText != "2027年2月6日 周六 · 农历正月初一" || got.Days != 72 {
+		t.Errorf("lunar %+v", got)
 	}
 }
 
