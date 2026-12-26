@@ -69,7 +69,7 @@
 ## M6 系统集成
 
 - [x] iOS 桌面小组件（今天任务、快速添加、倒数日、习惯）（Swift 版）
-- [ ] Android 桌面小组件（Android Glance）
+- [x] Android 桌面小组件（今天、快速添加、倒数日、习惯、专注）（MyGo 版）
 - [x] macOS 小组件、菜单栏小窗、全局快捷键快速添加（Swift 版）
 - [ ] Windows 托盘与快速添加
 - [x] 分享扩展（从其他应用存成任务）（Swift 版，iOS 和 macOS）
