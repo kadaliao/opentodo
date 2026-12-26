@@ -1,16 +1,16 @@
 package app
 
-// Android's home-screen widgets (docs/mygo.md, "Android 桌面小组件"): 今天
-// and 专注, drawn by the native module internal/widgets/homescreen from the
-// snapshot internal/widgets makes. Widgets is made in main.go before the
-// window (nil where there are none: everywhere but Android); the window's
-// Live follows it (widgetView):
+// Android's home-screen widgets (docs/mygo.md, "Android 桌面小组件"): 今天,
+// 快速添加, 倒数日, 习惯 and 专注, drawn by the native module
+// internal/widgets/homescreen from the snapshot internal/widgets makes.
+// Widgets is made in main.go before the window (nil where there are none:
+// everywhere but Android); the window's Live follows it (widgetView):
 //
-//   - What the widgets show: the task snapshot, the focus records, the
-//     timer and the day are watched on the main thread, and a change has
-//     the snapshot made and published on the database's goroutine (it runs
-//     BuildSections for each moment of 今天's timeline), unless it shows
-//     the same as the last one.
+//   - What the widgets show: the task snapshot, the efficiency modules'
+//     rows, the timer and the day are watched on the main thread, and a
+//     change has the snapshot made and published on the database's
+//     goroutine (it runs BuildSections for each moment of 今天's timeline),
+//     unless it shows the same as the last one.
 //   - The buttons pressed on a widget: Kotlin keeps them until they're
 //     acknowledged. They're taken on the database's goroutine when the
 //     window is made, before the focus timer's store (its job is queued
@@ -19,7 +19,7 @@ package app
 //     once when one is pressed while the app runs (Listen). 完成 ticks the
 //     task off (as a reminder's 完成); the focus buttons go to the store.
 //   - A click on a widget opens the app with an ID of internal/widgets'
-//     (App.OnNotificationClick, Click): 今天, its +, a task, 专注.
+//     (App.OnNotificationClick, Click): 今天, its +, a task, a module.
 
 import (
 	"context"
@@ -198,9 +198,9 @@ func (w *Widgets) takeClick() domain.Opt[widgets.Click] {
 
 // widgetInput is what a snapshot is made of, as the main thread has it.
 type widgetInput struct {
-	tasks    []domain.Task
-	lists    []domain.TaskList
-	sessions []domain.FocusSession
+	tasks []domain.Task
+	lists []domain.TaskList
+	eff   data.EfficiencyData
 }
 
 type widgetView struct {
@@ -224,6 +224,10 @@ type widgetView struct {
 	open *mui.Signal[clickRequest]
 	seq  int
 }
+
+// addDelay is how long after its click a widget's + puts the cursor in the
+// quick-add field.
+const addDelay = 400 * time.Millisecond
 
 type clickRequest struct {
 	click domain.Opt[widgets.Click]
@@ -267,7 +271,7 @@ func (v *widgetView) follow(e *efficiency) {
 			return
 		}
 		snap := l.snap.Get()
-		in := widgetInput{tasks: snap.Tasks, lists: snap.Lists, sessions: l.effData.Get().FocusSessions}
+		in := widgetInput{tasks: snap.Tasks, lists: snap.Lists, eff: l.effData.Get()}
 		// Read for their changes: the timer itself is read from the store
 		// as the snapshot is made, the day from the clock.
 		e.timer.Get()
@@ -301,7 +305,7 @@ func (v *widgetView) takeClick() {
 }
 
 // reveal opens what a click names: 今天 (and its quick-add field), a task
-// in the view it lives in, 专注.
+// in the view it lives in, 习惯, 倒数日 or 专注 while the module is on.
 func (v *widgetView) reveal(c widgets.Click) {
 	l := v.l
 	open := func(id string) {
@@ -322,11 +326,16 @@ func (v *widgetView) reveal(c widgets.Click) {
 		open("smart:today")
 	case "add":
 		open("smart:today")
-		if a := l.actions; a != nil && a.AddTask != nil {
-			a.AddTask()
-		}
-	case "focus":
-		if id := l.moduleItem(string(domain.FeatureModuleFocus)); id != "" {
+		// The click comes before the app is back in front, where Android
+		// shows no keyboard for the field: once it is.
+		l.c.After(addDelay, func() {
+			if a := l.actions; a != nil && a.AddTask != nil {
+				a.AddTask()
+			}
+		})
+	case "habits", "countdowns", "focus":
+		// The kinds are the modules' keys (domain.FeatureModule).
+		if id := l.moduleItem(c.Kind); id != "" {
 			open(id)
 		}
 	}
@@ -374,8 +383,8 @@ func (v *widgetView) publish(in widgetInput, force bool) {
 		return
 	}
 	s := widgets.Make(widgets.Input{
-		Tasks: in.tasks, Lists: in.lists, Timer: st.Timer(), Sessions: in.sessions,
-		Now: v.l.opts.Now(), Location: v.l.loc,
+		Tasks: in.tasks, Lists: in.lists, Habits: in.eff.Habits, Checkins: in.eff.Checkins, Countdowns: in.eff.Countdowns,
+		Timer: st.Timer(), Sessions: in.eff.FocusSessions, Now: v.l.opts.Now(), Location: v.l.loc,
 	})
 	if v.published && !force && s.Same(v.last) {
 		return

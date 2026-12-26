@@ -2,7 +2,8 @@ package com.github.kadaliao.opentodo.mygo.internal.widgets.homescreen
 
 // Drawing the widgets from the stored snapshot (Homescreen.kt), as of the
 // moment they're drawn: 今天's entry for now, the focus view for now (its
-// clock a Chronometer while it runs, which counts by itself). Each drawing
+// clock a Chronometer while it runs, which counts by itself), 习惯 and 倒数日
+// (EfficiencyWidgets.kt); 快速添加 needs no snapshot. Each drawing
 // sets one alarm for the next moment something changes by itself (a task
 // turns due, midnight, a countdown runs out), which draws them again. A
 // click opens MyGoActivity with MyGo's notification extra: the app hears it
@@ -26,7 +27,8 @@ import android.widget.RemoteViews
 import dev.mygo.MyGoActivity
 import org.json.JSONObject
 
-class TodayWidgetProvider : AppWidgetProvider() {
+/** A widget of any kind, placed, resized or woken: all are drawn at once. */
+abstract class DrawnWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         WidgetDrawing.drawAll(context)
     }
@@ -36,15 +38,11 @@ class TodayWidgetProvider : AppWidgetProvider() {
     }
 }
 
-class FocusWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
-        WidgetDrawing.drawAll(context)
-    }
+class TodayWidgetProvider : DrawnWidgetProvider()
 
-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
-        WidgetDrawing.drawAll(context)
-    }
-}
+class QuickAddWidgetProvider : DrawnWidgetProvider()
+
+class FocusWidgetProvider : DrawnWidgetProvider()
 
 /** A widget's button (ACTION_PRESS) and the widgets' own wake-up (ACTION_TICK). */
 class WidgetPressReceiver : BroadcastReceiver() {
@@ -75,22 +73,38 @@ internal object WidgetDrawing {
         val s = WidgetStore.snapshot(ctx)
         val now = System.currentTimeMillis()
         var wake: Long? = null
-        val today = ids(ctx, TodayWidgetProvider::class.java)
-        for (id in today) {
-            val (views, next) = today(ctx, s, now, manager.getAppWidgetOptions(id))
-            manager.updateAppWidget(id, views)
-            wake = earliest(wake, next)
+        fun each(cls: Class<*>, draw: (Int, Bundle) -> Pair<RemoteViews, Long?>) {
+            for (id in ids(ctx, cls)) {
+                val (views, next) = draw(id, manager.getAppWidgetOptions(id))
+                manager.updateAppWidget(id, views)
+                wake = earliest(wake, next)
+            }
         }
-        val focus = ids(ctx, FocusWidgetProvider::class.java)
-        for (id in focus) {
-            val (views, next) = focus(ctx, s, now, manager.getAppWidgetOptions(id))
-            manager.updateAppWidget(id, views)
-            wake = earliest(wake, next)
-        }
+        each(TodayWidgetProvider::class.java) { _, options -> today(ctx, s, now, options) }
+        each(QuickAddWidgetProvider::class.java) { _, options -> quickAdd(ctx, options) to null }
+        each(CountdownWidgetProvider::class.java) { id, options -> EfficiencyDrawing.countdown(ctx, s, now, options, WidgetStore.picked(ctx, id)) }
+        each(HabitsWidgetProvider::class.java) { _, options -> EfficiencyDrawing.habits(ctx, s, now, options) }
+        each(FocusWidgetProvider::class.java) { _, options -> focus(ctx, s, now, options) }
         schedule(ctx, wake)
     }
 
     private fun earliest(a: Long?, b: Long?): Long? = if (a == null) b else if (b == null) a else minOf(a, b)
+
+    /**
+     * What a part of the snapshot shows at now, and when that changes: of
+     * its entries the last that has begun (one not opened for longer than
+     * they go stays at the last), and the next one's moment.
+     */
+    fun entry(part: JSONObject, now: Long): Pair<JSONObject, Long?> {
+        val entries = part.optJSONArray("entries")
+        var entry: JSONObject? = null
+        for (i in 0 until (entries?.length() ?: 0)) {
+            val e = entries!!.optJSONObject(i) ?: continue
+            if (entry != null && e.optLong("from") > now) return entry to e.optLong("from")
+            entry = e
+        }
+        return (entry ?: JSONObject()) to null
+    }
 
     // MARK: - 今天
 
@@ -104,22 +118,7 @@ internal object WidgetDrawing {
             launch(ctx)?.let { v.setOnClickPendingIntent(android.R.id.background, it) }
             return v to null
         }
-        val entries = t.optJSONArray("entries")
-        var entry: JSONObject? = null
-        var next: Long? = null
-        if (entries != null) {
-            for (i in 0 until entries.length()) {
-                val e = entries.optJSONObject(i) ?: continue
-                if (entry == null || e.optLong("from") <= now) {
-                    entry = e
-                } else {
-                    next = e.optLong("from")
-                    break
-                }
-            }
-        }
-        // A widget not opened for longer than the entries go: the last one.
-        val e = entry ?: JSONObject()
+        val (e, next) = entry(t, now)
         val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
         val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
         val small = width < 200
@@ -177,6 +176,18 @@ internal object WidgetDrawing {
         r.setOnClickPendingIntent(R.id.opentodo_row_check, press(ctx, "done", id))
         open(ctx, l.optString("open"))?.let { r.setOnClickPendingIntent(R.id.opentodo_row_body, it) }
         return r
+    }
+
+    // MARK: - 快速添加
+
+    private fun quickAdd(ctx: Context, options: Bundle): RemoteViews {
+        val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
+        val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
+        val small = width < 100 || height < 100
+        val v = RemoteViews(ctx.packageName, if (small) R.layout.opentodo_widget_quick_add_small else R.layout.opentodo_widget_quick_add)
+        // As the + of 今天 (ClickAdd in internal/widgets/actions.go).
+        open(ctx, "widget:add")?.let { v.setOnClickPendingIntent(android.R.id.background, it) }
+        return v
     }
 
     // MARK: - 专注
@@ -246,7 +257,7 @@ internal object WidgetDrawing {
     // MARK: - Intents
 
     /** Opens the app with what Go reads as a notification's click. */
-    private fun open(ctx: Context, id: String): PendingIntent? {
+    fun open(ctx: Context, id: String): PendingIntent? {
         if (id.isEmpty()) return null
         val i = Intent(ctx, MyGoActivity::class.java)
             .putExtra("mygo.notification", id)
@@ -255,7 +266,7 @@ internal object WidgetDrawing {
     }
 
     /** Opens the app as its icon does (before Go handed a snapshot over). */
-    private fun launch(ctx: Context): PendingIntent? {
+    fun launch(ctx: Context): PendingIntent? {
         val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return null
         return PendingIntent.getActivity(ctx, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }

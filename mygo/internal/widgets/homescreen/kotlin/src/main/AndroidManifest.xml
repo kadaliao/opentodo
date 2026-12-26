@@ -1,5 +1,6 @@
-<!-- The home-screen widgets, merged into the app's manifest: 今天 and 专注,
-     and the receiver of their buttons and of their own wake-ups. -->
+<!-- The home-screen widgets, merged into the app's manifest: 今天, 快速添加,
+     倒数日 (and the picker of its countdown), 习惯 and 专注, and the receiver
+     of their buttons and of their own wake-ups. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <receiver
@@ -12,6 +13,48 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/opentodo_widget_today" />
+        </receiver>
+        <receiver
+            android:name="com.github.kadaliao.opentodo.mygo.internal.widgets.homescreen.QuickAddWidgetProvider"
+            android:exported="true"
+            android:label="@string/opentodo_widget_quick_add_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/opentodo_widget_quick_add" />
+        </receiver>
+        <receiver
+            android:name="com.github.kadaliao.opentodo.mygo.internal.widgets.homescreen.CountdownWidgetProvider"
+            android:exported="true"
+            android:label="@string/opentodo_widget_countdown_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/opentodo_widget_countdown" />
+        </receiver>
+        <activity
+            android:name="com.github.kadaliao.opentodo.mygo.internal.widgets.homescreen.CountdownPickActivity"
+            android:exported="true"
+            android:label="@string/opentodo_widget_countdown_pick"
+            android:theme="@style/OpenTodoWidgetPick">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name="com.github.kadaliao.opentodo.mygo.internal.widgets.homescreen.HabitsWidgetProvider"
+            android:exported="true"
+            android:label="@string/opentodo_widget_habits_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/opentodo_widget_habits" />
         </receiver>
         <receiver
             android:name="com.github.kadaliao.opentodo.mygo.internal.widgets.homescreen.FocusWidgetProvider"

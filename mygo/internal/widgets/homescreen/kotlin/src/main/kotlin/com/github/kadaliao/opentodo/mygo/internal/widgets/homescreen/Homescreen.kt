@@ -37,11 +37,17 @@ private class AndroidWidgets(private val ctx: Context) : Widgets {
 
     override fun installed(): String = JSONObject()
         .put("today", WidgetDrawing.ids(ctx, TodayWidgetProvider::class.java).size)
+        .put("quickAdd", WidgetDrawing.ids(ctx, QuickAddWidgetProvider::class.java).size)
+        .put("countdown", WidgetDrawing.ids(ctx, CountdownWidgetProvider::class.java).size)
+        .put("habits", WidgetDrawing.ids(ctx, HabitsWidgetProvider::class.java).size)
         .put("focus", WidgetDrawing.ids(ctx, FocusWidgetProvider::class.java).size)
         .toString()
 }
 
-/** The snapshot and the queue of presses, in the app's SharedPreferences. */
+/**
+ * The snapshot, the queue of presses and the countdowns picked, in the
+ * app's SharedPreferences.
+ */
 internal object WidgetStore {
     private const val PREFS = "opentodo.widgets"
     private val lock = Any()
@@ -98,6 +104,18 @@ internal object WidgetStore {
             }
         }
         listener?.invoke()
+    }
+
+    /** The countdown picked for a widget of 倒数日, "" for none (the first). */
+    fun picked(ctx: Context, widget: Int): String = prefs(ctx).getString("countdown.$widget", null) ?: ""
+
+    fun pick(ctx: Context, widget: Int, countdown: String) = put(ctx, "countdown.$widget", countdown)
+
+    /** Drops what was picked for widgets taken off the home screen. */
+    fun forget(ctx: Context, widgets: IntArray) {
+        val e = prefs(ctx).edit()
+        for (w in widgets) e.remove("countdown.$w")
+        e.commit()
     }
 
     /** Takes a done task's line out of every entry of 今天. */

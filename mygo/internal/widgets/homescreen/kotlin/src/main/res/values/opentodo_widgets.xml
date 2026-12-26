@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The widgets' colours (Swift's WidgetLook) and the words Android needs
-     before the app has run once: the widget picker's, and the placeholder.
-     Everything a widget shows once the app has run comes from Go. -->
+     before the app has run once: the widget picker's (its samples too), the
+     placeholders and 快速添加's, and those of 倒数日's settings. Everything
+     else a widget shows once the app has run comes from Go. -->
 <resources>
     <color name="opentodo_widget_accent">#14A38B</color>
     <color name="opentodo_widget_accent_soft">#2614A38B</color>
@@ -17,6 +18,33 @@
     <string name="opentodo_widget_today_description">今天要做的任务，点圆圈完成。</string>
     <string name="opentodo_widget_focus_name">专注</string>
     <string name="opentodo_widget_focus_description">番茄专注：开始、暂停，看今天专注了多久。</string>
+    <string name="opentodo_widget_quick_add_name">快速添加</string>
+    <string name="opentodo_widget_quick_add_description">点一下就添加任务。</string>
+    <string name="opentodo_widget_quick_add_title">添加任务</string>
+    <string name="opentodo_widget_quick_add_example">明天下午3点开会 #工作</string>
+    <string name="opentodo_widget_countdown_name">倒数日</string>
+    <string name="opentodo_widget_countdown_description">离重要的日子还有几天。</string>
+    <string name="opentodo_widget_countdown_sample_title">🧧 春节</string>
+    <string name="opentodo_widget_countdown_sample_lead">还有</string>
+    <string name="opentodo_widget_countdown_sample_unit">天</string>
+    <string name="opentodo_widget_countdown_sample_date">2027年2月6日 周六</string>
+    <string name="opentodo_widget_countdown_pick">选择倒数日</string>
+    <string name="opentodo_widget_countdown_first">默认（倒数日里的第一个）</string>
+    <string name="opentodo_widget_habits_name">习惯</string>
+    <string name="opentodo_widget_habits_description">今天的习惯打卡了几个，拉宽后列出每一个。</string>
+    <string name="opentodo_widget_habits_done">已打卡</string>
     <string name="opentodo_widget_today_placeholder">打开 OpenTodo 后这里显示今天的任务</string>
     <string name="opentodo_widget_focus_placeholder">打开 OpenTodo 后可以在这里开始专注</string>
+    <string name="opentodo_widget_habits_placeholder">打开 OpenTodo 后这里显示今天的习惯</string>
+    <string name="opentodo_widget_countdown_placeholder">打开 OpenTodo 后这里显示倒数日</string>
+
+    <!-- 倒数日's settings: a dialog over the home screen, which shows through
+         under the system's bars too. -->
+    <style name="OpenTodoWidgetPick" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="OpenTodoWidgetDialog" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert" />
 </resources>

@@ -9,10 +9,11 @@
 package widgets
 
 // Ported from apple/OpenTodoKit/Sources/OpenTodoSystem/WidgetContent.swift:
-// 今天 and 专注's words. Swift's 习惯 and 倒数日 widgets (habitsWidget,
-// widgetCountdown) have no Android widget yet and aren't ported.
+// 今天, 习惯, 倒数日 and 专注's words. WidgetStore isn't: Android's widgets
+// don't read the database, they draw the snapshot (snapshot.go).
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"time"
@@ -145,6 +146,125 @@ func WidgetRefreshTimes(tasks []domain.Task, now domain.LocalDateTime, limit int
 	}
 	slices.Sort(out)
 	return out[:min(len(out), max(limit, 0))]
+}
+
+// MARK: - 习惯
+
+// Habit is one line of the 习惯 widget (Swift's WidgetHabit).
+type Habit struct {
+	ID    string
+	Name  string
+	Emoji domain.Opt[string]
+	// Color is ARGB, as stored.
+	Color domain.Opt[int64]
+	// Progress is 0…1: done is 1, a count partway is its share.
+	Progress float64
+	Done     bool
+	// AmountText is 3/8杯 for a count; None for a single check-in.
+	AmountText domain.Opt[string]
+}
+
+// Habits is the 习惯 widget's content (Swift's HabitsWidget).
+type Habits struct {
+	Habits []Habit
+	Done   int
+	Due    int
+}
+
+// HabitsWidget returns today's habits as the check-in page lists them (by
+// section), each with how far along today is.
+func HabitsWidget(habits []domain.Habit, checkins []domain.HabitCheckin, today domain.Day) Habits {
+	byHabit := map[string]domain.HabitCheckin{}
+	for _, c := range checkins {
+		if c.Day != today || c.DeletedAt.OK {
+			continue
+		}
+		if _, ok := byHabit[c.HabitID]; !ok {
+			byHabit[c.HabitID] = c
+		}
+	}
+	var w Habits
+	for _, g := range domain.TodayHabits(habits, checkins, today) {
+		for _, h := range g.Habits {
+			checkin := domain.None[domain.HabitCheckin]()
+			c, ok := byHabit[h.ID]
+			if ok {
+				checkin = domain.Some(c)
+			}
+			line := Habit{ID: h.ID, Name: h.Name, Emoji: h.Emoji, Color: h.Color}
+			switch st := domain.DayState(h, today, checkin, today); st.Kind {
+			case domain.HabitDayDone:
+				line.Progress, line.Done = 1, true
+			case domain.HabitDayPartial:
+				line.Progress = st.Fraction
+			}
+			if h.GoalKind == domain.HabitGoalCount {
+				line.AmountText = domain.Some(trimmed(c.Value) + "/" + trimmed(h.Goal) + h.Unit)
+			}
+			w.Habits = append(w.Habits, line)
+		}
+	}
+	w.Done, w.Due = domain.DayCompletion(habits, checkins, today)
+	return w
+}
+
+// trimmed is an amount with at most one decimal: 8, 2.5.
+func trimmed(x float64) string {
+	if x == math.Round(x) {
+		return strconv.FormatFloat(x, 'f', 0, 64)
+	}
+	return strconv.FormatFloat(x, 'f', 1, 64)
+}
+
+// MARK: - 倒数日
+
+// Countdown is what the 倒数日 widget shows (Swift's WidgetCountdown).
+type Countdown struct {
+	ID    string
+	Title string
+	Emoji domain.Opt[string]
+	Color domain.Opt[int64]
+	// Days is the big number.
+	Days int
+	// Past: 已经 rather than 还有.
+	Past bool
+	// DateText is 2027年2月6日 周六 (and the lunar date for a lunar one).
+	DateText string
+}
+
+// Lead is 还有 / 就是 (the day itself) / 已经.
+func (c Countdown) Lead() string {
+	if c.Past {
+		return "已经"
+	}
+	if c.Days == 0 {
+		return "就是"
+	}
+	return "还有"
+}
+
+// CountdownWidget returns the countdown a widget shows: the one picked (if
+// it still exists), else the first of the countdowns page (pinned, then the
+// nearest). Swift's widgetCountdown.
+func CountdownWidget(countdowns []domain.Countdown, picked domain.Opt[string], today domain.Day) domain.Opt[Countdown] {
+	sorted := domain.SortCountdowns(countdowns, today)
+	if len(sorted) == 0 {
+		return domain.None[Countdown]()
+	}
+	i := slices.IndexFunc(sorted, func(c domain.Countdown) bool { return domain.Some(c.ID) == picked })
+	return countdownOn(sorted[max(i, 0)], today)
+}
+
+// countdownOn is what a widget shows of c on a day.
+func countdownOn(c domain.Countdown, today domain.Day) domain.Opt[Countdown] {
+	return domain.MapOpt(domain.CountdownStatusOn(c, today), func(s domain.CountdownStatus) Countdown {
+		y, m, d := s.Target.Parts()
+		date := strconv.Itoa(y) + "年" + strconv.Itoa(m) + "月" + strconv.Itoa(d) + "日 " + domain.WeekdayName(s.Target)
+		if l, ok := domain.ToLunar(s.Target).Get(); ok && c.Lunar {
+			date += " · 农历" + domain.LunarMonthName(l.Month, l.Leap) + domain.LunarDayName(l.Day)
+		}
+		return Countdown{ID: c.ID, Title: c.Title, Emoji: c.Emoji, Color: c.Color, Days: s.Days, Past: s.Past, DateText: date}
+	})
 }
 
 // MARK: - 专注

@@ -266,7 +266,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 | 通知上的“完成”“稍后提醒” | MyGo 的通知没有按钮 | Android 在插件里做（同上）；Windows / Linux 不做，设置里也不显示“稍后提醒” |
 | 定时提醒（Windows / Linux） | 同上 | 已接：数据层的 `TimerReminderBackend`（`reminder_timer_backend.go`）：应用开着时计时器到点弹（关窗口留在托盘）；待发的存在 `key_values`，应用没开、电脑睡着时到期的，下次启动或醒来时补弹一次（只补 12 小时以内的） |
 | 专注结束的通知 | 同上 | `TimerFocusEndNotifier`（`focus_end_notifier.go`），同样靠计时器 |
-| Android 桌面小组件 | 已做（2026-12-18 在模拟器上验证过） | `internal/widgets/` + 原生模块 `homescreen`（Kotlin），见下面“Android 桌面小组件”；Windows 11 小组件面板要求 MSIX 打包，Linux 无统一小组件协议，这两个平台不做 |
+| Android 桌面小组件 | 已做（2026-12-26 在模拟器上验证过） | `internal/widgets/` + 原生模块 `homescreen`（Kotlin），见下面“Android 桌面小组件”；Windows 11 小组件面板要求 MSIX 打包，Linux 无统一小组件协议，这两个平台不做 |
 | 系统符号图标（`sf:<名字>`） | SF Symbols 只能在苹果平台用 | 已做：Swift 版图标选择器里的每个符号都对应到 Lucide（`icons/icons.go`），对应不上的画通用的清单图标；Mac 上直接用系统的 SF Symbols（第 11 节） |
 
 ### Android 上应用没运行时的提醒（已做，2026-12-09 在模拟器上验证过）
@@ -308,29 +308,36 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 
 和打算不同的几处：点击不经队列（见上）；“稍后提醒”时 Kotlin 用另一个 id（原 id 异或 `0x40000000`）排闹钟，Go 取走队列时按 Kotlin 记下的时刻写 `Snoozes.Put`，再叫控制器重排，控制器取消 Kotlin 那个、排自己的；队列在后端的 `Start` 里取（控制器第一遍排之前），应用开着时 Kotlin 发 `actions` 事件让 Go 马上取。
 
-### Android 桌面小组件（已做，2026-12-18 在模拟器上验证过）
+### Android 桌面小组件（已做，2026-12-26 在模拟器上验证过）
 
-**现状**：用 MyGo 的类型化原生模块（`internal/widgets/homescreen/`：`//mygo:native` 接口 + `kotlin/` Android 库）实现。MyGo v1.0.0-beta.9 的原生模块本身就是一个完整的 Android 库工程，可以直接带 `res/layout`、`res/xml`（`appwidget-provider`）、`res/drawable`、`res/values(-night)` 和 `AndroidManifest.xml`（注册两个 `AppWidgetProvider` `<receiver>`），无需手写构建脚本注入资源。
+**现状**：用 MyGo 的类型化原生模块（`internal/widgets/homescreen/`：`//mygo:native` 接口 + `kotlin/` Android 库）实现。MyGo v1.0.0-beta.9 的原生模块本身就是一个完整的 Android 库工程，可以直接带 `res/layout`、`res/xml`（`appwidget-provider`）、`res/drawable`、`res/values(-night)` 和 `AndroidManifest.xml`（注册五个 `AppWidgetProvider` `<receiver>` 和倒数日的设置页），无需手写构建脚本注入资源。
 
-两个小组件（行为和文案规则照 Swift 版）：
+五个小组件，和苹果平台的一样（行为和文案规则照 Swift 版）：
 
 1. **今天**（`TodayWidgetProvider`，4×2 可调大小）：标题与日期、今日未完成任务列表（过期标红、优先级圆圈、重复标记、超出时显示“还有 N 项”）、每行圆圈直接勾选完成、点任务打开应用并选中、右上角 `+` 打开应用快速添加。
 2. **专注**（`FocusWidgetProvider`，3×2 可调大小）：空闲时显示今日番茄数、今日专注时长和“开始专注”；运行中显示阶段、原生 `Chronometer` 实时倒计时（API 24+ 支持倒数）和“暂停”按钮；暂停时显示剩余时间与“继续”。
+3. **快速添加**（`QuickAddWidgetProvider`，2×2，可缩到 1×1 只留 `+`）：点一下打开应用、光标停在快速添加里，和“今天”的 `+` 是同一个点击（`widget:add`）。不看快照，应用一次没打开过也能用。
+4. **倒数日**（`CountdownWidgetProvider`，2×2 可调大小）：大数字，底色是倒数日自己的颜色，拉宽后数字在右边。默认显示倒数日页的第一个；在小组件的设置里（`CountdownPickActivity`，Android 12 起长按小组件点铅笔，更早的系统在放上去时弹出）可以选一个。选了哪个按小组件的 ID 存在 SharedPreferences（`countdown.<ID>`），移除小组件时清掉；选中的倒数日删掉后退回默认的。
+5. **习惯**（`HabitsWidgetProvider`，2×2 可调大小）：小的是今天打卡完成数的圆环，拉宽后列出今天的习惯和进度，一列放不下就排两列。和 Swift 版一样不能直接打卡，点了打开习惯页。
 
 数据流与离线操作：
 
 - **快照时间线**（`internal/widgets/snapshot.go`、`widget_content.go`）：Go 在任务、专注记录、计时器或日期变化时算出完整快照 JSON（包含今天的时间线条目与未来几天午夜切换，以及专注倒计时结束后的下一视图 `Next` 和按钮按下后的乐观视图 `After`），经 `homescreen.Widgets.Publish` 交给 Kotlin 存入 SharedPreferences 并刷新小组件。
+  习惯和“今天”一样备好之后几个零点的条目；倒数日按日期（不是时刻）分段：从哪天起、那天的天数、之后每天加一还是减一，另存从哪天起默认显示哪一个，所以很久不打开应用天数也对。快照的版本号没变：从没有这两块的旧版本升级上来，应用打开之前新小组件显示占位文字，原来的两个照常。
 - **离线按钮队列**（`internal/widgets/actions.go`、`internal/app/widgets.go`）：应用被划掉不在运行时，点“完成”或专注按钮由 Kotlin 立即按快照乐观重绘小组件并记入动作队列；应用运行中通过 `Listen` 立即通知 Go 执行，应用未运行时下次启动会在创建 `FocusTimerStore` 之前先取走队列，按按下时的原始时间戳 `At` 补算并落库。
-- **点击打开**：点任务、标题、`+` 或专注卡片启动 `MyGoActivity` 并带上 `mygo.notification` extra（前缀 `widget:`），复用 `App.OnNotificationClick` 进入 `Widgets.Click`。
+- **点击打开**：点任务、标题、`+`，或习惯、倒数日、专注的卡片，启动 `MyGoActivity` 并带上 `mygo.notification` extra（前缀 `widget:`），复用 `App.OnNotificationClick` 进入 `Widgets.Click`。模块在设置里关掉时，点它的小组件只打开应用、不换页。`+` 的点击比应用回到前台早到，那时让输入框拿焦点，系统不弹键盘，所以等 0.4 秒再放光标（`addDelay`）。
 - **Windows / Linux 不做**：Windows 11 的小组件面板强制要求 MSIX 打包与 WinAppSDK 托管，Linux 各桌面环境没有统一的桌面小组件机制，因此这两个平台不实现桌面小组件。
 
 手工验证步骤（Android 模拟器或真机）：
 
 1. `cd mygo && go tool mygo build -platform android/arm64`，`adb install -r build/android/opentodo-*.apk`，启动一次应用生成初始快照。
-2. 桌面长按 → 微件 → OpenTodo，放上“今天”和“专注”两个小组件。
+2. 桌面长按 → 微件 → OpenTodo，放上五个小组件（只看“快速添加”的话，第 1 步的启动可以省掉）。
 3. “今天”小组件上点圆圈完成一项任务（立即消失且数字减一），点另一项任务打开应用定位到详情页，点右上角 `+` 打开快速添加。
-4. 从最近任务划掉 OpenTodo（注意不要用 `adb shell am force-stop`，系统强行停止会禁用所有小组件和广播），确认桌面两个小组件仍正常显示。
+4. 从最近任务划掉 OpenTodo（注意不要用 `adb shell am force-stop`，系统强行停止会禁用所有小组件和广播），确认桌面上的小组件仍正常显示。
 5. 应用关闭状态下在“专注”小组件点“开始专注”，确认倒计时自动走动，再点“暂停”显示已暂停与剩余时间；点卡片打开应用，确认直接切到“专注”标签且计时器状态与桌面一致。
+6. 点“快速添加”，应用在前台、在后台、被划掉时都要弹出键盘；缩到 1×1 只剩 `+`。
+7. 长按“倒数日”点铅笔，选一个，天数和应用里的一致；把“习惯”和“倒数日”拉宽再缩回来，看两种样子；`adb shell cmd uimode night yes` 看深色。
+8. 过零点：`adb root`，`adb shell settings put global auto_time 0`，`adb shell appops set com.liaoxingyi.opentodo SCHEDULE_EXACT_ALARM allow`（不然系统可以晚几分钟才叫醒），`adb shell date` 调到 23:59:40，划掉应用，等过零点：习惯归零，倒数日的天数变一天。
 
 ## 6. 做到哪了
 

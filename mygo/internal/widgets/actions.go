@@ -108,11 +108,14 @@ func ApplyFocus(t *domain.FocusTimer, action string, at int64) domain.Opt[domain
 // ClickPrefix starts the ID of every click on a widget.
 const ClickPrefix = "widget:"
 
-// The clicks: 今天's title, its +, the 专注 widget.
+// The clicks: 今天's title, its + (and the 快速添加 widget), the 习惯, 倒数日
+// and 专注 widgets. Kotlin knows ClickAdd too: 快速添加 needs no snapshot.
 const (
-	ClickToday = ClickPrefix + "today"
-	ClickAdd   = ClickPrefix + "add"
-	ClickFocus = ClickPrefix + "focus"
+	ClickToday      = ClickPrefix + "today"
+	ClickAdd        = ClickPrefix + "add"
+	ClickHabits     = ClickPrefix + "habits"
+	ClickCountdowns = ClickPrefix + "countdowns"
+	ClickFocus      = ClickPrefix + "focus"
 )
 
 // ClickTask is the click on a task's line.
@@ -120,7 +123,7 @@ func ClickTask(id string) string { return ClickPrefix + "task:" + id }
 
 // Click is what a click opens.
 type Click struct {
-	// Kind is "today", "add", "focus" or "task".
+	// Kind is "today", "add", "habits", "countdowns", "focus" or "task".
 	Kind string
 	// TaskID is the task of a "task".
 	TaskID string
@@ -139,7 +142,7 @@ func ParseClick(id string) (Click, bool) {
 		return Click{Kind: "task", TaskID: task}, true
 	}
 	switch rest {
-	case "today", "add", "focus":
+	case "today", "add", "habits", "countdowns", "focus":
 		return Click{Kind: rest}, true
 	}
 	return Click{}, false

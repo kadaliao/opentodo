@@ -172,6 +172,45 @@ func TestWidgetsPublishWhatTodayShows(t *testing.T) {
 	}
 }
 
+func TestWidgetsPublishHabitsAndCountdowns(t *testing.T) {
+	host := &fakeWidgetHost{}
+	f, _ := widgetFixture(t, host, nil, nil, nil)
+	ctx := context.Background()
+	if s := host.last(t); len(s.Habits.Entries[0].Lines) != 0 || len(s.Countdowns.Items) != 0 {
+		t.Fatalf("empty %+v %+v", s.Habits, s.Countdowns)
+	}
+	repo := effRepo(f.db)
+	if _, err := repo.AddHabit(ctx, data.AddHabitArgs{ID: domain.Some("water"), Name: "喝水", GoalKind: domain.HabitGoalCount,
+		Goal: domain.Some(8.0), Unit: "杯"}); err != nil {
+		t.Fatal(err)
+	}
+	f.settle()
+	if e := host.last(t).Habits.Entries[0]; e.Done != 0 || e.Due != 1 || e.Lines[0].Name != "喝水" || e.Lines[0].Amount != "0/8杯" {
+		t.Fatalf("habit added %+v", e)
+	}
+	if _, err := repo.SetCheckinValue(ctx, "water", today, 8); err != nil {
+		t.Fatal(err)
+	}
+	f.settle()
+	if e := host.last(t).Habits.Entries[0]; e.Done != 1 || !e.Lines[0].Done || e.Lines[0].Amount != "8/8杯" {
+		t.Fatalf("checked in %+v", e)
+	}
+	if _, err := repo.AddCountdown(ctx, data.AddCountdownArgs{ID: domain.Some("exam"), Title: "考试", Date: today + 3}); err != nil {
+		t.Fatal(err)
+	}
+	f.settle()
+	if c := host.last(t).Countdowns; len(c.Items) != 1 || c.First[0].ID != "exam" || c.Items[0].Spans[0].Days != 3 {
+		t.Fatalf("countdown added %+v", c)
+	}
+	if err := repo.DeleteCountdown(ctx, "exam"); err != nil {
+		t.Fatal(err)
+	}
+	f.settle()
+	if c := host.last(t).Countdowns; len(c.Items) != 0 || len(c.First) != 0 {
+		t.Fatalf("countdown deleted %+v", c)
+	}
+}
+
 func TestWidgetsDonePressedWhileNoGoRan(t *testing.T) {
 	host := &fakeWidgetHost{}
 	host.queueUp(widgets.Action{Action: widgets.ActionDone, TaskID: "w1", At: testNow.UnixMilli() - 60_000})
@@ -289,9 +328,29 @@ func TestWidgetsClicksOpen(t *testing.T) {
 	if got := mui.Untrack(f.live.current.Get); got != "smart:today" {
 		t.Fatalf("view %q", got)
 	}
+	// + has the cursor in the quick-add field, once the app is in front.
+	w.Click(widgets.ClickAdd)
+	f.settle()
+	f.tt.Advance(addDelay)
+	f.settle()
+	if got := mui.Untrack(f.live.current.Get); got != "smart:today" || !f.tt.Focused("添加任务") {
+		t.Fatalf("view %q, the quick-add field without the cursor", got)
+	}
 	w.Click(widgets.ClickFocus)
 	f.settle()
 	f.has("开始专注")
+	f.setModules(domain.FeatureModuleHabits, domain.FeatureModuleCountdowns)
+	w.Click(widgets.ClickHabits)
+	f.settle()
+	f.has("还没有习惯")
+	w.Click(widgets.ClickCountdowns)
+	f.settle()
+	f.has("还没有倒数日")
+	// A module turned off isn't opened: the app stays where it was.
+	f.setModules(domain.FeatureModuleCountdowns)
+	w.Click(widgets.ClickHabits)
+	f.settle()
+	f.has("还没有倒数日")
 	var nilWidgets *Widgets
 	if nilWidgets.Click(widgets.ClickToday) {
 		t.Fatal("nil took a click")
