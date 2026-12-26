@@ -289,6 +289,14 @@ func TestWidgetsClicksOpen(t *testing.T) {
 	if got := mui.Untrack(f.live.current.Get); got != "smart:today" {
 		t.Fatalf("view %q", got)
 	}
+	// + has the cursor in the quick-add field, once the app is in front.
+	w.Click(widgets.ClickAdd)
+	f.settle()
+	f.tt.Advance(addDelay)
+	f.settle()
+	if got := mui.Untrack(f.live.current.Get); got != "smart:today" || !f.tt.Focused("添加任务") {
+		t.Fatalf("view %q, the quick-add field without the cursor", got)
+	}
 	w.Click(widgets.ClickFocus)
 	f.settle()
 	f.has("开始专注")

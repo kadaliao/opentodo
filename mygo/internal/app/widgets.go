@@ -225,6 +225,10 @@ type widgetView struct {
 	seq  int
 }
 
+// addDelay is how long after its click a widget's + puts the cursor in the
+// quick-add field.
+const addDelay = 400 * time.Millisecond
+
 type clickRequest struct {
 	click domain.Opt[widgets.Click]
 	seq   int
@@ -322,9 +326,13 @@ func (v *widgetView) reveal(c widgets.Click) {
 		open("smart:today")
 	case "add":
 		open("smart:today")
-		if a := l.actions; a != nil && a.AddTask != nil {
-			a.AddTask()
-		}
+		// The click comes before the app is back in front, where Android
+		// shows no keyboard for the field: once it is.
+		l.c.After(addDelay, func() {
+			if a := l.actions; a != nil && a.AddTask != nil {
+				a.AddTask()
+			}
+		})
 	case "focus":
 		if id := l.moduleItem(string(domain.FeatureModuleFocus)); id != "" {
 			open(id)
