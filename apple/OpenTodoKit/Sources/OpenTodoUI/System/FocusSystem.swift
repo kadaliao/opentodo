@@ -46,9 +46,10 @@ public final class FocusSystem {
         guard self.services == nil else { return }
         self.services = services
         FocusRemote.handler = { [weak self] action in await self?.perform(action) }
-        let store = services.focusTimer
+        let store = services.focusTimer, settings = services.settings
         watch = Task { [weak self] in
-            for await _ in Observations({ store.timer }) {
+            // The sound too: the Live Activity says which one plays.
+            for await _ in Observations({ (store.timer, settings.focusSettings.ambientSound) }) {
                 await self?.changed()
             }
         }
@@ -88,7 +89,8 @@ public final class FocusSystem {
         ControlCenter.shared.reloadControls(ofKind: Self.controlKind)
         #if os(iOS)
         let t = services.focusTimer.timer
-        await FocusLiveActivity.sync(t, taskTitle: await taskTitle(t.taskId), now: services.focusTimer.nowMillis)
+        await FocusLiveActivity.sync(t, taskTitle: await taskTitle(t.taskId), settings: services.settings.focusSettings,
+                                     now: services.focusTimer.nowMillis)
         #endif
     }
 
@@ -112,10 +114,10 @@ nonisolated enum FocusLiveActivity {
     /// Off the main actor: ActivityKit's `Activity` isn't `Sendable`, and
     /// its async methods run elsewhere, so the activities stay in here.
     @concurrent
-    static func sync(_ t: FocusTimer, taskTitle: String?, now: Int) async {
+    static func sync(_ t: FocusTimer, taskTitle: String?, settings: FocusSettings, now: Int) async {
         let all = Activity<FocusActivityAttributes>.activities
         let live = all.filter { $0.activityState == .active || $0.activityState == .stale }
-        if let state = focusLiveState(t, taskTitle: taskTitle, now: now) {
+        if let state = focusLiveState(t, taskTitle: taskTitle, settings: settings, now: now) {
             let content = ActivityContent(state: state, staleDate: state.staleDate)
             // A last word still on the lock screen makes way.
             for a in all where a.activityState == .ended { await a.end(nil, dismissalPolicy: .immediate) }

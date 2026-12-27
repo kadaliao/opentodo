@@ -1,11 +1,20 @@
 package sounds
 
-// The background sounds: what plays, looping, while a pomodoro runs. Each
-// is a stretch of stereo noise shaped into rain, a stream, waves, a fire,
-// brown noise or a clock, made a little longer than the loop and folded
-// over onto its own start, so the loop has no seam to hear.
+// The background sounds: what plays, looping, while a pomodoro runs. The
+// first four are music (music.go, space.go). Each of the others is stereo
+// noise shaped into rain, a stream, waves, a fire, brown noise or a clock.
+//
+// All of them are made as a circle (`circle`): what rings past the end
+// goes on at the start, filters are run round twice, and what comes and
+// goes (gusts, a fire's breathing) comes back to where it began. So the
+// join is a moment like any other: not only no click, but nothing that
+// changes there. (A stretch folded over its own start has no click either,
+// but a gust or a burst of crackling still breaks off at the fold.)
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // An Ambient is one of the background sounds.
 type Ambient struct {
@@ -15,6 +24,7 @@ type Ambient struct {
 	Name string
 	// Loop is how many seconds the sound runs before it repeats.
 	Loop float64
+	// make gives the loop, going round.
 	make func(rate, seconds float64, seed uint64) (l, r []float64)
 	// peak, when set, scales the sound by its peak instead of its loudness
 	// (the clock: sparse clicks, quiet between them).
@@ -22,16 +32,23 @@ type Ambient struct {
 	// crest, when set, is how far its peaks may rise above its loudness
 	// instead of maxCrest (the waves: their rise and fall is the point).
 	crest float64
+	// softer is how many decibels under the others it is meant to be (deep
+	// space: its quiet is the point).
+	softer float64
 }
 
 // Ambients are the background sounds, in the order the settings list them.
 var Ambients = []Ambient{
-	{ID: "rain", Name: "雨声", Loop: 30, make: rain},
-	{ID: "stream", Name: "溪流", Loop: 30, make: stream},
-	{ID: "waves", Name: "海浪", Loop: 30, make: waves, crest: 6},
-	{ID: "fire", Name: "篝火", Loop: 30, make: fire},
-	{ID: "brown", Name: "棕噪音", Loop: 30, make: brownNoise},
-	{ID: "clock", Name: "时钟", Loop: 4, make: clock, peak: 0.22},
+	{ID: "chords", Name: "和弦", Loop: 48, make: warmChords},
+	{ID: "piano", Name: "琴声", Loop: 64, make: softPiano, crest: 5},
+	{ID: "rainynight", Name: "雨夜", Loop: 64, make: rainyNight, crest: 5},
+	{ID: "space", Name: "深空", Loop: 96, make: deepSpace, crest: 5, softer: 4},
+	{ID: "rain", Name: "雨声", Loop: 60, make: rain},
+	{ID: "stream", Name: "溪流", Loop: 60, make: stream},
+	{ID: "waves", Name: "海浪", Loop: 60, make: waves, crest: 5},
+	{ID: "fire", Name: "篝火", Loop: 60, make: fire},
+	{ID: "brown", Name: "棕噪音", Loop: 60, make: brownNoise},
+	{ID: "clock", Name: "时钟", Loop: 4, make: clock, peak: 0.5},
 }
 
 // AmbientByID is the background sound with id, or false.
@@ -44,19 +61,14 @@ func AmbientByID(id string) (Ambient, bool) {
 	return Ambient{}, false
 }
 
-// ambientLoudness is the RMS every background sound is scaled to (at
-// full volume; the settings' volume scales it down), and ambientPeak the
-// most a sample reaches.
+// ambientLoudness is how loud every background sound is (at full volume;
+// the settings' volume scales it down), but for those meant to be softer,
+// in LUFS, midway between what headphones and what a phone's or laptop's
+// own speaker play of it (`heardLoudness`): about as loud as music.
+// ambientPeak is the most a sample reaches.
 const (
-	ambientLoudness = 0.1
-	ambientPeak     = 0.7
-)
-
-// warmUp is how long a sound runs before its loop starts, so its filters
-// have settled; crossfade is how much of the end is folded onto the start.
-const (
-	warmUp    = 1.0
-	crossfade = 2.0
+	ambientLoudness = -15.0
+	ambientPeak     = 0.8
 )
 
 // Samples are the loop at rate: stereo, interleaved (left, right, …), in
@@ -64,12 +76,12 @@ const (
 func (a Ambient) Samples(rate int) []float32 {
 	fr := float64(rate)
 	n := int(a.Loop * fr)
-	l, r := a.make(fr, warmUp+a.Loop+crossfade, 7)
-	l, r = seamless(fr, l, r, n)
+	l, r := a.make(fr, a.Loop, 7)
 	if a.peak == 0 {
 		tame(fr, l, r, a.maxCrest())
 	}
-	g := ambientLoudness / math.Max(math.Sqrt((rms(l)*rms(l)+rms(r)*rms(r))/2), 1e-9)
+	full, small := heardLoudness(fr, l, r)
+	g := math.Pow(10, (ambientLoudness-a.softer-(full+small)/2)/20)
 	if a.peak > 0 {
 		g = a.peak / math.Max(peak(l), peak(r))
 	}
@@ -158,68 +170,53 @@ func tame(rate float64, l, r []float64, crest float64) {
 	}
 }
 
-// seamless drops the warm-up and folds the crossfade after the loop onto
-// its start: the loop's first samples fade from what follows its last
-// into what is really there, with equal power, so noise stays as loud
-// through the join.
-func seamless(rate float64, l, r []float64, n int) ([]float64, []float64) {
-	w := int(warmUp * rate)
-	x := int(crossfade * rate)
-	fold := func(s []float64) []float64 {
-		s = s[w:]
-		out := make([]float64, n)
-		copy(out, s[:n])
-		for i := 0; i < x && n+i < len(s); i++ {
-			a := float64(i) / float64(x) * math.Pi / 2
-			out[i] = s[i]*math.Sin(a) + s[n+i]*math.Cos(a)
+// noise is white noise through f, going round.
+func noise(n int, g *rng, f func(float64) float64) circle {
+	c := make(circle, n)
+	for i := range c {
+		c[i] = g.white()
+	}
+	c.filter(f)
+	return c
+}
+
+// wander is a slow random level for each of a loop's n samples, between lo
+// and hi: it glides to a new one every step seconds or so, and at the end
+// back to the first. Gusts of rain, a fire's breathing.
+func wander(g *rng, rate float64, n int, step, lo, hi float64) []float64 {
+	k := max(int(math.Round(float64(n)/rate/step)), 2)
+	levels, ends := make([]float64, k), make([]float64, k)
+	sum := 0.0
+	for i := range k {
+		levels[i] = g.between(lo, hi)
+		sum += g.between(0.6, 1.4)
+		ends[i] = sum
+	}
+	out := make([]float64, n)
+	from := 0
+	for i := range k {
+		to := int(math.Round(ends[i] / sum * float64(n)))
+		a, b := levels[i], levels[(i+1)%k]
+		for j := from; j < to; j++ {
+			out[j] = a + (b-a)*(1-math.Cos(float64(j-from)/float64(to-from)*math.Pi))/2
 		}
-		return out
+		from = to
 	}
-	return fold(l), fold(r)
+	return out
 }
 
-// wander is a slow random value between lo and hi, gliding to a new one
-// every step seconds or so: gusts of rain, a fire's breathing.
-type wander struct {
-	r              *rng
-	lo, hi         float64
-	from, to       float64
-	left, length   int
-	rate, stepSecs float64
-}
-
-func newWander(r *rng, rate, step, lo, hi float64) *wander {
-	w := &wander{r: r, lo: lo, hi: hi, rate: rate, stepSecs: step}
-	w.to = r.between(lo, hi)
-	w.again()
-	return w
-}
-
-func (w *wander) again() {
-	w.from, w.to = w.to, w.r.between(w.lo, w.hi)
-	w.length = max(int(w.stepSecs*w.rate*w.r.between(0.6, 1.4)), 1)
-	w.left = w.length
-}
-
-func (w *wander) next() float64 {
-	if w.left == 0 {
-		w.again()
-	}
-	u := 1 - float64(w.left)/float64(w.length)
-	w.left--
-	return w.from + (w.to-w.from)*(1-math.Cos(u*math.Pi))/2
-}
-
-// ring is a damped sine: a drop, a crackle, a tick. Many of them are added
-// into one buffer.
-func ring(rate float64, s []float64, at int, f, decay, gain, rise float64) {
-	n := int(decay * 7 * rate)
+// ring adds a damped sine: a drop, a crackle, a tick.
+func (c circle) ring(rate float64, at int, f, decay, gain, rise float64) {
 	phase := 0.0
-	for i := 0; i < n && at+i < len(s); i++ {
+	at %= len(c)
+	for i := range int(decay * 7 * rate) {
 		t := float64(i) / rate
 		phase += 2 * math.Pi * f * (1 + rise*t) / rate
 		env := math.Min(t/0.0008, 1) * math.Exp(-t/decay)
-		s[at+i] += gain * env * math.Sin(phase)
+		c[at] += gain * env * math.Sin(phase)
+		if at++; at == len(c) {
+			at = 0
+		}
 	}
 }
 
@@ -255,31 +252,26 @@ type layer = struct {
 // and then a heavier drop into a puddle; the patter softened above 6 kHz.
 func rain(rate, seconds float64, seed uint64) (l, r []float64) {
 	n := int(seconds * rate)
-	channel := func(seed uint64) []float64 {
-		g := newRNG(seed)
-		bed := make([]float64, n)
+	return stereo(func(ch int) []float64 {
+		g := newRNG(seed + uint64(ch))
 		var p pink
 		hp, lp, lp2 := highpassed(rate, 180, 0.7), lowpassed(rate, 3200, 0.7), lowpassed(rate, 3200, 0.7)
-		gust := newWander(g, rate, 3, 0.75, 1.1)
-		for i := range bed {
-			bed[i] = lp2.next(lp.next(hp.next(p.next(g.white())))) * gust.next()
+		bed := noise(n, g, func(w float64) float64 { return lp2.next(lp.next(hp.next(p.next(w)))) })
+		for i, gust := range wander(g, rate, n, 3, 0.75, 1.1) {
+			bed[i] *= gust
 		}
-		patter := make([]float64, n)
+		patter := make(circle, n)
 		for at := 0.0; at < seconds; at += g.exp() / 260 {
 			f := math.Exp(g.between(math.Log(1200), math.Log(4000)))
-			ring(rate, patter, int(at*rate), f, g.between(0.001, 0.003), math.Min(g.exp(), 3), 0)
+			patter.ring(rate, int(at*rate), f, g.between(0.001, 0.003), math.Min(g.exp(), 3), 0)
 		}
-		soft := lowpassed(rate, 6000, 0.7)
-		for i, x := range patter {
-			patter[i] = soft.next(x)
-		}
-		plops := make([]float64, n)
+		patter.filter(lowpassed(rate, 6000, 0.7).next)
+		plops := make(circle, n)
 		for at := g.exp() / 2.5; at < seconds; at += g.exp() / 2.5 {
-			ring(rate, plops, int(at*rate), g.between(500, 1100), g.between(0.01, 0.02), g.between(0.4, 1), 4)
+			plops.ring(rate, int(at*rate), g.between(500, 1100), g.between(0.01, 0.02), g.between(0.4, 1), 4)
 		}
 		return mix(n, layer{normalized(bed), 1}, layer{normalized(patter), 0.6}, layer{normalized(plops), 0.12})
-	}
-	return channel(seed), channel(seed + 1)
+	})
 }
 
 // stream: water over stones. Hundreds of small bubbles a second, each
@@ -289,70 +281,40 @@ func rain(rate, seconds float64, seed uint64) (l, r []float64) {
 func stream(rate, seconds float64, seed uint64) (l, r []float64) {
 	n := int(seconds * rate)
 	g := newRNG(seed)
-	l, r = make([]float64, n), make([]float64, n)
-	flow := newWander(g, rate, 1.5, 0.5, 1.4)
-	flows := make([]float64, int(seconds*10)+1)
-	for i := range flows {
-		for range int(rate / 10) {
-			flows[i] = flow.next()
-		}
-	}
-	for at := 0.0; at < seconds; {
+	cl, cr := make(circle, n), make(circle, n)
+	// How much water comes, every tenth of a second.
+	flow := wander(g, 10, int(seconds*10), 1.5, 0.5, 1.4)
+	for at := 0.0; at < seconds; at += g.exp() / 260 {
 		f := math.Exp(g.between(math.Log(300), math.Log(2400)))
 		d := 0.13*f + 0.0072*math.Pow(f, 1.5)
-		amp := math.Min(g.exp(), 2.5) * math.Pow(f/500, -0.5) * flows[int(at*10)]
+		amp := math.Min(g.exp(), 2.5) * math.Pow(f/500, -0.5) * flow[int(at*10)]
 		pan := g.float()
-		i := int(at * rate)
-		tmp := make([]float64, int(7/d*rate)+1)
-		ring(rate, tmp, 0, f, 1/d, amp, 0.1*d)
-		for k, v := range tmp {
-			if i+k < n {
-				l[i+k] += v * math.Sqrt(1-pan)
-				r[i+k] += v * math.Sqrt(pan)
-			}
-		}
-		at += g.exp() / 260
+		cl.ring(rate, int(at*rate), f, 1/d, amp*math.Sqrt(1-pan), 0.1*d)
+		cr.ring(rate, int(at*rate), f, 1/d, amp*math.Sqrt(pan), 0.1*d)
 	}
-	rush := func(seed uint64) []float64 {
-		h := newRNG(seed)
-		out := make([]float64, n)
+	return stereo(func(ch int) []float64 {
+		water := []circle{cl, cr}[ch]
+		water.filter(lowpassed(rate, 5000, 0.7).next)
 		var b brown
-		bp, lp := highpassed(rate, 120, 0.7), lowpassed(rate, 900, 0.6)
-		for i := range out {
-			out[i] = lp.next(bp.next(b.next(h.white())))
-		}
-		return normalized(out)
-	}
-	soft := func(s []float64) []float64 {
-		lp := lowpassed(rate, 5000, 0.7)
-		for i, x := range s {
-			s[i] = lp.next(x)
-		}
-		return normalized(s)
-	}
-	l = mix(n, layer{soft(l), 1}, layer{rush(seed + 1), 0.55})
-	r = mix(n, layer{soft(r), 1}, layer{rush(seed + 2), 0.55})
-	return l, r
+		hp, lp := highpassed(rate, 120, 0.7), lowpassed(rate, 900, 0.6)
+		rush := noise(n, newRNG(seed+1+uint64(ch)), func(w float64) float64 { return lp.next(hp.next(b.next(w))) })
+		return mix(n, layer{normalized(water), 1}, layer{normalized(rush), 0.55})
+	})
 }
 
 // waves: the sea on a beach. Pink noise opened and closed by each wave:
 // it swells as the wave builds (and grows brighter), breaks, and washes
-// back with a little fizz. The waves come every nine to eleven seconds and
-// fit the loop exactly, so the loop's join falls between two.
+// back with a little fizz. The waves come every nine to eleven seconds, no
+// two running alike, and fill the loop exactly.
 func waves(rate, seconds float64, seed uint64) (l, r []float64) {
-	periods := []float64{9.5, 11, 9.5}
-	loop := 0.0
-	for _, p := range periods {
-		loop += p
-	}
-	// u is how far into its wave t is (0 to 1), t counted from the loop's
-	// start.
+	periods := []float64{9.5, 11, 9, 10.5, 9.4, 10.6}
+	// swell is how high the water stands at t.
 	swell := func(t float64) float64 {
-		t = math.Mod(t-warmUp+10*loop, loop)
+		t = math.Mod(t+seconds, seconds)
+		const floor, crest = 0.26, 0.32
 		for _, p := range periods {
 			if t < p {
 				u := t / p
-				const floor, crest = 0.18, 0.32
 				if u < crest {
 					v := math.Sin(u / crest * math.Pi / 2)
 					return floor + (1-floor)*v*v
@@ -362,141 +324,125 @@ func waves(rate, seconds float64, seed uint64) (l, r []float64) {
 			}
 			t -= p
 		}
-		return 0.18
+		return floor
 	}
 	n := int(seconds * rate)
-	channel := func(seed uint64, lag float64) []float64 {
-		g := newRNG(seed)
-		out := make([]float64, n)
+	return stereo(func(ch int) []float64 {
+		g := newRNG(seed + uint64(ch))
+		lag := 0.35 * float64(ch)
 		var p pink
-		lp := new(biquad)
-		hp := highpassed(rate, 60, 0.7)
-		fizz := make([]float64, n)
-		fhp, flp := highpassed(rate, 2500, 0.7), lowpassed(rate, 5500, 0.7)
-		for i := range out {
-			t := float64(i)/rate - lag
-			e := swell(t)
+		hp, lp := highpassed(rate, 60, 0.7), new(biquad)
+		i, e := 0, 0.0
+		sea := noise(n, g, func(w float64) float64 {
 			if i%32 == 0 {
+				e = swell(float64(i%n)/rate - lag)
 				lp.lowpass(rate, 250+2600*math.Pow(e, 1.6), 0.6)
 			}
-			out[i] = hp.next(lp.next(p.next(g.white()))) * e
+			i++
+			return hp.next(lp.next(p.next(w)))
+		})
+		fhp, flp := highpassed(rate, 2500, 0.7), lowpassed(rate, 5500, 0.7)
+		fizz := noise(n, g, func(w float64) float64 { return flp.next(fhp.next(w)) })
+		for i := range n {
+			t := float64(i)/rate - lag
+			sea[i] *= swell(t)
 			// The fizz trails the crest: the wash running back.
-			fizz[i] = flp.next(fhp.next(g.white())) * math.Pow(swell(t-1.6), 3)
+			fizz[i] *= math.Pow(swell(t-1.6), 3)
 		}
-		return mix(n, layer{normalized(out), 1}, layer{normalized(fizz), 0.08})
-	}
-	return channel(seed, 0), channel(seed+1, 0.35)
+		return mix(n, layer{normalized(sea), 1}, layer{normalized(fizz), 0.08})
+	})
 }
 
-// fire: a log fire. A low roar that breathes, crackles that come in
+// fire: a log fire. A low roar that breathes (kept above a rumble, so a
+// phone's speaker has it too), crackles that come in
 // bursts (each a short ring between 1.2 and 3.5 kHz, softened), and now
 // and then a deeper pop.
 func fire(rate, seconds float64, seed uint64) (l, r []float64) {
 	n := int(seconds * rate)
 	g := newRNG(seed)
-	roar := func(seed uint64) []float64 {
-		h := newRNG(seed)
-		out := make([]float64, n)
-		var b brown
-		lp, hp := lowpassed(rate, 380, 0.7), highpassed(rate, 40, 0.7)
-		breath := newWander(h, rate, 2, 0.6, 1)
-		for i := range out {
-			out[i] = hp.next(lp.next(b.next(h.white()))) * breath.next()
-		}
-		return normalized(out)
-	}
-	cl, cr := make([]float64, n), make([]float64, n)
+	cl, cr := make(circle, n), make(circle, n)
 	// How busy the crackling is, every tenth of a second.
-	busy := newWander(g, 10, 1.2, 0, 1)
-	bursts := make([]float64, int(seconds*10)+1)
-	for i := range bursts {
-		bursts[i] = busy.next()
-	}
+	busy := wander(g, 10, int(seconds*10), 1.2, 0, 1)
 	for at := 0.0; at < seconds; {
 		pan := g.float()
 		f := math.Exp(g.between(math.Log(1200), math.Log(3500)))
 		amp := math.Min(math.Pow(g.float()+0.05, -0.6), 3.5)
 		i := int(at * rate)
-		ring(rate, cl, i, f, g.between(0.0004, 0.0012), amp*math.Sqrt(1-pan), 0)
-		ring(rate, cr, i, f, g.between(0.0004, 0.0012), amp*math.Sqrt(pan), 0)
+		cl.ring(rate, i, f, g.between(0.0004, 0.0012), amp*math.Sqrt(1-pan), 0)
+		cr.ring(rate, i, f, g.between(0.0004, 0.0012), amp*math.Sqrt(pan), 0)
 		// 2 to 20 crackles a second, as the bursts come and go.
-		b := bursts[int(at*10)]
+		b := busy[int(at*10)]
 		at += g.exp() / (2 + 18*b*b)
 	}
 	for at := g.exp() / 0.6; at < seconds; at += g.exp() / 0.6 {
 		pan := g.float()
 		i := int(at * rate)
 		f := g.between(140, 260)
-		ring(rate, cl, i, f, 0.02, 1.2*math.Sqrt(1-pan), 1)
-		ring(rate, cr, i, f, 0.02, 1.2*math.Sqrt(pan), 1)
+		cl.ring(rate, i, f, 0.02, 1.2*math.Sqrt(1-pan), 1)
+		cr.ring(rate, i, f, 0.02, 1.2*math.Sqrt(pan), 1)
 	}
-	soft := func(s []float64) []float64 {
+	for _, c := range []circle{cl, cr} {
 		a, b := lowpassed(rate, 4200, 0.7), lowpassed(rate, 4200, 0.7)
-		for i, x := range s {
-			s[i] = b.next(a.next(x))
-		}
-		return s
+		c.filter(func(x float64) float64 { return b.next(a.next(x)) })
 	}
-	cl, cr = soft(cl), soft(cr)
 	c := math.Sqrt((rms(cl)*rms(cl) + rms(cr)*rms(cr)) / 2)
 	scale(cl, 1/c)
 	scale(cr, 1/c)
-	return mix(n, layer{roar(seed + 1), 1}, layer{cl, 0.35}), mix(n, layer{roar(seed + 2), 1}, layer{cr, 0.35})
+	return stereo(func(ch int) []float64 {
+		h := newRNG(seed + 1 + uint64(ch))
+		var b brown
+		lp, hp := lowpassed(rate, 700, 0.6), highpassed(rate, 120, 0.5)
+		roar := noise(n, h, func(w float64) float64 { return hp.next(lp.next(b.next(w))) })
+		for i, breath := range wander(h, rate, n, 2, 0.6, 1) {
+			roar[i] *= breath
+		}
+		return mix(n, layer{normalized(roar), 1}, layer{[]circle{cl, cr}[ch], 0.45})
+	})
 }
 
 // brownNoise: brown noise, wide but not split (most of it shared by both
-// ears), with the rumble below 30 Hz and the hiss above 1.5 kHz taken out.
+// ears), with the hiss above 1.5 kHz taken out. Its depths are eased below
+// 80 Hz and pink noise fills in above, which leaves it as deep on
+// headphones and lets a phone's or laptop's speaker play it at all.
 func brownNoise(rate, seconds float64, seed uint64) (l, r []float64) {
 	n := int(seconds * rate)
-	g := newRNG(seed)
-	var bc, bl, br brown
-	l, r = make([]float64, n), make([]float64, n)
-	hl, hr := highpassed(rate, 30, 0.7), highpassed(rate, 30, 0.7)
-	ll, lr := lowpassed(rate, 1500, 0.6), lowpassed(rate, 1500, 0.6)
-	for i := range n {
-		c := bc.next(g.white())
-		l[i] = ll.next(hl.next(0.75*c + 0.45*bl.next(g.white())))
-		r[i] = lr.next(hr.next(0.75*c + 0.45*br.next(g.white())))
+	voice := func(seed uint64) circle {
+		var b brown
+		var p pink
+		hp, lp := highpassed(rate, 80, 0.5), lowpassed(rate, 1500, 0.6)
+		return noise(n, newRNG(seed), func(w float64) float64 {
+			return lp.next(hp.next(b.next(w) + 0.35*p.next(w)))
+		})
 	}
-	return l, r
+	both := voice(seed)
+	return stereo(func(ch int) []float64 {
+		return mix(n, layer{both, 0.75}, layer{voice(seed + 1 + uint64(ch)), 0.45})
+	})
 }
 
 // clock: a wooden clock ticking once a second, tick and tock a little
 // apart in pitch, in a quiet room.
 func clock(rate, seconds float64, seed uint64) (l, r []float64) {
-	n := int(seconds * rate)
 	g := newRNG(seed)
-	s := make([]float64, n)
-	// The loop's ticks fall on whole seconds from its start (after the
-	// warm-up), so the join keeps the beat.
-	for k := 0; float64(k) < seconds; k++ {
+	s := make(circle, int(seconds*rate))
+	for k := range int(seconds) {
 		i := int(float64(k) * rate)
-		if i >= n {
-			break
-		}
 		pitch := 1.0
 		if k%2 == 1 {
 			pitch = 0.84
 		}
-		ring(rate, s, i, 2000*pitch, 0.005, 1, 0)
-		ring(rate, s, i, 3100*pitch, 0.0025, 0.5, 0)
-		ring(rate, s, i, 820*pitch, 0.012, 0.6, 0)
+		s.ring(rate, i, 2000*pitch, 0.005, 1, 0)
+		s.ring(rate, i, 3100*pitch, 0.0025, 0.5, 0)
+		s.ring(rate, i, 820*pitch, 0.012, 0.6, 0)
 		for j := range int(0.0015 * rate) {
-			if i+j < n {
-				s[i+j] += 0.3 * g.white() * (1 - float64(j)/(0.0015*rate))
-			}
+			s[i+j] += 0.3 * g.white() * (1 - float64(j)/(0.0015*rate))
 		}
 	}
-	soft := lowpassed(rate, 4500, 0.7)
-	for i, x := range s {
-		s[i] = soft.next(x)
-	}
-	l = append([]float64(nil), s...)
-	r = append([]float64(nil), s...)
-	rl, rr := newReverb(rate, 0.7, 0.5, 0), newReverb(rate, 0.7, 0.5, 23)
-	for i := range n {
-		l[i] += 0.5 * rl.next(s[i])
-		r[i] += 0.5 * rr.next(s[i])
-	}
-	return l, r
+	s.filter(lowpassed(rate, 4500, 0.7).next)
+	return stereo(func(ch int) []float64 {
+		c := slices.Clone(s)
+		room := newReverb(rate, 0.7, 0.5, 23*ch)
+		c.filter(func(x float64) float64 { return x + 0.5*room.next(x) })
+		return c
+	})
 }

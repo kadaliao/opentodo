@@ -16,7 +16,6 @@ final class FocusLiveActivityUITests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
-        app = await XCUIApplication.launchOpenTodo(route: "focus")
     }
 
     @MainActor
@@ -38,6 +37,7 @@ final class FocusLiveActivityUITests: XCTestCase {
 
     @MainActor
     func testStartingShowsTheActivityAndItsButtonsReachTheApp() {
+        app = XCUIApplication.launchOpenTodo(route: "focus")
         // On a task, so the activity has a title.
         let pick = app.buttons["选择任务"].firstMatch
         XCTAssertTrue(pick.waitForExistence(timeout: 15))
@@ -84,5 +84,34 @@ final class FocusLiveActivityUITests: XCTestCase {
         // Back in the app, the timer is idle again.
         app.activate()
         XCTAssertTrue(app.buttons["开始专注"].firstMatch.waitForExistence(timeout: 15))
+    }
+    /// With a background sound: the opened island and the lock screen say
+    /// which one plays, and the focus screen's 背景音 tiles change it.
+    @MainActor
+    func testTheActivitySaysWhichSoundPlays() {
+        app = XCUIApplication.launchOpenTodo(route: "focus:sound")
+        let tile = app.buttons["focus.ambient.space"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["focus.ambient.piano"].firstMatch.isSelected)
+        XCTAssertTrue(app.staticTexts["正在播放"].firstMatch.exists)
+        if !tile.isHittable { app.swipeUp() }
+        keep("7-app-sound")
+        tile.tap()
+        XCTAssertTrue(tile.isSelected)
+        sleep(1)
+
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        keep("8-island-sound-compact")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.025)).press(forDuration: 1.2)
+        sleep(2)
+        keep("9-island-sound-expanded")
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        lockAndWake()
+        keep("10-lock-sound")
+        let end = springboard.buttons["放弃"].firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: 10))
+        end.tap()
     }
 }

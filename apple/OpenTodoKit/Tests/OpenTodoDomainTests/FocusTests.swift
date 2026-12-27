@@ -370,7 +370,7 @@ struct FocusAdditionsTests {
 
     @Test func soundsReadBack() {
         let d = FocusSettings.decode("{}")
-        #expect(d.focusEndSound == "bowl" && d.breakEndSound == "marimba" && d.ambientSound == "" && d.ambientVolume == 50)
+        #expect(d.focusEndSound == "bowl" && d.breakEndSound == "marimba" && d.ambientSound == "" && d.ambientVolume == 60)
         let s = FocusSettings(focusEndSound: "harp", breakEndSound: FocusSounds.none, ambientSound: "rain", ambientVolume: 80)
         #expect(FocusSettings.decode(s.json) == s)
         // The same text MyGo writes (domain.FocusSettings.JSON).
@@ -379,7 +379,7 @@ struct FocusAdditionsTests {
         // What a later version might write is kept (it plays the default);
         // a volume out of range takes the default or 100.
         let odd = FocusSettings.decode(#"{"focusEndSound":"gong","ambientVolume":0,"breakEndSound":3}"#)
-        #expect(odd.focusEndSound == "gong" && odd.breakEndSound == "marimba" && odd.ambientVolume == 50)
+        #expect(odd.focusEndSound == "gong" && odd.breakEndSound == "marimba" && odd.ambientVolume == 60)
         #expect(FocusSettings.decode(#"{"ambientVolume":250}"#).ambientVolume == 100)
     }
 

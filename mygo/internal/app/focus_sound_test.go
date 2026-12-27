@@ -127,6 +127,53 @@ func TestAmbientPlaysWhileFocusing(t *testing.T) {
 	}
 }
 
+// Picking a sound while the timer is idle previews it and changes the
+// settings, which asks again what the timer calls for: nothing. That
+// doesn't cut the preview off; while the timer's own sound plays, it stops.
+func TestIdleTimerLeavesAPreviewAlone(t *testing.T) {
+	f := &focusSounds{ambientID: "rain"}
+	f.Ambient("", 0)
+	if f.ambientID != "rain" {
+		t.Error("the preview was stopped")
+	}
+	f.live = true
+	f.Ambient("", 0)
+	if f.ambientID != "" {
+		t.Error("the timer's sound goes on")
+	}
+}
+
+// 背景音 on 专注's own page: a tile picks a sound, for the settings and for
+// the timer that runs.
+func TestPickAmbientOnThePage(t *testing.T) {
+	var h heard
+	f, mc := chimeFixture(t, &h)
+	f.setModules(domain.FeatureModuleFocus)
+	f.openModule("专注")
+	f.click("背景音 琴声")
+	if fs, _ := f.settings.FocusSettings(context.Background()); fs.AmbientSound != "piano" {
+		t.Fatalf("the settings have %q", fs.AmbientSound)
+	}
+	h.mu.Lock()
+	previews := slices.Clone(h.previews)
+	h.mu.Unlock()
+	if !slices.Equal(previews, []string{"ambient:piano"}) {
+		t.Errorf("previewed %v", previews)
+	}
+	f.has("专注时循环播放")
+	f.click("开始专注")
+	f.tick(mc, time.Minute)
+	f.has("正在播放")
+	if _, a := h.got(); len(a) == 0 || a[len(a)-1] != "piano" {
+		t.Errorf("background sounds %v once focusing", a)
+	}
+	f.click("背景音 无")
+	f.has("专注时循环播放")
+	if _, a := h.got(); a[len(a)-1] != "" {
+		t.Errorf("background sounds %v after picking 无", a)
+	}
+}
+
 func TestNoChimeWhileTheSystemIsQuiet(t *testing.T) {
 	quiet := &exactCheck{MemoryReminderBackend: data.NewMemoryReminderBackend(true, true), quiet: true}
 	db, err := data.InMemory()

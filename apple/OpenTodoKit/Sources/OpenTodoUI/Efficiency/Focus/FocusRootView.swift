@@ -1,6 +1,6 @@
 // 专注: the module's root. The big timer ring (pomodoro or stopwatch) with
-// its buttons and the task it's for, today's totals and sessions; the
-// records, statistics and settings open from the toolbar.
+// its buttons and the task it's for, the background sounds, today's totals
+// and sessions; the records, statistics and settings open from the toolbar.
 //
 // A self-contained component. The timer is a value (`FocusTimer`, from the
 // domain) the caller keeps: every change comes back through
@@ -131,6 +131,7 @@ public struct FocusRootView: View {
 
                     controls
                     if current.mode == .pomodoro { cycleDots }
+                    FocusAmbientPanel(settings: settings, focusing: current.phase == .focusing, onChange: changeSettings)
                     summaryTiles(focusSummary(sessions, on: today, in: timeZone))
                     todaySessions
                 }

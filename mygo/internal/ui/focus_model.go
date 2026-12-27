@@ -52,6 +52,9 @@ type FocusTimerView struct {
 	Stopwatch bool
 	Idle      bool
 	Running   bool
+	// Focusing: a pomodoro's focus or the stopwatch runs (the background
+	// sound plays).
+	Focusing bool
 	// Controls are the buttons under the ring, the main one first.
 	Controls []FocusControl
 	// TaskID and Task are the task it's on ("" none).

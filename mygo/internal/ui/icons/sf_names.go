@@ -4,6 +4,10 @@ package icons
 // a Lucide icon (the reverse of symbols, for the interface's own icons
 // rather than a list's): on a Mac the symbol is drawn instead.
 var sfNames = map[string]string{
+	// The focus timer's background sounds (FocusSound.symbol).
+	"volume-x": "speaker.slash", "volume-1": "speaker", "volume-2": "speaker.wave.3",
+	"music": "music.note", "piano": "pianokeys", "cloud-moon-rain": "cloud.moon.rain", "moon-star": "moon.stars", "cloud-rain": "cloud.rain",
+	"droplets": "drop", "waves": "water.waves", "flame": "flame", "audio-waveform": "waveform",
 	"alarm-clock": "alarm", "archive": "archivebox", "arrow-up-left": "arrow.up.left",
 	"bell": "bell", "bell-off": "bell.slash",
 	"calendar": "calendar", "calendar-clock": "calendar.badge.clock", "calendar-days": "calendar",

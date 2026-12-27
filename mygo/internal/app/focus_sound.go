@@ -57,7 +57,7 @@ const (
 const (
 	fadeIn     = 1500 * time.Millisecond
 	fadeOut    = 800 * time.Millisecond
-	previewFor = 5 * time.Second
+	previewFor = 8 * time.Second
 )
 
 type focusSounds struct {
@@ -147,6 +147,13 @@ func (f *focusSounds) play(id string, volume float64, live bool) int {
 		id = ""
 	}
 	if !live && f.live && f.ambientID != "" {
+		f.mu.Unlock()
+		return f.gen
+	}
+	if live && id == "" && !f.live && f.ambientID != "" {
+		// The timer calls for nothing, as it did before: a preview goes on
+		// to its own end (picking a sound changes the settings, which asks
+		// again what the timer calls for).
 		f.mu.Unlock()
 		return f.gen
 	}

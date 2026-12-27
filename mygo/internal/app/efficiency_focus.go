@@ -332,7 +332,8 @@ func focusPhaseTitle(t domain.FocusTimer) string {
 
 func (e *efficiency) focusTimer() ui.FocusTimerView {
 	t := e.timer.Get()
-	v := ui.FocusTimerView{Stopwatch: t.Mode == domain.FocusStopwatch, Idle: t.Phase().Kind == domain.FocusIdle, Running: t.IsRunning()}
+	v := ui.FocusTimerView{Stopwatch: t.Mode == domain.FocusStopwatch, Idle: t.Phase().Kind == domain.FocusIdle, Running: t.IsRunning(),
+		Focusing: t.Phase().Kind == domain.FocusFocusing}
 	for _, id := range focusControls(t) {
 		look := focusControlLook[id]
 		v.Controls = append(v.Controls, ui.FocusControl{ID: id, Title: look[0], Icon: look[1]})

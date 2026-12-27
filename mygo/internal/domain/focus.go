@@ -179,7 +179,7 @@ const FocusSoundNone = "none"
 const (
 	DefaultFocusEndSound = "bowl"
 	DefaultBreakEndSound = "marimba"
-	DefaultAmbientVolume = 50
+	DefaultAmbientVolume = 60
 )
 
 // StandardFocusSettings returns the defaults (Swift's

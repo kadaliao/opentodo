@@ -11,6 +11,8 @@ public struct FocusSound: Sendable, Hashable, Identifiable {
     public let id: String
     /// What the settings show.
     public let name: String
+    /// Its SF Symbol, where it is picked and while it plays.
+    public var symbol = "bell"
 }
 
 public enum FocusSounds {
@@ -27,21 +29,26 @@ public enum FocusSounds {
         .init(id: "droplet", name: "水滴"),
     ]
 
-    /// The background sounds, in the order the settings list them.
+    /// The background sounds, in the order the settings list them: the
+    /// first four are music, slow and without a tune to follow.
     public static let ambients: [FocusSound] = [
-        .init(id: "rain", name: "雨声"),
-        .init(id: "stream", name: "溪流"),
-        .init(id: "waves", name: "海浪"),
-        .init(id: "fire", name: "篝火"),
-        .init(id: "brown", name: "棕噪音"),
-        .init(id: "clock", name: "时钟"),
+        .init(id: "chords", name: "和弦", symbol: "music.note"),
+        .init(id: "piano", name: "琴声", symbol: "pianokeys"),
+        .init(id: "rainynight", name: "雨夜", symbol: "cloud.moon.rain"),
+        .init(id: "space", name: "深空", symbol: "moon.stars"),
+        .init(id: "rain", name: "雨声", symbol: "cloud.rain"),
+        .init(id: "stream", name: "溪流", symbol: "drop"),
+        .init(id: "waves", name: "海浪", symbol: "water.waves"),
+        .init(id: "fire", name: "篝火", symbol: "flame"),
+        .init(id: "brown", name: "棕噪音", symbol: "waveform"),
+        .init(id: "clock", name: "时钟", symbol: "clock"),
     ]
 
     /// The bowl settles into the break; the marimba's rising notes call
     /// back to work.
     public static let defaultFocusEnd = "bowl"
     public static let defaultBreakEnd = "marimba"
-    public static let defaultAmbientVolume = 50
+    public static let defaultAmbientVolume = 60
 
     /// The chime `id` names, or `fallback`'s if this version has no such
     /// chime; nil for `none`.
@@ -69,6 +76,9 @@ public enum FocusSounds {
 
     /// The chime's file in the app's bundle (a notification plays it too).
     public static func fileName(chime: FocusSound) -> String { "focus-chime-\(chime.id).caf" }
+    /// How many frames more of the loop a background sound's file has before
+    /// its start and after its end (apple/scripts/sounds.sh says why).
+    public static let loopMargin = 8192
     /// The background sound's file in the app's bundle.
     public static func fileName(ambient: FocusSound) -> String { "focus-ambient-\(ambient.id).m4a" }
 }

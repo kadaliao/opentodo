@@ -38,6 +38,7 @@ var usedDirectly = strings.Fields(`
 	user wand-sparkles x zap circle-minus history party-popper pause play
 	sliders-horizontal
 	arrow-up-left circle-arrow-up circle-stop corner-down-right hand message-square square-pen wifi-off
+	volume-x volume-1 volume-2 music piano cloud-moon-rain moon-star cloud-rain droplets waves flame audio-waveform clock
 `)
 
 var (

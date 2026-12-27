@@ -119,6 +119,18 @@ func (f *biquad) bandpass(rate, freq, q float64) *biquad {
 	return f
 }
 
+// highshelf lifts what is above freq by gain decibels.
+func (f *biquad) highshelf(rate, freq, gain float64) *biquad {
+	a := math.Pow(10, gain/40)
+	w := 2 * math.Pi * freq / rate
+	alpha := math.Sin(w) / 2 * math.Sqrt2
+	c := math.Cos(w)
+	k := 2 * math.Sqrt(a) * alpha
+	f.set(a*((a+1)+(a-1)*c+k), -2*a*((a-1)+(a+1)*c), a*((a+1)+(a-1)*c-k),
+		(a+1)-(a-1)*c+k, 2*((a-1)-(a+1)*c), (a+1)-(a-1)*c-k)
+	return f
+}
+
 func lowpassed(rate, freq, q float64) *biquad  { return new(biquad).lowpass(rate, freq, q) }
 func highpassed(rate, freq, q float64) *biquad { return new(biquad).highpass(rate, freq, q) }
 

@@ -97,6 +97,28 @@ func fft(a []complex128) {
 	}
 }
 
+// heardLoudness is how loud a stereo sound is to the ear, in LUFS (BS.1770
+// without the gate): as headphones play it, and as the small speaker of a
+// phone or a laptop does, which has next to nothing below 250 Hz. Plain
+// RMS counts a rumble nobody hears on a phone as much as the rain.
+func heardLoudness(rate float64, l, r []float64) (full, small float64) {
+	var ef, es float64
+	for _, s := range [][]float64{l, r} {
+		shelf, hp := new(biquad).highshelf(rate, 1500, 4), highpassed(rate, 38, 0.5)
+		a, b := highpassed(rate, 250, 0.7), highpassed(rate, 250, 0.7)
+		for _, x := range s {
+			y := hp.next(shelf.next(x))
+			ef += y * y
+			z := b.next(a.next(y))
+			es += z * z
+		}
+	}
+	lufs := func(e float64) float64 {
+		return -0.691 + 10*math.Log10(math.Max(e/float64(max(len(l), 1)), 1e-12))
+	}
+	return lufs(ef), lufs(es)
+}
+
 // Mono is one channel of interleaved samples.
 func Mono(s []float32, channels, channel int) []float32 {
 	out := make([]float32, 0, len(s)/channels)

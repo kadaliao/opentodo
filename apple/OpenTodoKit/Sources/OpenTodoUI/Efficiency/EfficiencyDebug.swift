@@ -9,6 +9,8 @@
 //     focus             the timer             focus:running  focus:paused
 //     focus:break       focus:stopwatch       focus:stats    focus:records
 //     focus:settings    focus:pick[:<text>]   the task picker, <text> typed
+//     focus:sound       running, with a background sound (not heard: these
+//                       are for pictures and tests)
 //     countdowns        the cards             countdowns:detail[:<id>]
 //     countdowns:edit   countdowns:new
 //     matrix            the four quadrants    matrix:quadrant  matrix:edit
@@ -45,6 +47,12 @@ func applyEfficiencyRoute(_ text: String, _ model: AppModel) {
     if let feature = module.feature { model.settings.setModule(feature, true) }
     let state = parts.count > 1 ? parts[1] : nil
     let eff = model.efficiency
+    if module == .focus, state == "sound" {
+        FocusSoundPlayer.shared.mute()
+        var s = model.settings.focusSettings
+        s.ambientSound = "piano"
+        eff.setFocusSettings(s)
+    }
     if module == .focus, let state, let t = demoTimer(state, settings: model.settings.focusSettings, now: eff.nowMillis) {
         eff.timerChanged(t)
     } else if let state {
@@ -57,7 +65,7 @@ func applyEfficiencyRoute(_ text: String, _ model: AppModel) {
 func demoTimer(_ state: String, settings: FocusSettings, now: Int) -> FocusTimer? {
     var t = FocusTimer(settings: settings)
     switch state {
-    case "running":
+    case "running", "sound":
         t.start(at: now - 7 * 60_000 - 12_000, taskId: "report")
     case "paused":
         t.start(at: now - 16 * 60_000, taskId: "okr")

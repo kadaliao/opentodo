@@ -19,6 +19,7 @@ import (
 	"math/cmplx"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/kadaliao/opentodo/mygo/internal/sounds"
 )
@@ -28,6 +29,7 @@ func main() {
 	rate := flag.Int("rate", 44100, "sample rate")
 	report := flag.Bool("report", false, "print each sound's measurements")
 	spectrograms := flag.Bool("spectrograms", false, "also draw spectrograms")
+	around := flag.Int("around", 0, "frames of the loop to repeat before and after each background sound, for an encoder that blurs a file's ends")
 	flag.Parse()
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
@@ -64,7 +66,7 @@ func main() {
 	}
 	for _, a := range sounds.Ambients {
 		s := a.Samples(*rate)
-		write("focus-ambient-"+a.ID, 2, s)
+		write("focus-ambient-"+a.ID, 2, slices.Concat(s[len(s)-2**around:], s, s[:2**around]))
 		if *report {
 			// The join: the loop's end runs into its start.
 			n := len(s) / 2

@@ -39,6 +39,22 @@ private func fwSeconds(_ d: Date) -> Int { Int((d.timeIntervalSince1970 * 1000).
         #expect(s?.clockText == "20:00")
     }
 
+    @Test func saysWhichSoundPlays() throws {
+        let settings = FocusSettings(ambientSound: "piano")
+        var t = fwTimer()
+        t.start(at: fwNow)
+        let on = focusLiveState(t, taskTitle: nil, settings: settings, now: fwNow)
+        #expect(on?.sound?.name == "琴声")
+        #expect(focusLiveState(t, taskTitle: nil, settings: FocusSettings(), now: fwNow)?.sound == nil)
+        t.pause(at: fwNow + fwMinute)
+        #expect(focusLiveState(t, taskTitle: nil, settings: settings, now: fwNow + fwMinute)?.sound == nil)
+        // An activity an earlier version started has no sound in it.
+        var old = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(on)) as? [String: Any])
+        old["soundId"] = nil
+        let read = try JSONDecoder().decode(FocusLiveState.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(read.sound == nil && read.stage == .focus)
+    }
+
     @Test func pausesMoveTheStartAndStopTheClock() {
         var t = fwTimer()
         t.start(at: fwNow)

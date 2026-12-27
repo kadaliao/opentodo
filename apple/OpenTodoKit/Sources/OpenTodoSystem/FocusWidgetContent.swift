@@ -67,12 +67,14 @@ public struct FocusLiveState: Codable, Sendable, Hashable {
     public var progress: Double?
     /// The task focused on, if any.
     public var taskTitle: String?
+    /// The background sound playing (a `FocusSounds.ambients` ID), if any.
+    public var soundId: String?
     /// The stretch is over and this is its last word (番茄完成 / 休息结束),
     /// shown by an activity that has ended.
     public var done: Bool
 
     public init(stage: FocusStage, paused: Bool = false, start: Date, end: Date? = nil, seconds: Int = 0,
-                progress: Double? = nil, taskTitle: String? = nil, done: Bool = false) {
+                progress: Double? = nil, taskTitle: String? = nil, soundId: String? = nil, done: Bool = false) {
         self.stage = stage
         self.paused = paused
         self.start = start
@@ -80,8 +82,12 @@ public struct FocusLiveState: Codable, Sendable, Hashable {
         self.seconds = seconds
         self.progress = progress
         self.taskTitle = taskTitle
+        self.soundId = soundId
         self.done = done
     }
+
+    /// The background sound, by name and symbol.
+    public var sound: FocusSound? { done ? nil : soundId.flatMap(FocusSounds.ambient) }
 
     /// A countdown (pomodoro or break) rather than the stopwatch.
     public var countsDown: Bool { end != nil }
@@ -133,8 +139,9 @@ public func focusClockText(_ seconds: Int) -> String {
 private func date(_ ms: Int) -> Date { Date(timeIntervalSince1970: Double(ms) / 1000) }
 
 /// The stretch `t` runs (or holds, paused) at `now` (epoch ms); nil while
-/// idle. Pass a timer that has been caught up (`tick(at: now)`).
-public func focusLiveState(_ t: FocusTimer, taskTitle: String?, now: Int) -> FocusLiveState? {
+/// idle. Pass a timer that has been caught up (`tick(at: now)`). With the
+/// focus settings it also says which background sound plays.
+public func focusLiveState(_ t: FocusTimer, taskTitle: String?, settings: FocusSettings? = nil, now: Int) -> FocusLiveState? {
     let stage: FocusStage
     switch t.phase {
     case .idle: return nil
@@ -143,16 +150,17 @@ public func focusLiveState(_ t: FocusTimer, taskTitle: String?, now: Int) -> Foc
     }
     let elapsed = t.elapsed(at: now)
     let paused = t.phase == .paused
+    let sound = settings.flatMap { FocusSounds.ambient(for: t, $0)?.sound.id }
     let title = stage.isBreak ? nil : taskTitle.flatMap { $0.isEmpty ? nil : $0 }
     if let length = t.length {
         // Where a countdown without its pauses would have begun.
         let end = t.endsAt(at: now) ?? (now + (length - elapsed) * 1000)
         return FocusLiveState(
             stage: stage, paused: paused, start: date(end - length * 1000), end: date(end),
-            seconds: max(length - elapsed, 0), progress: t.progress(at: now), taskTitle: title)
+            seconds: max(length - elapsed, 0), progress: t.progress(at: now), taskTitle: title, soundId: sound)
     }
     return FocusLiveState(stage: stage, paused: paused, start: date(now - elapsed * 1000), seconds: elapsed,
-                          taskTitle: title)
+                          taskTitle: title, soundId: sound)
 }
 
 /// How the Live Activity goes once the timer stops running.
@@ -180,6 +188,7 @@ public func focusLiveEnding(last: FocusLiveState?, timer t: FocusTimer, now: Int
     if let last, last.stage.isBreak, !last.paused, let end = last.end, end.timeIntervalSince1970 * 1000 <= Double(now + 1000) {
         var s = last
         s.done = true
+        s.soundId = nil
         s.seconds = 0
         s.progress = 1
         return .show(s, until: until)

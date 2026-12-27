@@ -48,8 +48,8 @@ func ChimeByID(id string) (Chime, bool) {
 // chimeLoudness is how loud each chime's loudest 300 ms is (RMS), and
 // chimePeak the most any sample reaches.
 const (
-	chimeLoudness = 0.11
-	chimePeak     = 0.6
+	chimeLoudness = 0.15
+	chimePeak     = 0.75
 )
 
 // Samples are the chime at rate, mono, in [-1, 1].

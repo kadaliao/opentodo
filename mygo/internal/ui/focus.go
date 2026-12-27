@@ -97,6 +97,7 @@ func (fv *focusView) main() {
 			fv.controls()
 			mui.Show(func() bool { return !fm.Timer().Stopwatch }, fv.cycleDots)
 		})
+		fv.ambientPanel()
 		statTiles(func() []StatTile { return fm.Today().Tiles }, fv.phone)
 		mui.Show(func() bool { return len(fm.Today().Sessions) > 0 }, func() {
 			mui.Column().Style(panel(fv.phone), s.Padding(14, 16, 8, 16)).Children(func() {
@@ -224,7 +225,7 @@ func (fv *focusView) ring() {
 }
 
 func focusTimerEqual(a, b FocusTimerView) bool {
-	if a.Stopwatch != b.Stopwatch || a.Idle != b.Idle || a.Running != b.Running || a.TaskID != b.TaskID || a.Task != b.Task ||
+	if a.Stopwatch != b.Stopwatch || a.Idle != b.Idle || a.Running != b.Running || a.Focusing != b.Focusing || a.TaskID != b.TaskID || a.Task != b.Task ||
 		a.CycleDone != b.CycleDone || a.CycleTotal != b.CycleTotal || len(a.Controls) != len(b.Controls) {
 		return false
 	}
@@ -308,6 +309,117 @@ func (fv *focusView) cycleDots() {
 			}
 		})
 	})
+}
+
+// ambientPanel is 背景音 on the root itself: a tile for each sound, the one
+// chosen lit, and its volume. A tile plays its sound at once (a few
+// seconds while the timer isn't running; for good while it is).
+func (fv *focusView) ambientPanel() {
+	fm := fv.fm
+	chosen := func() string {
+		id := fm.Settings().AmbientSound
+		if _, ok := sounds.AmbientByID(id); !ok {
+			return ""
+		}
+		return id
+	}
+	playing := func() bool { return chosen() != "" && fm.Timer().Focusing }
+	pick := func(id string) {
+		v := mui.Untrack(fm.Settings)
+		if id != mui.Untrack(chosen) {
+			v.AmbientSound = id
+			fm.SetSettings(v)
+		}
+		if fm.PreviewAmbient != nil {
+			fm.PreviewAmbient(id, v.AmbientVolume)
+		}
+	}
+	volume := mui.NewSignal(float64(mui.Untrack(fm.Settings).AmbientVolume) / 100)
+	mui.Watch(func() int { return fm.Settings().AmbientVolume }, func(v, _ int) {
+		if percent(volume.Peek()) != v {
+			volume.Set(float64(v) / 100)
+		}
+	})
+	mui.Watch(volume.Get, func(x, _ float64) {
+		if v := mui.Untrack(fm.Settings); percent(x) != v.AmbientVolume {
+			v.AmbientVolume = percent(x)
+			fm.SetSettings(v)
+		}
+	})
+	mui.Column().Style(panel(fv.phone), s.Gap(12)).Children(func() {
+		mui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			panelHeading("背景音", fv.m)
+			mui.Spacer()
+			mui.Show(playing, func() { Icon("audio-waveform", fv.m.Sub+2, Accent) })
+			mui.Text(func() string {
+				if playing() {
+					return "正在播放"
+				}
+				return "专注时循环播放"
+			}).Style(s.FontSize(fv.m.Sub), s.TextColor(TextSecondary), s.NoWrap(true))
+		})
+		ids := []string{""}
+		for _, a := range sounds.Ambients {
+			ids = append(ids, a.ID)
+		}
+		across := len(ids)
+		if fv.phone {
+			across = (across + 1) / 2
+		}
+		for from := 0; from < len(ids); from += across {
+			mui.Row().Style(s.Gap(4), s.NoShrink(true)).Children(func() {
+				for _, id := range ids[from:min(from+across, len(ids))] {
+					fv.ambientTile(id, func() bool { return chosen() == id }, func() { pick(id) })
+				}
+				// The last row's tiles stay under the ones above.
+				for range max(from+across-len(ids), 0) {
+					mui.Box().Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
+				}
+			})
+		}
+		mui.Show(func() bool { return chosen() != "" }, func() {
+			mui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+				Icon("volume-1", 15, TextSecondary)
+				mui.Slider(volume, 0.05, 1).Label("背景音音量").Style(s.Grow(1), s.MinWidth(0))
+				Icon("volume-2", 15, TextSecondary)
+			})
+		})
+	})
+}
+
+// percent is a slider's 0 to 1 as the settings' 1 to 100.
+func percent(x float64) int { return max(1, min(100, int(x*100+0.5))) }
+
+// ambientIcons are the tiles' icons ("" is 无).
+var ambientIcons = map[string]string{
+	"": "volume-x", "chords": "music", "piano": "piano", "rainynight": "cloud-moon-rain", "space": "moon-star", "rain": "cloud-rain", "stream": "droplets",
+	"waves": "waves", "fire": "flame", "brown": "audio-waveform", "clock": "clock",
+}
+
+// ambientTile is a background sound: its icon in a circle, its name under.
+func (fv *focusView) ambientTile(id string, on func() bool, onClick func()) {
+	name := "无"
+	if a, ok := sounds.AmbientByID(id); ok {
+		name = a.Name
+	}
+	size := float32(40)
+	if fv.phone {
+		size = 46
+	}
+	mui.ButtonBase().Label("背景音 "+name).AccessSelected(on).OnClick(onClick).
+		Style(s.Direction(s.Vertical), s.Align(s.Center), s.Gap(5), s.Padding(4, 0), s.Grow(1), s.Basis(0), s.MinWidth(0),
+			s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(0.6))).
+		Children(func() {
+			mui.DynamicOn(on, func(on bool) {
+				fill, icon, text, weight := FieldFill, TextSecondary, TextSecondary, s.Regular
+				if on {
+					fill, icon, text, weight = Accent, TextOnAccent, TextPrimary, s.Medium
+				}
+				mui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Align(s.Center), s.Justify(s.Center),
+					s.Background(fill), s.NoShrink(true)).Children(func() { Icon(ambientIcons[id], size*0.44, icon) })
+				mui.Text(name).Style(s.FontSize(fv.m.Caption), s.FontWeight(weight), s.TextColor(text), s.NoWrap(true))
+			})
+		})
 }
 
 // sessionRows are records, a line between them; with a menu to delete
@@ -492,7 +604,7 @@ func (fv *focusView) settings() {
 	draft := func() FocusSettingsView {
 		return FocusSettingsView{Pomodoro: pomodoro.Get(), ShortBreak: short.Get(), LongBreak: long.Get(), LongBreakEvery: every.Get(),
 			AutoStartNext: auto.Get(), EndSound: sound.Get(), FocusEndSound: focusEnd.Get(), BreakEndSound: breakEnd.Get(),
-			AmbientSound: ambient.Get(), AmbientVolume: max(1, min(100, int(volume.Get()*100+0.5)))}
+			AmbientSound: ambient.Get(), AmbientVolume: percent(volume.Get())}
 	}
 	// What is picked plays, so it can be heard before it's kept.
 	preview := func(v, old string) {

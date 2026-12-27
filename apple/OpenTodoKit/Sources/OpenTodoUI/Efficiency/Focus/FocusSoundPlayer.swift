@@ -17,7 +17,7 @@
 // - The background sound plays while the timer is focusing (a pomodoro's
 //   focus, the stopwatch), fading in and out, and goes on with the iPhone
 //   locked (`UIBackgroundModes` audio). Each loop is decoded into memory
-//   once and looped there, so it has no seam.
+//   once and looped there, so it has no seam (`FocusLoop`).
 
 import AVFoundation
 import Observation
@@ -35,7 +35,7 @@ public final class FocusSoundPlayer {
     static let staleAfterMillis = 10_000
     static let fadeIn: Duration = .milliseconds(1500)
     static let fadeOut: Duration = .milliseconds(800)
-    static let previewFor: Duration = .seconds(5)
+    static let previewFor: Duration = .seconds(8)
 
     private weak var store: FocusTimerStore?
     private weak var settings: LocalSettings?
@@ -130,6 +130,9 @@ public final class FocusSoundPlayer {
         }
     }
 
+    /// Plays on without a sound (the debug routes: nobody asked to hear).
+    func mute() { engine.mainMixerNode.outputVolume = 0 }
+
     /// A new volume for what plays (the settings' slider), at once.
     public func setVolume(_ v: Double) {
         guard playing != nil else { return }
@@ -161,23 +164,11 @@ public final class FocusSoundPlayer {
         playing = sound
         guard let sound, let url = Bundle.main.url(forResource: FocusSounds.fileName(ambient: sound), withExtension: nil) else { return }
         Task {
-            // Decoding 30 seconds takes a moment: off the main thread.
-            let decoded = await Task.detached { Self.decode(url) }.value
+            // Decoding a minute takes a moment: off the main thread.
+            let decoded = await Task.detached { FocusLoop(url) }.value
             guard let buffer = decoded?.buffer, self.generation == generation else { return }
             self.start(buffer, generation: generation)
         }
-    }
-
-    /// A decoded loop, handed from the thread that decoded it to the main
-    /// one; nothing changes it after that.
-    private nonisolated struct Decoded: @unchecked Sendable { let buffer: AVAudioPCMBuffer }
-
-    private nonisolated static func decode(_ url: URL) -> Decoded? {
-        guard let file = try? AVAudioFile(forReading: url),
-              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))
-        else { return nil }
-        do { try file.read(into: buffer) } catch { return nil }
-        return Decoded(buffer: buffer)
     }
 
     private func start(_ buffer: AVAudioPCMBuffer, generation: Int) {
@@ -261,5 +252,36 @@ public final class FocusSoundPlayer {
             node.scheduleBuffer(loaded, at: nil, options: .loops)
             node.play()
         }
+    }
+}
+
+/// A background sound read into memory, ready to go round. Nothing changes
+/// the buffer after `init`, so it can be handed from the thread that read
+/// it to the main one.
+nonisolated struct FocusLoop: @unchecked Sendable {
+    let buffer: AVAudioPCMBuffer
+
+    /// The file has `margin` frames more of the loop on either side. They
+    /// are cut off; first, the loop's end fades into the ones before its
+    /// start (the same music, compressed another time), so that what plays
+    /// on into the start is what comes before it in the file, with no click.
+    init?(_ url: URL, margin: Int = FocusSounds.loopMargin) {
+        guard let file = try? AVAudioFile(forReading: url) else { return nil }
+        let frames = Int(file.length) - 2 * margin
+        guard frames > margin,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(margin + frames)),
+              (try? file.read(into: buffer)) != nil, Int(buffer.frameLength) == margin + frames,
+              let channels = buffer.floatChannelData
+        else { return nil }
+        for c in 0..<Int(buffer.format.channelCount) {
+            let x = channels[c]
+            for i in 0..<margin {
+                let u = Float(i + 1) / Float(margin)
+                x[frames + i] += (x[i] - x[frames + i]) * u
+            }
+            memmove(x, x + margin, frames * MemoryLayout<Float>.stride)
+        }
+        buffer.frameLength = AVAudioFrameCount(frames)
+        self.buffer = buffer
     }
 }

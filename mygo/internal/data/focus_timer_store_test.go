@@ -528,7 +528,7 @@ func TestFocusTimerStoreStoredJSON(t *testing.T) {
 	text, err := db.GetValue(ctx, KeyFocusTimer)
 	must(t, err)
 	expectEqual(t, text, some(`{"banked":0,"cycleCount":0,"mode":0,"phase":{"focusing":{}},"runningSince":1000000,`+
-		`"settings":{"ambientSound":"","ambientVolume":50,"autoStartNext":false,"breakEndSound":"marimba","endSound":true,"focusEndSound":"bowl",`+
+		`"settings":{"ambientSound":"","ambientVolume":60,"autoStartNext":false,"breakEndSound":"marimba","endSound":true,"focusEndSound":"bowl",`+
 		`"longBreakEvery":4,"longBreakMinutes":15,"pomodoroMinutes":25,"shortBreakMinutes":5},`+
 		`"startedAt":1000000,"taskId":"t","upNext":1}`))
 	back, err := settings.FocusTimer(ctx)
