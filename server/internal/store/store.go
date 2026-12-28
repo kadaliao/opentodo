@@ -15,6 +15,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -27,12 +29,15 @@ var (
 
 // Entities lists the record types clients may sync. habit, checkin, focus
 // and countdown are the efficiency module (schema 8); attachment is task
-// file attachments (schema 9).
+// file attachments (schema 9); worklog is dated work log entries (schema 10).
 var Entities = map[string]bool{
 	"list": true, "task": true, "checklist": true, "filter": true, "section": true,
 	"habit": true, "checkin": true, "focus": true, "countdown": true,
-	"attachment": true,
+	"attachment": true, "worklog": true,
 }
+
+// EntityNames returns the names in Entities, sorted.
+func EntityNames() []string { return slices.Sorted(maps.Keys(Entities)) }
 
 type Store struct {
 	db  *sql.DB

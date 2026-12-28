@@ -103,6 +103,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, opt Options) http.Handler
 	mux.HandleFunc("GET /v1/me", s.authed(s.me))
 	mux.HandleFunc("DELETE /v1/me", s.authed(s.deleteMe))
 	mux.HandleFunc("POST /v1/sync", s.authed(s.sync))
+	mux.HandleFunc("GET /v1/sync/entities", s.authed(s.syncEntities))
 	mux.HandleFunc("POST /v1/ai/chat", s.authed(s.aiChat))
 	mux.HandleFunc("GET /v1/ai/status", s.authed(s.aiStatus))
 	mux.HandleFunc("GET /v1/attachments/status", s.authed(s.attachmentStatus))
@@ -339,6 +340,13 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// syncEntities lists the record types /v1/sync takes. A record of any other
+// type gets its whole request rejected, so clients ask here before pushing a
+// type an older server may not know (one without this route answers 404).
+func (s *Server) syncEntities(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string][]string{"entities": store.EntityNames()})
 }
 
 func validateChange(c store.Change) string {
