@@ -409,6 +409,31 @@ func NewTaskAttachment(id string) TaskAttachment {
 	return TaskAttachment{ID: id, MimeType: "application/octet-stream", Dirty: true}
 }
 
+// WorkLog is a dated line of what was done (工作记录, `work_logs`, schema
+// 10): progress on a task that isn't finished yet, or, without a task,
+// anything else worth remembering about the day. It outlives its task:
+// TaskID may point at one that is gone. Comparable with `==`.
+type WorkLog struct {
+	ID string `json:"id"`
+	// Day is the day it is about, which needn't be the day it was written.
+	Day     Day    `json:"day"`
+	Content string `json:"content"`
+	// TaskID is the task it is progress on; None for one that stands on its
+	// own.
+	TaskID Opt[string] `json:"taskId,omitzero"`
+
+	CreatedAt     int64      `json:"createdAt"`
+	UpdatedAt     int64      `json:"updatedAt"`
+	DeletedAt     Opt[int64] `json:"deletedAt,omitzero"`
+	ServerVersion int64      `json:"serverVersion"`
+	Dirty         bool       `json:"dirty"`
+}
+
+// NewWorkLog returns a work log with Swift's defaults.
+func NewWorkLog(id string) WorkLog {
+	return WorkLog{ID: id, Day: NewDay(2000, 1, 1), Dirty: true}
+}
+
 // decodeJSONInt reads a JSON number as Swift's JSONDecoder reads an Int:
 // an integer, or a number with a fraction or exponent that is a whole
 // number in range (45.0, 1e2). ok is false for null, which

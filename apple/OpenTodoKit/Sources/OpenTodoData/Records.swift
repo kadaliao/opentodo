@@ -34,6 +34,7 @@ enum SyncedTable: String, CaseIterable {
     case checkins = "habit_checkins"
     case focus = "focus_sessions"
     case countdowns = "countdowns"
+    case workLogs = "work_logs"
 
     /// The record type name on the wire (`Entity`).
     var entity: String {
@@ -48,6 +49,7 @@ enum SyncedTable: String, CaseIterable {
         case .checkins: Entity.checkin
         case .focus: Entity.focus
         case .countdowns: Entity.countdown
+        case .workLogs: Entity.worklog
         }
     }
 
@@ -79,6 +81,7 @@ enum SyncedTable: String, CaseIterable {
         case .checkins: return try fetch(HabitCheckin.self, \.wire)
         case .focus: return try fetch(FocusSession.self, \.wire)
         case .countdowns: return try fetch(Countdown.self, \.wire)
+        case .workLogs: return try fetch(WorkLog.self, \.wire)
         }
     }
 
@@ -95,6 +98,7 @@ enum SyncedTable: String, CaseIterable {
         case .checkins: try HabitCheckin(wire: r).upsert(db)
         case .focus: try FocusSession(wire: r).upsert(db)
         case .countdowns: try Countdown(wire: r).upsert(db)
+        case .workLogs: try WorkLog(wire: r).upsert(db)
         }
     }
 }
@@ -521,6 +525,35 @@ extension TaskAttachment {
             sha256: row[5], sortOrder: row[6], uploaded: row[7],
             createdAt: row[8], updatedAt: row[9], deletedAt: row[10], serverVersion: row[11], dirty: row[12]
         )
+    }
+}
+
+// MARK: - WorkLog
+
+extension WorkLog: FetchableRecord, PersistableRecord {
+    public static let databaseTableName = SyncedTable.workLogs.rawValue
+
+    public init(row: Row) {
+        let day: String = row["day"]
+        self.init(
+            id: row["id"],
+            day: Day(day) ?? Day(2000, 1, 1),
+            content: row["content"],
+            taskId: row["task_id"],
+            createdAt: row[SyncColumn.createdAt],
+            updatedAt: row[SyncColumn.updatedAt],
+            deletedAt: row[SyncColumn.deletedAt],
+            serverVersion: row[SyncColumn.serverVersion],
+            dirty: row[SyncColumn.dirty]
+        )
+    }
+
+    public func encode(to container: inout PersistenceContainer) {
+        container["id"] = id
+        container["day"] = day.key
+        container["content"] = content
+        container["task_id"] = taskId
+        encodeSync(createdAt, updatedAt, deletedAt, serverVersion, dirty, to: &container)
     }
 }
 

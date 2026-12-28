@@ -8,6 +8,7 @@
 //     review              回顾 over five weeks of finished tasks
 //     review:ai           回顾 with 让 AI 看看 answered: three observations,
 //                         three suggestions, the card
+//     review:log          回顾 with the 工作记录 editor open
 //
 // The demo data alone has a few days of finishing and two overdue tasks;
 // these routes add a history (`DemoData.seedHistory`) so the pace, the
@@ -21,7 +22,8 @@ import OpenTodoDomain
 
 extension DemoData {
     /// Five weeks of finished tasks (a few a day, at varied hours, some
-    /// late), two long overdue and one a month and more in 收集箱. Once.
+    /// late), two long overdue and one a month and more in 收集箱, and a
+    /// few work logs. Once.
     static func seedHistory(_ repo: TaskRepo, now: LocalDateTime) async throws {
         if try await repo.getTask("hist-0") != nil { return }
         let tz = repo.timeZone
@@ -61,6 +63,15 @@ extension DemoData {
         try await repo.addTask(id: "hist-passport", title: "预约换护照")
         let old = ms(LocalDateTime(now.day - 41, minute: 600))
         try await repo.updateTask("hist-passport") { $0.createdAt = old }
+        for (id, back, content, task) in [
+            ("hist-log-1", 0, "和设计对了两处改动，明天出新稿", nil),
+            ("hist-log-2", 0, "数据部分写完，还差结论", "report"),
+            ("hist-log-3", 1, "搭好大纲，找齐三个月的数据", "report"),
+            ("hist-log-4", 2, "排查线上登录偶发超时：\n连接池太小，已调大，观察两天", nil),
+            ("hist-log-5", 6, "和各组收了一轮素材", "report"),
+        ] as [(String, Int, String, String?)] {
+            try await repo.addWorkLog(day: now.day - back, content: content, taskId: task, id: id)
+        }
     }
 }
 
@@ -131,12 +142,13 @@ extension AssistantModel {
         plan(.today, shown: PlanRequests.plan)
     }
 
-    /// `review` / `review:ai`.
-    func runReviewDebug(ai: Bool) async {
+    /// `review` / `review:ai` / `review:log`.
+    func runReviewDebug(ai: Bool, log: Bool = false) async {
         guard let app else { return }
         try? await DemoData.seedHistory(app.repo, now: app.now)
         await waitForHistory()
         app.openReview()
+        if log { app.present.workLog = WorkLogRequest() }
         guard ai else { return }
         app.efficiency.start(app)
         let eff = app.efficiency

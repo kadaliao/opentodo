@@ -1,8 +1,8 @@
 // A task's details (task_detail.dart): the right column on macOS and iPad,
 // a pushed screen on iPhone. A grouped form like the system apps' info
 // screens: title, tags and notes; when (the date row opens the date
-// dialog); where and how (list, priority, pinned); the checklist. A task in
-// the trash is read-only and offers 恢复 / 永久删除.
+// dialog); where and how (list, priority, pinned); the checklist; the
+// progress written down (进度记录). A task in the trash is read-only and offers 恢复 / 永久删除.
 //
 // Title and notes save 0.4 s after typing stops and when the field is
 // left, as in the Flutter version; while a field has focus, changes from
@@ -131,6 +131,8 @@ private struct TaskDetailForm: View {
 
             ChecklistSection(taskId: task.id, readOnly: trashed, sorting: $sortingChecklist)
 
+            WorkLogsSection(taskId: task.id, readOnly: trashed)
+
             AttachmentsSection(taskId: task.id, readOnly: trashed)
 
             Section {
@@ -145,6 +147,7 @@ private struct TaskDetailForm: View {
         .onAppear {
             title = task.title
             notes = task.content
+            model.workLogs.start(model)
         }
         // Take changes made elsewhere unless the person is typing there.
         .onChange(of: task.title) { _, new in if focus != .title { title = new } }

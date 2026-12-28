@@ -24,6 +24,8 @@ public enum Entity {
     public static let countdown = "countdown"
     // Task attachments (schema 9).
     public static let attachment = "attachment"
+    // Work logs (schema 10).
+    public static let worklog = "worklog"
 }
 
 /// One record as it travels to and from the server.
@@ -465,6 +467,34 @@ extension TaskAttachment {
             sha256: r.string("sha256") ?? "",
             sortOrder: r.double("sortOrder"),
             uploaded: true,
+            createdAt: r.createdAt,
+            updatedAt: r.updatedAt,
+            deletedAt: r.deletedAt,
+            serverVersion: r.version,
+            dirty: false
+        )
+    }
+}
+
+// MARK: - Work logs (schema 10)
+
+extension WorkLog {
+    public var wire: WireRecord {
+        WireRecord(entity: Entity.worklog, id: id, updatedAt: updatedAt, deletedAt: deletedAt, data: [
+            ("day", .string(day.key)),
+            ("content", .string(content)),
+            ("taskId", JSONValue(taskId)),
+            ("createdAt", .int(createdAt)),
+        ])
+    }
+
+    /// A record without a readable day goes on the day it was written.
+    public init(wire r: WireRecord) {
+        self.init(
+            id: r.id,
+            day: r.day("day") ?? Day(Date(timeIntervalSince1970: Double(r.createdAt) / 1000)),
+            content: r.string("content") ?? "",
+            taskId: r.string("taskId"),
             createdAt: r.createdAt,
             updatedAt: r.updatedAt,
             deletedAt: r.deletedAt,

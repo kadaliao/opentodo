@@ -51,7 +51,7 @@ apple/
 ## 3. 数据和兼容（不能破坏的约定）
 
 - **数据库结构和 Flutter 版（drift，schema 7）完全一样**：表名、列名、类型、默认值都照 `app/lib/data/db.dart` 生成的结果（`task_lists`、`tasks`、`checklist_items`、`task_filters`、`list_sections`、`key_values`，列名是下划线小写）。正式版和 Flutter 版用同一个包名 `com.liaoxingyi.opentodo`，装上 Swift 版直接接着用原来的数据：数据库现在放在 App Group 容器里（应用和扩展共用，第 9 节），第一次启动时把 Flutter 版位置（macOS：`Application Support/com.liaoxingyi.opentodo/opentodo.sqlite`；iOS：`Library/Application Support/opentodo.sqlite`）的库复制进去，老文件留着；Swift 版第一次打开 Flutter 的库时还会在旁边留一份 `opentodo.sqlite.before-swift`。
-- 版本号继续用 `PRAGMA user_version`：7 及以前是 Flutter 版的迁移（Swift 版也要能从 1–6 升上来，照 `db.dart` 的 `onUpgrade`），8 起是 Swift 版加的（schema 8 效率模块，schema 9 任务附件；附件文件按内容哈希存在 App Group 容器里数据库旁的 `attachments/` 目录）。加表、加列的规矩和以前一样：版本加一、写迁移、不能删库重建。
+- 版本号继续用 `PRAGMA user_version`：7 及以前是 Flutter 版的迁移（Swift 版也要能从 1–6 升上来，照 `db.dart` 的 `onUpgrade`），8 起是 Swift 版加的（schema 8 效率模块，schema 9 任务附件，schema 10 工作记录；附件文件按内容哈希存在 App Group 容器里数据库旁的 `attachments/` 目录）。加表、加列的规矩和以前一样：版本加一、写迁移、不能删库重建。
 - **`key_values` 里的 JSON 格式也照旧**（设置、每个视图的分组和排序、日历和时间线的选项、稍后提醒、种子数据 ID），键名见 `app/lib/data/keys.dart`。读不出来或字段不认识时用默认值。
 - **同步的网络格式逐字段照 `app/lib/sync/codec.dart`**，读的一侧给默认值。同步引擎先应用拉回的记录、再标记推送成功。新加一种要同步的数据时，先部署服务端。
 - **调试版用另一个包名 `com.liaoxingyi.opentodo.dev`**，碰不到正式数据。测试和截图用的数据库放临时目录。
@@ -104,7 +104,7 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 |---|---|---|
 | 基础 | 完成 | 包和工程骨架、模型、`Day` 和日期工具、编译和截图脚本、应用图标 |
 | 领域层 | 完成 | `app/lib/domain` 全部移植，测试照搬；另加艾宾浩斯重复、年视图 / 多周 / 跨天条的排布、效率模块的逻辑 |
-| 数据和同步 | 完成 | 数据库（schema 9）、迁移、TaskRepo、EfficiencyRepo、附件存储与传输、本机设置、同步、钥匙串、提醒调度、AppServices；同步集成测试对着真实 Go 服务跑 |
+| 数据和同步 | 完成 | 数据库（schema 10）、迁移、TaskRepo、EfficiencyRepo、附件存储与传输、工作记录、本机设置、同步、钥匙串、提醒调度、AppServices；同步集成测试对着真实 Go 服务跑 |
 | 界面 | 完成 | 任务模块（侧栏、列表、快速添加、详情、菜单、多选和批量）、日期对话框、看板、时间线、日历、搜索和过滤器、效率模块、设置和账号，都接在真实数据上（第 7、8 节） |
 | 系统集成 | 完成 | App Group、小组件、菜单栏小窗、全局快捷键快速添加、分享扩展、快捷指令、Spotlight（第 9 节） |
 | AI 助手 | 0.6.0 发了指令和语音，0.7.0 发了推荐、复盘和系统入口；0.7.1 按钮改 fast 档，0.7.2 排今天改在本机，0.7.3 回答变短，0.7.4 修 iPhone 面板被挤出屏幕 | `OpenTodoAssistant`：模型客户端、工具、执行、确认、撤销、会话循环、没有窗口时跑一句（`BackgroundCommand`）、离线评测；界面：Mac 的 ⌘K 面板、全局快捷键浮窗、菜单栏麦克风和“下一步做什么”，iOS 标签栏上方的输入条和面板，设置 → AI 助手（第 10 节）。统计和计划：领域层 `Insights/`（完成统计、今日候选、空档、过期摊开、我有 N 分钟、本地猜清单），统计、日程、排今天、习惯打卡、习惯和倒数日的增改删、专注、改设置 8 个工具，评测 63 条；“帮我排一下”和“整理过期”0.7.2 起在本机按规则排（`DayPlan.swift`、`LocalPlan.swift`），不经模型；界面上的今日计划卡片、拆成子任务、回顾页、收集箱猜清单、周日回顾提醒（第 10 节“界面”）。系统入口：Siri / 快捷指令“用 OpenTodo 记一下”（后台跑完整的一轮）、控制中心 / 锁屏控件“和 OpenTodo 说”、今天小组件（中号、大号）的麦克风（第 9 节“AI 助手的系统入口”），真机还没试 |
@@ -181,6 +181,7 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
 | `model.taskList`（`TaskListState`） | 分组折叠、显示已完成、快速添加的焦点 |
 | `model.calendar`（`CalendarModel`） | 日历的模式、锚点、打开的任务、手机上的页面栈（`Calendar/CalendarWiring.swift` 接到数据） |
 | `model.efficiency`（`EfficiencyModel`） | 效率模块：上次用的模块、要打开的习惯 / 倒数日（`Efficiency/App/`） |
+| `model.workLogs`（`WorkLogsModel`） | 工作记录：任务详情和回顾第一次用到时才开始读，按任务取、增改删和撤销、服务端太旧时的提示；编辑器用 `model.present.workLog` 打开（`WorkLogs/`） |
 | `model.assistant`（`AssistantModel`） | AI 助手：会话、这几句的状态（在听 / 在想 / 待确认 / 在问 / 结果 / 出错）、语音、撤销、实现 `UIBridge`（`Assistant/`，第 10 节） |
 
 新功能照这个样子加自己的子模型，不往 `AppModel` 里塞字段，几个人同时加也不会改到同一处。
@@ -712,7 +713,7 @@ index.guess("买橙子")                                          // .list?.key 
 | `AssistantSettings.swift` | 设置 → AI 助手（Mac 一个标签页，iOS 设置里一行，面板的“打开 AI 设置”也到这里）：开关、服务（OpenTodo 服务器显示今天剩余次数 / 自定义地址、两档模型名、钥匙串里的密钥、折起来的额外参数）、确认门槛、识别语言（`OTVoiceLocale`）、“今日计划和回顾”（今日计划卡片、周日晚上的回顾提醒）、隐私说明 |
 | `AssistantBridge.swift` | `AssistantModel` 实现 `UIBridge` 的后四个：`startFocus` / `stopFocus` 用 `EfficiencyModel` 的计时器（和专注页的开始、停止一样；已经在专注时只改关联的任务）；`setModule`（专注没结束不让关专注，之后做设置页做的事）；`setTaskDefaults`。结果卡片上这一轮开始的专注有“停止专注”“打开专注”（`FocusStartedCard`），习惯、倒数日、清单、过滤器的行点了能打开（`openRecord`）。菜单栏的隐形模型同样能开始和停止专注（计时器是共用的），打开东西改走链接 |
 | `TodayPlanCard.swift` | “今天”顶上的今日计划卡片（和倒数日那一行同一处）：AI 总开关开着、设置里卡片开着、今天没关过（`LocalSettings.planCardClosed`，存在 key_values 的 `plan.closed`）才出现。本地算的那一行（`TodayPlanSummary`：今天到期的、今天以前过期的、`usualPace`）；“帮我排一下”和过期 ≥3 件时的“N 个过期 · 整理”：这两个不问模型，`model.assistant.plan(.today / .overdue, shown:)` 在本机排好，面板打开在建议卡片上；没登录又没配自己的服务时是“登录后可以让 AI 帮你排”（打开账号设置，之后的追问要用模型）。`PlanRequests` 里是面板上显示的话，拆成子任务、我有 N 分钟还有发给模型的话 |
-| `../Review/` | 回顾页。`ReviewModel.swift`：`ReviewSummary`（`taskStats`、`focusSummary`、`habitsCompletion` 算出来的数字和说明，“一直拖着的”，`aiRequest` 是“让 AI 看看”发出的话：只有汇总数字和清单名，没有任务标题）。`ReviewScreen.swift`：本周 / 上周 / 本月，数字卡片（手机一行两张），Swift Charts 画每天完成、按清单（前 6 个，清单颜色）、一天里的钟点（类别轴，最多的那个钟点深色），拖着的任务每行“改到今天 / 清日期 / 删除”，最下面“让 AI 看看”；“已完成”顶上的 `ReviewEntryRow`。`ReviewDebug.swift`：调试路由的历史数据和剧本 |
+| `../Review/` | 回顾页。`ReviewModel.swift`：`ReviewSummary`（`taskStats`、`focusSummary`、`habitsCompletion` 算出来的数字和说明，“一直拖着的”，`aiRequest` 是“让 AI 看看”发出的话：只有汇总数字和清单名，没有任务标题和工作记录）。`ReviewScreen.swift`：本周 / 上周 / 本月 / 上月，数字卡片（手机一行两张），工作记录（`WorkLogs/WorkLogViews.swift` 的 `ReviewWorkLogs`：按天列出记录和当天完成的任务，“记一条”，“复制为文字”用领域层的 `workDaysText` 拼 Markdown），Swift Charts 画每天完成、按清单（前 6 个，清单颜色）、一天里的钟点（类别轴，最多的那个钟点深色），拖着的任务每行“改到今天 / 清日期 / 删除”，最下面“让 AI 看看”；“已完成”顶上的 `ReviewEntryRow`。`ReviewDebug.swift`：调试路由的历史数据和剧本 |
 | `../Tasks/QuickAddGuess.swift` | 收集箱快速添加猜清单：`AppModel.listGuess`（`ListGuessIndex`，第一个要猜的输入框出现时在后台建，之后每份新快照过 0.8 秒重建，`listGuessVersion` 加一，开着的输入框跟着重猜）；`QuickAddGuess.make` 决定猜不猜（加到收集箱的输入框才猜，包括“今天”里那个；写了 `#` 或 `~` 不猜）；行尾淡淡的“→ 购物 #家”（Mac 带 Tab 提示），Mac 按 Tab、iOS 点一下采用：清单记在输入框上，回车时当目标清单，加到别的清单后提示“已添加到“购物””；标签写进这一行 |
 | `System/AssistantFloatingPanel.swift` | Mac 全局浮窗（`AssistantPanelController`）：非激活的 `NSPanel`，在鼠标所在屏幕上方，长高时顶边不动。快捷键轻按 → 指令条（再按收起）；按住 → 浮出并开始听，松开发送；菜单栏麦克风 → 听，说完自动发送。结束后鼠标移开 4 秒淡出，鼠标回来就停住；Esc 先取消正在听 / 拒绝确认，再按关掉；什么都没问就点别处，直接收起 |
 
@@ -729,7 +730,7 @@ index.guess("买橙子")                                          // .list?.key 
 - 新建任务的改动标记带时间（“明天, 下午3:00”），和修改的标记一样用 `fullDueLabel`。
 - 调试剧本的回答从这一轮工具真正返回的结果拼出来（`ScriptedLLMClient.toolErrors` / `doneCount`），日期只用“明天”“后天”这种哪天截图都一样的说法；`AssistantModelTests` 检查回答、改动行和数据对得上。
 
-调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`single`（只在收集箱建了一个任务，卡片很短；接着打字再建一个）、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）、`plan`（“今天”和今日计划卡片）、`planned`（点了“帮我排一下”的建议卡片，和应用里一样本机排的）。另有 `review`（回顾）、`review:ai`（“让 AI 看看”回来的最多三行“问题：怎么做”和建议卡片）、`quickadd:guess`（收集箱里打了“买牛奶”，行尾“→ 购物”；手机上打开添加任务的弹窗）。这几个先往演示数据里加五周的完成记录、两件过期很久的、一件在收集箱放了 41 天的（`DemoData.seedHistory`），剧本的话从屏幕上同一份数字拼出来。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
+调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`single`（只在收集箱建了一个任务，卡片很短；接着打字再建一个）、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）、`plan`（“今天”和今日计划卡片）、`planned`（点了“帮我排一下”的建议卡片，和应用里一样本机排的）。另有 `review`（回顾）、`review:log`（回顾上打开工作记录的编辑器）、`review:ai`（“让 AI 看看”回来的最多三行“问题：怎么做”和建议卡片）、`quickadd:guess`（收集箱里打了“买牛奶”，行尾“→ 购物”；手机上打开添加任务的弹窗）。这几个先往演示数据里加五周的完成记录、两件过期很久的、一件在收集箱放了 41 天的、五条工作记录（`DemoData.seedHistory`），剧本的话从屏幕上同一份数字拼出来。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
 
 ```sh
 OT_TIME=10:30 apple/scripts/shot.sh macos assistant:result apple/.shots/mac-result.png      # 要屏幕录制权限，屏幕不能锁

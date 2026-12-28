@@ -351,3 +351,89 @@ func seedDemoEfficiency(ctx context.Context, repo *data.EfficiencyRepo, t domain
 	}
 	return repo.InsertAll(ctx, habits, cs, sessions, countdowns)
 }
+
+// seedDemoHistory is DemoData.seedHistory (Review/ReviewDebug.swift): five
+// weeks of finished tasks (a few a day, at varied hours, some late), two
+// long overdue and one a month and more in 收集箱, and a few work logs, for
+// 回顾's screenshots. Once.
+func seedDemoHistory(ctx context.Context, repo *data.TaskRepo, now time.Time) error {
+	if got, err := repo.GetTask(ctx, "hist-0"); err != nil || got.OK {
+		return err
+	}
+	loc := repo.Location()
+	today := domain.DayIn(now, loc)
+	ms := func(t domain.LocalDateTime) int64 { return t.Time(loc).UnixMilli() }
+	titles := [][2]string{
+		{"回复供应商的报价", "work"}, {"整理周会纪要", "work"}, {"更新项目排期", "work"}, {"改需求文档", "work"},
+		{"面试一位前端候选人", "work"}, {"核对发票", "work"}, {"买菜", "life"}, {"交水电费", "life"},
+		{"洗车", "life"}, {"给妈妈打电话", "life"}, {"跑步 5 公里", "fitness"}, {"拉伸 20 分钟", "fitness"},
+		{"读两章书", "reading"}, {"买猫粮", "shopping"}, {"退掉不合适的鞋", "shopping"},
+		{"买洗衣液", "shopping"}, {"买抽纸", "shopping"}, {"买水果", "shopping"}, {"买酸奶", "shopping"},
+		{"买苹果和香蕉", "shopping"}, {"买洗发水", "shopping"}, {"买一箱牛奶", "shopping"},
+	}
+	hours := []int{9, 10, 11, 14, 15, 16, 17, 20, 21, 10, 15, 16}
+	n := 0
+	for back := 1; back <= 35; back++ {
+		day := today.AddDays(-back)
+		count := (back*7 + 3) % 5
+		if day.Weekday() < 6 {
+			count += 2
+		}
+		for i := range count {
+			t := titles[(back*3+i)%len(titles)]
+			id := fmt.Sprintf("hist-%d", n)
+			n++
+			// Some were due a day before they got done.
+			due := domain.None[domain.Day]()
+			if i%3 == 0 {
+				due = domain.Some(day)
+				if n%4 == 0 {
+					due = domain.Some(day.AddDays(-1))
+				}
+			}
+			if _, err := repo.AddTask(ctx, data.AddTaskArgs{ID: domain.Some(id), Title: t[0], ListID: t[1], DueDate: due}); err != nil {
+				return err
+			}
+			err := repo.UpdateTask(ctx, id, func(task *domain.Task) {
+				task.CreatedAt = ms(day.AddDays(-(i % 4)).AtMinute(9 * 60))
+				task.Status = domain.TaskStatusDone
+				task.CompletedAt = domain.Some(ms(day.AtMinute(hours[(back+i*5)%len(hours)]*60 + (i*13)%60)))
+			})
+			if err != nil {
+				return err
+			}
+		}
+	}
+	for _, a := range []data.AddTaskArgs{
+		{ID: domain.Some("hist-closet"), Title: "整理家里的旧衣服", ListID: "life", DueDate: domain.Some(today.AddDays(-12))},
+		{ID: domain.Some("hist-tax"), Title: "申报个税专项扣除", ListID: "work", DueDate: domain.Some(today.AddDays(-9))},
+		{ID: domain.Some("hist-passport"), Title: "预约换护照"},
+	} {
+		if _, err := repo.AddTask(ctx, a); err != nil {
+			return err
+		}
+	}
+	err := repo.UpdateTask(ctx, "hist-passport", func(task *domain.Task) { task.CreatedAt = ms(today.AddDays(-41).AtMinute(600)) })
+	if err != nil {
+		return err
+	}
+	for i, l := range []struct {
+		back          int
+		content, task string
+	}{
+		{0, "和设计对了两处改动，明天出新稿", ""},
+		{0, "数据部分写完，还差结论", "report"},
+		{1, "搭好大纲，找齐三个月的数据", "report"},
+		{2, "排查线上登录偶发超时：\n连接池太小，已调大，观察两天", ""},
+		{6, "和各组收了一轮素材", "report"},
+	} {
+		a := data.AddWorkLogArgs{ID: domain.Some(fmt.Sprintf("hist-log-%d", i+1)), Day: today.AddDays(-l.back), Content: l.content}
+		if l.task != "" {
+			a.TaskID = domain.Some(l.task)
+		}
+		if _, err := repo.AddWorkLog(ctx, a); err != nil {
+			return err
+		}
+	}
+	return nil
+}

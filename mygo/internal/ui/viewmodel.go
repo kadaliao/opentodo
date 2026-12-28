@@ -295,6 +295,8 @@ type TaskDetail struct {
 	Attachments      []AttachmentItem
 	AttachmentNotice string
 	AttachmentLimit  int
+	// WorkLogs are the task's work logs, newest day first.
+	WorkLogs []WorkLogItem
 	// Created is the line at the foot (创建于 11月30日 上午10:30).
 	Created string
 	// ListID is the task's list ("inbox" for 收集箱).

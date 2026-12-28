@@ -16,6 +16,7 @@ package app
 //	habits | focus | countdowns | matrix [:<page>]
 //	search:<text>            the search results for the text
 //	assistant                the AI assistant's panel
+//	review[:log]             回顾 over five weeks of finished tasks (seedDemoHistory); with the 工作记录 editor open
 //	settings[:<tab>]         设置 on a tab: general, tasks, notifications, assistant, account, about
 
 import (
@@ -109,6 +110,16 @@ func (l *Live) openRoute(route string) {
 		if l.ai != nil {
 			l.ai.shown.Set(true)
 		}
+	case "review":
+		if l.ai == nil {
+			return
+		}
+		l.write(func(ctx context.Context) error { return seedDemoHistory(ctx, l.repo, l.opts.Now()) }, func() {
+			l.ai.review.open()
+			if arg == "log" && l.actions != nil && l.actions.AddWorkLog != nil {
+				l.actions.AddWorkLog("")
+			}
+		})
 	case "settings":
 		if a := l.actions; a != nil && a.Settings != nil {
 			a.Settings(arg)

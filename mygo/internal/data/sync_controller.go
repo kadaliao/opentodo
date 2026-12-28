@@ -89,6 +89,9 @@ type SyncState struct {
 	PendingChanges int
 	// Progress is, while a pass runs, what it has pushed and pulled so far.
 	Progress domain.Opt[SyncReport]
+	// WorkLogsUnsupported: work logs are waiting that the server is too old
+	// to take; they stay on this device until it's upgraded.
+	WorkLogsUnsupported bool
 }
 
 // Clock is how the controller tells the time and waits. SystemClock is the
@@ -311,6 +314,7 @@ func (c *SyncController) SignIn(ctx context.Context, serverURL, email, password 
 		return err
 	}
 	c.engine.SetAttachmentsSupported(account.ServerURL, domain.None[bool]())
+	c.engine.ForgetWorkLogsSupport(account.ServerURL)
 	c.mu.Lock()
 	c.state.Account = domain.Some(account)
 	onChange := c.onAccountChange
@@ -335,6 +339,7 @@ func (c *SyncController) SignOut(ctx context.Context) {
 	c.end()
 	if a, ok := account.Get(); ok {
 		c.engine.SetAttachmentsSupported(a.ServerURL, domain.None[bool]())
+		c.engine.ForgetWorkLogsSupport(a.ServerURL)
 		AuthAPI{Client: c.client}.SignOut(ctx, a)
 	}
 	err := ClearLocalData(ctx, c.db, c.tokens)
@@ -512,6 +517,7 @@ func (c *SyncController) syncNow(ctx context.Context) {
 		}
 	case err == nil:
 		c.state.Status = SyncStatus{Phase: SyncPhaseIdle, LastSyncedAt: domain.Some(c.clock.Now().UnixMilli())}
+		c.state.WorkLogsUnsupported = c.engine.WorkLogsSupported(c.state.Account.V.ServerURL) == domain.Some(false)
 	default:
 		// A request made while it ran is dropped with it, as in Swift.
 		c.requested = false
@@ -593,6 +599,7 @@ func (c *SyncController) end() {
 	dirty := c.stopSchedulingLocked()
 	c.requested = false
 	c.state.Status = SyncStatus{Phase: SyncPhaseSignedOut}
+	c.state.WorkLogsUnsupported = false
 	c.mu.Unlock()
 	if dirty != nil {
 		dirty()

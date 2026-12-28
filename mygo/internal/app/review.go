@@ -22,7 +22,8 @@ import (
 )
 
 // The ranges 回顾 offers (ReviewPeriod).
-var reviewPeriods = []domain.StatsPeriod{domain.StatsPeriodThisWeek, domain.StatsPeriodLastWeek, domain.StatsPeriodThisMonth}
+var reviewPeriods = []domain.StatsPeriod{domain.StatsPeriodThisWeek, domain.StatsPeriodLastWeek, domain.StatsPeriodThisMonth,
+	domain.StatsPeriodLastMonth}
 
 // review is 回顾's state.
 type review struct {
@@ -108,11 +109,16 @@ func summaryOf(period domain.StatsPeriod, tasks []domain.Task, lists map[string]
 	return s
 }
 
+// unit is 周 / 月: what the stretches it's compared with are called.
 func (s reviewSummary) unit() string {
-	if s.period == domain.StatsPeriodThisMonth {
+	if s.isMonth() {
 		return "月"
 	}
 	return "周"
+}
+
+func (s reviewSummary) isMonth() bool {
+	return s.period == domain.StatsPeriodThisMonth || s.period == domain.StatsPeriodLastMonth
 }
 
 // rangeLabel is 12月1日 – 12月7日.
@@ -129,8 +135,11 @@ func (s reviewSummary) completedNote() string {
 	}
 	diff := s.stats.Completed - s.stats.Previous[0].Completed
 	before := "上周"
-	if s.period == domain.StatsPeriodThisMonth {
+	switch s.period {
+	case domain.StatsPeriodThisMonth:
 		before = "上月"
+	case domain.StatsPeriodLastMonth:
+		before = "前一个月"
 	}
 	var compared string
 	switch {
@@ -274,7 +283,7 @@ func (r *review) view() ui.ReviewView {
 	s := r.summary()
 	d := r.l.derived.Get()
 	today := r.l.now.Get().Day()
-	v := ui.ReviewView{RangeLabel: s.rangeLabel(), Month: s.period == domain.StatsPeriodThisMonth}
+	v := ui.ReviewView{RangeLabel: s.rangeLabel(), Month: s.isMonth()}
 	for _, p := range reviewPeriods {
 		v.Periods = append(v.Periods, ui.Choice{ID: string(p), Title: p.Label(), Checked: p == s.period})
 	}

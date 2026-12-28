@@ -175,6 +175,7 @@
 | `POST /v1/auth/logout`、`GET /v1/me` | 需要 `Authorization: Bearer <令牌>` |
 | `DELETE /v1/me` | 需要登录。删除账号：在一个事务里删掉这个用户的同步记录、AI 用量、附件元数据、所有会话和账号本身，并删除磁盘上的附件文件，回 204；之后它的令牌一律 401，同一个邮箱可以重新注册（全新的空账号） |
 | `POST /v1/sync` | 推拉合一：请求带 `cursor` 和本地改动，响应带被接受的改动、新改动、新 `cursor` 和 `hasMore` |
+| `GET /v1/sync/entities` | 需要登录。返回 `{"entities": [...]}`，这个服务端接受的记录类型（按名字排序）；客户端推新加的类型之前先问它。没有这个接口的旧服务端回 404 |
 
 - 每个用户有自己的递增版本号。服务器每存一条改动就给它一个新版本号；客户端记住看到的最大版本号（`cursor`），下次只拉更新的。一页最多 500 条，`hasMore` 为真就接着拉。
 - 冲突按整行“`updatedAt` 新者胜”。推上来的改动比服务器上的旧时，服务器不存，并把服务器上的版本发回去，客户端用它覆盖本地。
@@ -182,7 +183,7 @@
 - 推送期间本地又改过的行，`updatedAt` 已经变了，不会被误标为已同步，下次再推。
 - 删除靠 `deletedAt` 删除标记传播；服务器确认后，客户端把已同步的删除标记物理删掉。
 - 已知限制：用设备时钟比较新旧，设备时间不准时可能误判；以后改成混合逻辑时钟（HLC）。
-- 记录类型：`list`、`task`、`checklist`、`filter`、`section`，Swift 版的效率模块加了 `habit`、`checkin`、`focus`、`countdown`（schema 8），任务附件加了 `attachment`（schema 9）。服务端 `store.Entities` 是白名单，推上来不认识的类型整个请求被拒，所以加新类型要先部署服务端。客户端拉到不认识的类型会跳过，但 `cursor` 照样往前走，升级以后就再也拉不到那些记录了；所以加新类型的那次表结构迁移把 `sync.cursor` 归零，升级后从头拉一遍（v5 加过滤器、v6 加分组、v8 加效率模块、v9 加附件时都这样做了）。
+- 记录类型：`list`、`task`、`checklist`、`filter`、`section`，Swift 版的效率模块加了 `habit`、`checkin`、`focus`、`countdown`（schema 8），任务附件加了 `attachment`（schema 9），工作记录加了 `worklog`（schema 10）。服务端 `store.Entities` 是白名单，推上来不认识的类型整个请求被拒，所以加新类型要先部署服务端。客户端拉到不认识的类型会跳过，但 `cursor` 照样往前走，升级以后就再也拉不到那些记录了；所以加新类型的那次表结构迁移把 `sync.cursor` 归零，升级后从头拉一遍（v5 加过滤器、v6 加分组、v8 加效率模块、v9 加附件、v10 加工作记录时都这样做了）。
 
 Swift 客户端的同步在 `apple/OpenTodoKit/Sources/OpenTodoData/`：`Codec.swift`（逐字段照 `codec.dart`）、`SyncEngine.swift`、`Account.swift`，调度是 `SyncController.swift`；登录令牌存系统钥匙串。Flutter 客户端在 `app/lib/sync/`：`codec.dart`（逐字段的网络格式，旧客户端能读新字段）、`sync_engine.dart`（一次同步）、`account.dart`（登录接口和错误文案）；调度在 `app/lib/state/sync_providers.dart`。账号、令牌和同步进度存在本地的 `KeyValues` 表里，不参与同步。
 
@@ -263,3 +264,12 @@ AI 助手的多轮对话和工具调用都在客户端跑（最新的数据在�
 - **运维与安全说明**：
   - 附件目录（`/var/lib/opentodo/attachments/`）**不在**现有的 SQLite 每日备份（`VACUUM INTO`）内，需要单独备份。
   - 服务器上的附件文件**没有**端到端加密。
+
+## 工作记录
+
+一条记录是哪一天（`day`，`2026-12-28` 这样的文字）、一段纯文本（`content`）和可以没有的任务（`taskId`），一天可以有好几条。作为 `worklog` 记录走 `POST /v1/sync`，没有自己的接口。
+
+- **客户端（Swift 版与 MyGo 版，schema 10）**：本机的 `work_logs` 表，迁移可重复执行并把 `sync.cursor` 归零。Flutter 版不认识这个类型，拉到时跳过。
+- **先部署服务端，再发客户端**。万一客户端先更新了：有记录要推时先问 `GET /v1/sync/entities`，回 404/405/501 或列表里没有 `worklog`，这次就不推工作记录，别的照常同步，并在列出记录的地方提示升级服务端。“支持”问到一次就记住（重新登录或退出时忘掉）；“不支持”下次同步再问，所以服务端升级以后不用重启客户端，留在本机的记录会自己推上去。
+- **和任务的关系**：任务进垃圾桶、永久删除，记录都保留（回顾要看的是那天做过什么）；永久删除以后只剩内容，任务标题没有了。重复任务完成时原任务移到下一次，记录跟着原任务，不复制到留下的那份已完成任务上。
+- **回顾和“复制为文字”**：按天合起来的规则和拼 Markdown 的函数都在领域层（`WorkLogs.swift`、`work_logs.go`），只在本机算，复制到剪贴板。“让 AI 看看”照旧只发汇总数字，不带工作记录的内容。

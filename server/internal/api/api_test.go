@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"opentodo/server/internal/api"
@@ -327,6 +328,49 @@ func TestEfficiencyRecordsSync(t *testing.T) {
 			t.Errorf("%s/%s did not arrive", c.Entity, c.ID)
 		}
 	}
+}
+
+func TestWorkLogsSyncAndEntitiesAreListed(t *testing.T) {
+	srv := newServer(t)
+	phone := register(t, srv, "me@example.com")
+	mac := login(t, srv, "me@example.com")
+
+	var res struct {
+		Entities []string `json:"entities"`
+	}
+	if code := phone.do("GET", "/v1/sync/entities", nil, &res); code != 200 {
+		t.Fatalf("entities: got %d, want 200", code)
+	}
+	if !slices.IsSorted(res.Entities) || len(res.Entities) != len(store.Entities) {
+		t.Errorf("entities = %v, want all %d of store.Entities, sorted", res.Entities, len(store.Entities))
+	}
+	if !slices.Contains(res.Entities, "worklog") || !slices.Contains(res.Entities, "task") {
+		t.Errorf("entities = %v, want worklog and task among them", res.Entities)
+	}
+	anon := &client{t: t, base: srv.URL}
+	if code := anon.do("GET", "/v1/sync/entities", nil, nil); code != 401 {
+		t.Errorf("entities without a token: got %d, want 401", code)
+	}
+
+	// Every listed type is one /v1/sync takes.
+	var sent []change
+	for i, entity := range res.Entities {
+		sent = append(sent, change{Entity: entity, ID: entity + "-1", UpdatedAt: int64(100 + i), Data: json.RawMessage(`{}`)})
+	}
+	if got := phone.sync(0, sent...); len(got.Accepted) != len(sent) {
+		t.Fatalf("accepted %d of %d", len(got.Accepted), len(sent))
+	}
+	log := change{Entity: "worklog", ID: "w1", UpdatedAt: 500, Data: json.RawMessage(`{"day":"2026-12-28","content":"联调","taskId":null}`)}
+	phone.sync(0, log)
+	for _, r := range mac.sync(0).Changes {
+		if r.Entity == "worklog" && r.ID == "w1" {
+			if string(r.Data) != string(log.Data) {
+				t.Errorf("worklog data = %s, want %s", r.Data, log.Data)
+			}
+			return
+		}
+	}
+	t.Error("the work log did not arrive")
 }
 
 func TestSignInAttemptsAreLimited(t *testing.T) {

@@ -87,7 +87,8 @@
 //                              (Assistant/AssistantDebug.swift)
 //     quickadd:guess           收集箱 with 买牛奶 typed and its guess → 购物
 //                              (Tasks/QuickAddGuess.swift, Review/ReviewDebug.swift)
-//     review[:ai]              回顾; with ai, 让 AI 看看 answered by a script
+//     review[:<state>]         回顾; with ai, 让 AI 看看 answered by a script;
+//                              with log, the 工作记录 editor open
 //                              (Review/ReviewScreen.swift, Assistant/AssistantDebug.swift)
 //     selftest:<name>          runs a check on the real services and quits
 //                              (Settings/ServicesSelfTest.swift)
@@ -305,6 +306,7 @@ public enum DebugRoute: Sendable, Hashable {
         case ("assistant", let a?) where AssistantDebugState(rawValue: a) != nil: self = .assistant(a)
         case ("review", nil): self = .review(nil)
         case ("review", "ai"): self = .review("ai")
+        case ("review", "log"): self = .review("log")
         case ("quickadd", "guess"): self = .quickAdd("guess")
         case ("selftest", let a?) where !a.isEmpty: self = .selftest(a)
         case ("notify", let a?) where !a.isEmpty: self = .notify(a)

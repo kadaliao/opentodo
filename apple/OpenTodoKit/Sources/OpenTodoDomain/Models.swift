@@ -366,3 +366,44 @@ public struct TaskAttachment: Sendable, Hashable, Codable, Identifiable {
         self.dirty = dirty
     }
 }
+
+/// A dated line of what was done (工作记录, `work_logs`, schema 10): progress
+/// on a task that isn't finished yet, or, without a task, anything else
+/// worth remembering about the day. It outlives its task: `taskId` may
+/// point at one that is gone.
+public struct WorkLog: Sendable, Hashable, Codable, Identifiable {
+    public var id: String
+    /// The day it is about, which needn't be the day it was written.
+    public var day: Day
+    public var content: String
+    /// The task it is progress on; nil for one that stands on its own.
+    public var taskId: String?
+
+    public var createdAt: Int
+    public var updatedAt: Int
+    public var deletedAt: Int?
+    public var serverVersion: Int
+    public var dirty: Bool
+
+    public init(
+        id: String,
+        day: Day = Day(2000, 1, 1),
+        content: String = "",
+        taskId: String? = nil,
+        createdAt: Int = 0,
+        updatedAt: Int = 0,
+        deletedAt: Int? = nil,
+        serverVersion: Int = 0,
+        dirty: Bool = true
+    ) {
+        self.id = id
+        self.day = day
+        self.content = content
+        self.taskId = taskId
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+        self.serverVersion = serverVersion
+        self.dirty = dirty
+    }
+}

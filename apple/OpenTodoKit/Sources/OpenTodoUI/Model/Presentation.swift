@@ -103,6 +103,19 @@ public struct FilterEditorRequest: Identifiable {
     public init(filter: TaskFilter? = nil) { self.filter = filter }
 }
 
+/// The work log editor: a new entry (as progress on `taskId`, or on its
+/// own), or this one.
+public struct WorkLogRequest: Identifiable {
+    public let id = UUID()
+    public var log: WorkLog?
+    public var taskId: String?
+
+    public init(log: WorkLog? = nil, taskId: String? = nil) {
+        self.log = log
+        self.taskId = taskId
+    }
+}
+
 /// iOS: the AI assistant's sheet. `typing`: opened to type (keyboard up,
 /// full height); else to show what listening sent (half height).
 public struct AssistantSheetRequest: Identifiable {
@@ -120,6 +133,7 @@ public final class Presentation {
     public var schedule: ScheduleRequest?
     public var batchDay: BatchDayRequest?
     public var filterEditor: FilterEditorRequest?
+    public var workLog: WorkLogRequest?
     /// iOS: the settings sheet (macOS has a Settings window).
     public var settings = false
     /// iPhone: the quick-add sheet.

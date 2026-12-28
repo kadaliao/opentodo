@@ -344,7 +344,7 @@ struct AssistantDebugPresenter: ViewModifier {
                 .task(id: model.loaded) {
                     guard model.loaded else { return }
                     try? await Task.sleep(for: .milliseconds(300))
-                    await model.assistant.runReviewDebug(ai: review == "ai")
+                    await model.assistant.runReviewDebug(ai: review == "ai", log: review == "log")
                 }
         } else if let state {
             content
