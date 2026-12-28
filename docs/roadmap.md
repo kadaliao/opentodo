@@ -95,5 +95,6 @@
 - [x] 回顾页（本周 / 上周 / 本月，数字在本机算）、“让 AI 看看”、周日回顾提醒
 - [x] Siri / 快捷指令“用 OpenTodo 记一下”（后台跑完、念结果）、控制中心 / 锁屏控件、今天小组件的麦克风
 - [x] 回答越短越好；离线评测（`apple/scripts/ai-eval.sh`）
+- [x] 外部 agent 经 MCP 读写任务：macOS、Windows、Linux，应用开着时可用，默认关、默认只读（Swift 版、MyGo 版，见 [mcp.md](mcp.md)）
 - [ ] 真机上试 Siri、控制中心控件、小组件麦克风
 - [ ] 设置里看最近几十轮 AI 做了什么

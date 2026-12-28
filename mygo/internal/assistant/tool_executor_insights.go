@@ -517,7 +517,10 @@ func (e *toolExecutor) planDay(a domain.JSONValue) (toolOutcome, error) {
 		f = append(f, domain.JSONField("fits_"+strconv.Itoa(m)+"_minutes", domain.JSONArray(rows(fits)...)))
 		f = append(f, domain.JSONField("fits_note", domain.JSONString("没写时长的任务按 30 分钟算")))
 	}
-	f = append(f, domain.JSONField("note", domain.JSONString("这些是本机算好的素材，不是改动。要排今天或整理过期，用 plan_day 带 propose，应用会直接给出建议卡片，不要自己用 suggest_changes 另排。")))
+	if !e.external {
+		// The card is the app's: an agent outside has none to show.
+		f = append(f, domain.JSONField("note", domain.JSONString("这些是本机算好的素材，不是改动。要排今天或整理过期，用 plan_day 带 propose，应用会直接给出建议卡片，不要自己用 suggest_changes 另排。")))
+	}
 	label := "计划 · 今天 " + strconv.Itoa(dueToday) + " 件，过期 " + strconv.Itoa(overdue) + " 件"
 	if p, ok := pace.Get(); ok {
 		label += "，平时 " + p.Label()

@@ -9,7 +9,8 @@
 //
 // Without a `sync` there is no 账号, without `reminders` the notification
 // row reads "never asked". 关于 has 软件更新 on a Mac build that updates
-// itself (SoftwareUpdates.swift).
+// itself (SoftwareUpdates.swift). AI 助手 on macOS ends with 外部 agent（MCP）
+// (System/MCPSettings.swift).
 
 import OpenTodoData
 import OpenTodoDomain
@@ -95,7 +96,16 @@ public struct OpenTodoSettingsView: View {
         case .notifications: pane { notifications }
         case .focus: pane { focus }
         case .quickAdd: IntegrationSettingsPane().frame(width: 520 * s)
-        case .assistant: pane { AssistantSettingsSections(sync: sync, settings: settings, reminders: reminders) }
+        case .assistant:
+            // The longest: it scrolls where the screen is too low for it.
+            FitOrScroll(limit: (NSScreen.main?.visibleFrame.height ?? 800) - 120) {
+                Form {
+                    AssistantSettingsSections(sync: sync, settings: settings, reminders: reminders)
+                    if let mcp = SystemServices.shared.mcp { MCPSettingsSection(service: mcp) }
+                }
+                .formStyle(.grouped)
+            }
+            .frame(width: 520 * s)
         case .account:
             if let sync { AccountPane(sync: sync, attachments: attachments).frame(width: 520 * s, height: 420 * s) }
         case .about:
@@ -184,3 +194,20 @@ public struct OpenTodoSettingsView: View {
         FocusSettingsSection(settings: settings.focusSettings) { settings.setFocusSettings($0) }
     }
 }
+
+#if os(macOS)
+/// As tall as its content, or `limit` high for the content to scroll in.
+private struct FitOrScroll: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let ideal = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: ideal.width, height: min(ideal.height, limit))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+#endif

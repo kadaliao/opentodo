@@ -71,7 +71,7 @@ apple/
 - 深色模式、动态字体、VoiceOver 标签要正常。强调色是 `#14A38B`（Assets 里的 AccentColor），优先级颜色照 `app/lib/ui/theme.dart`。
 - 状态放在 `@Observable` 的模型里（`AppModel` 经 `.environment` 传下去），视图里不直接碰数据库；写操作都走 `TaskRepo`。
 - 竞品截图在 `reference/dida-app/`（不进仓库；用 worktree 时它只在主工作区里，位置见 `CLAUDE.local.md`），只看功能怎么组织；名字、图标、文案、配色不能用。
-- 调试入口（只在调试版里，应用外壳用 `#if DEBUG` 把 `DebugLaunch.current` 传给 `RootView`）：`-OTDatabasePath <文件>` 指定数据库（这时通知放内存、令牌放库里、不注册全局快捷键）、`-OTSeed demo` 填演示数据、`-OTOpen <路由>` 直接打开某个界面、`-OTAppearance light|dark`、`-OTQuickAdd <文字>` 预填快速添加、`-OTFakeSpeech <文字>` 语音输入用假的识别（照这段文字一个字一个字出，第 9 节“语音”）、`-OTScriptLatency <秒>` AI 助手调试路由里按剧本回答的模型每次先等这么久、回答几个字几个字地出，像真模型一样（看等待和吐字时面板怎么变，第 10 节）、`-OTTime HH:MM` 应用的时钟停在今天的这个时刻（截图不随截的时间变，`shot.sh` 用 `OT_TIME` 传）、`-OTInterfaceSize small|standard|large|extraLarge`（macOS）这次运行用的界面大小（不管存的是什么）、`-OTHiddenWindows yes`（macOS）窗口都放到桌面后面（第 5 节）、`-OTSnapshot <png>`（macOS）窗口出来、数据到了以后自己画成 PNG 再退出。路由（`smart:today`、`list:<id>`、`task:<id>`、`calendar:month`，各功能的演示路由）的完整列表在 `OpenTodoUI/App/DebugLaunch.swift` 文件头。macOS 版开了沙盒，只能写自己的容器，所以文件参数写相对路径时落在应用的临时目录（`~/Library/Containers/com.liaoxingyi.opentodo.dev/Data/tmp/`），脚本都这么传。
+- 调试入口（只在调试版里，应用外壳用 `#if DEBUG` 把 `DebugLaunch.current` 传给 `RootView`）：`-OTDatabasePath <文件>` 指定数据库（这时通知放内存、令牌放库里、不注册全局快捷键）、`-OTSeed demo` 填演示数据、`-OTOpen <路由>` 直接打开某个界面、`-OTAppearance light|dark`、`-OTQuickAdd <文字>` 预填快速添加、`-OTFakeSpeech <文字>` 语音输入用假的识别（照这段文字一个字一个字出，第 9 节“语音”）、`-OTScriptLatency <秒>` AI 助手调试路由里按剧本回答的模型每次先等这么久、回答几个字几个字地出，像真模型一样（看等待和吐字时面板怎么变，第 10 节）、`-OTTime HH:MM` 应用的时钟停在今天的这个时刻（截图不随截的时间变，`shot.sh` 用 `OT_TIME` 传）、`-OTInterfaceSize small|standard|large|extraLarge`（macOS）这次运行用的界面大小（不管存的是什么）、`-OTMCPToken <令牌>` / `-OTMCPPort <端口>` / `-OTMCPWrite yes`（macOS，要带 `-OTDatabasePath`）让外部 agent 用这个令牌连上来（[mcp.md](mcp.md)）、`-OTHiddenWindows yes`（macOS）窗口都放到桌面后面（第 5 节）、`-OTSnapshot <png>`（macOS）窗口出来、数据到了以后自己画成 PNG 再退出。路由（`smart:today`、`list:<id>`、`task:<id>`、`calendar:month`，各功能的演示路由）的完整列表在 `OpenTodoUI/App/DebugLaunch.swift` 文件头。macOS 版开了沙盒，只能写自己的容器，所以文件参数写相对路径时落在应用的临时目录（`~/Library/Containers/com.liaoxingyi.opentodo.dev/Data/tmp/`），脚本都这么传。
 
 ## 5. 怎么验证
 
@@ -351,7 +351,7 @@ Assistant/   AI 助手的界面（AssistantModel、面板、卡片、iOS 输入�
 
 - 三个目标都有 App Group entitlement，组名是构建设置 `OT_APP_GROUP`（`project.yml` 顶上）：iOS 是 `group.com.liaoxingyi.opentodo`，调试版加 `.dev`；macOS 带团队前缀 `$(TeamIdentifierPrefix)group.com.liaoxingyi.opentodo(.dev)`。组名也写进各自 Info.plist 的 `OTAppGroup`，数据层的 `AppDatabase.defaultURL()` 读它。
 - 链接的 scheme 是构建设置 `OT_URL_SCHEME`：正式版 `opentodo`，调试版 `opentodo-dev`（两个版本能同时装）。写在 Info.plist 的 `CFBundleURLTypes` 和 `OTURLScheme`。
-- macOS 的应用和扩展都开沙盒（扩展必须）；应用另有 `network.client`。
+- macOS 的应用和扩展都开沙盒（扩展必须）；应用另有 `network.client`，和给外部 agent 监听本机端口用的 `network.server`（[mcp.md](mcp.md)）。
 
 ### 数据怎么共享
 
@@ -427,6 +427,14 @@ AI 助手的面板（`opentodo://assistant`，由 `AppModel.openAssistant(listen
 - AI 助手快捷键的动作是注入的回调：`SystemServices.shared.onAssistantTap`（打开指令条）、`onAssistantHoldBegan`（开始听）、`onAssistantHoldEnded`（结束并发送）。`SystemServices.start` 里由 `AssistantPanelController.shared.install()`（`System/AssistantFloatingPanel.swift`）接上；AI 助手关着时按了什么也不做。
 - 设置 → 快速添加：菜单栏开关；快速添加、AI 助手各一组：开关、快捷键录制（`HotKeyRecorder`，“恢复默认”回到各自的默认键）、冲突提示。存在本机 UserDefaults（`IntegrationPrefs`：`OTQuickAddHotKey(Enabled)`、`OTAssistantHotKey(Enabled)`），不同步。
 - 脚本启动的调试版（带 `-OTDatabasePath`）两个快捷键都不注册，免得抢走用户的键。截图用 `-OTOpen system:menubar|quickpanel|settings` 把它们摆进主窗口。
+
+### macOS：外部 agent（MCP）
+
+规则、工具、协议和两个客户端的文件对照见 [mcp.md](mcp.md)。Swift 版这边：
+
+- `MCPService`（`OpenTodoUI/System/`，主 actor）由 `SystemServices.start` 建，一直活到应用退出，窗口全关了也能连；设置 → AI 助手 的最后一节（`MCPSettingsSection`）读它的状态。开关和端口在 `IntegrationPrefs`（`OTMCPEnabled`、`OTMCPCanWrite`、`OTMCPPort`），令牌在钥匙串（`KeychainTokenStore.usable`，和自定义 AI 服务的密钥一样先试数据保护钥匙串、再试登录钥匙串）。改了什么都排进一条任务链，朝最新的选择收敛（`apply`），所以连着拨几下开关不会乱。
+- `MCPServer`（`OpenTodoSystem`，`#if os(macOS)`）用 `NWListener` 监听，一个连接一个请求。用 `NWConnection.send` 时每次都要 `isComplete: true`（关写方向靠 `.finalMessage`）：先发的 `100 Continue` 标成没完，后面的回应就一直排着出不去。
+- “AI 助手”是设置里最长的一页，屏幕放不下时在页里滚动（`FitOrScroll`），别的页照旧有多高就多高。
 
 ### 语音（`OpenTodoUI/Assistant/Voice/`，Swift 版）
 

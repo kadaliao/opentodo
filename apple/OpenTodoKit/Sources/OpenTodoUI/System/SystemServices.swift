@@ -1,6 +1,7 @@
 // macOS: the parts of the app that live outside its windows — the menu bar
-// window, the global quick-add shortcut with its panel, and the AI
-// assistant's shortcut. They share one `AppModel` (the "accessory" model,
+// window, the global quick-add shortcut with its panel, the AI
+// assistant's shortcut, and the server agents connect to (`MCPService`,
+// which needs no model). The others share one `AppModel` (the "accessory" model,
 // on the same database as the windows; the app's `AppServices`), made when
 // first needed.
 //
@@ -34,6 +35,9 @@ public final class SystemServices {
     /// What became of the assistant's shortcut.
     public private(set) var assistantHotKeyStatus: HotKeyStatus = .off
 
+    /// What lets agents on this Mac connect (设置 › AI 助手).
+    private(set) var mcp: MCPService?
+
     /// The assistant's key, tapped (let go within 0.3 s).
     @ObservationIgnored public var onAssistantTap: (@MainActor () -> Void)?
     /// The assistant's key held 0.3 s: start listening.
@@ -51,13 +55,15 @@ public final class SystemServices {
 
     private init() {}
 
-    /// Registers the shortcut and follows changes to it in 设置. `services`
+    /// Registers the shortcut and follows changes to it in 设置, and starts
+    /// the server for agents when it's on. `services`
     /// are the app's (the one database, repository and settings).
     public func start(services: AppServices, debug: DebugLaunch?) {
         guard defaultsObserver == nil else { return }
         self.services = services
         self.debug = debug
         AssistantPanelController.shared.install()
+        mcp = .forLaunch(services, debug: debug)
         updateHotKeys()
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main

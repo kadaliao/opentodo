@@ -17,12 +17,16 @@ package main
 //	-OTHiddenWindows yes     the window goes behind the desktop picture (macOS)
 //	-OTMaterial <name>       the window's material (mygo.Vibrancy: sidebar, glass…; none)
 //	-OTActive yes            the window keeps the look of the active one
+//	-OTMCPToken <token>      agents may connect with this token (docs/mcp.md);
+//	                         without it the switch in 设置 is off
+//	-OTMCPPort <port>        on this port
+//	-OTMCPWrite yes          and change things
 //	-OTBackdrop yes          stripes of known colours under the window, to see
 //	                         what its material lets through (debug_backdrop.go)
 //
 // It touches nothing of the app's own: MyGo's files (window states, logs,
-// caches) go next to the database, the sign-in token stays in it, there
-// are no reminders, no sync, no tray, no global shortcut, no updates.
+// caches) go next to the database, the sign-in token stays in it, the
+// agents' in memory, there are no reminders, no sync, no tray, no global shortcut, no updates.
 
 import (
 	"context"
@@ -32,6 +36,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	gosync "sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -39,6 +44,7 @@ import (
 
 	"github.com/kadaliao/opentodo/mygo/internal/app"
 	"github.com/kadaliao/opentodo/mygo/internal/data"
+	"github.com/kadaliao/opentodo/mygo/internal/domain"
 )
 
 type debugLaunch struct {
@@ -51,6 +57,9 @@ type debugLaunch struct {
 	// window of known colours under it (debug_backdrop.go).
 	material         string
 	active, backdrop bool
+	mcpToken         string
+	mcpPort          string
+	mcpWrite         bool
 }
 
 func parseDebugLaunch(args []string) (*debugLaunch, error) {
@@ -88,6 +97,12 @@ func parseDebugLaunch(args []string) (*debugLaunch, error) {
 			d.material = v
 		case "-OTActive":
 			d.active = v == "yes"
+		case "-OTMCPToken":
+			d.mcpToken = v
+		case "-OTMCPPort":
+			d.mcpPort = v
+		case "-OTMCPWrite":
+			d.mcpWrite = v == "yes"
 		case "-OTBackdrop":
 			d.backdrop = v == "yes"
 		default:
@@ -158,7 +173,13 @@ func runDebug(d *debugLaunch) {
 	if appearance == "" {
 		appearance = app.LoadAppearance(ctx, db)
 	}
+	agents, err := d.agents(ctx, db, repo, now)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer agents.Stop()
 	mygo.App.WhenReady(func() {
+		go agents.Start(ctx)
 		o := mainWindowOptions()
 		o.StateKey = ""
 		if d.width > 0 {
@@ -167,7 +188,7 @@ func runDebug(d *debugLaunch) {
 		var win *mygo.Window
 		o.Content = mui.View(func() {
 			l := app.Shell(db, repo, app.Options{Now: now, Settings: settings, Appearance: appearance, Sync: sync,
-				TokensInDatabase: true, Version: "debug"})
+				TokensInDatabase: true, Version: "debug", MCP: agents})
 			l.OpenRoute(d.open)
 		})
 		switch d.material {
@@ -194,4 +215,54 @@ func runDebug(d *debugLaunch) {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// memorySecrets is a credential store that ends with the app.
+type memorySecrets struct {
+	mu     gosync.Mutex
+	values map[string][]byte
+}
+
+func (s *memorySecrets) Get(key string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, ok := s.values[key]; ok {
+		return v, nil
+	}
+	return nil, mygo.ErrSecretNotFound
+}
+
+func (s *memorySecrets) Set(key string, value []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.values[key] = value
+	return nil
+}
+
+func (s *memorySecrets) Delete(key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.values, key)
+	return nil
+}
+
+// agents is the MCP server's controller as the arguments want it.
+func (d *debugLaunch) agents(ctx context.Context, db *data.DB, repo *data.TaskRepo, now func() time.Time) (*app.MCP, error) {
+	secrets := &memorySecrets{values: map[string][]byte{}}
+	if d.mcpToken != "" {
+		secrets.values[app.MCPTokenKey] = []byte(d.mcpToken)
+		for key, value := range map[string]string{app.KeyMCPOn: "1", app.KeyMCPPort: d.mcpPort} {
+			if value != "" {
+				if err := db.SetValue(ctx, key, domain.Some(value)); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if d.mcpWrite {
+			if err := db.SetValue(ctx, app.KeyMCPCanWrite, domain.Some("1")); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return app.NewMCP(db, repo, app.MCPOptions{Secrets: secrets, Version: "debug", Now: now}), nil
 }

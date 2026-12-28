@@ -88,6 +88,9 @@ type Options struct {
 	// Updates is the app updating itself (updates.go), for 设置 › 关于;
 	// nil on phones, in development builds and in most tests.
 	Updates *Updates
+	// MCP is the server for agents outside (mcp.go), for 设置 › AI 助手; nil
+	// on phones and in most tests.
+	MCP *MCP
 	// Widgets are Android's home-screen widgets (widgets.go): what they
 	// show follows the data and the focus timer, their buttons and clicks
 	// come here. Nil elsewhere and in most tests.

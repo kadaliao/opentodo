@@ -9,7 +9,8 @@ package ui
 //     smart model, the key (a password field; what is kept never comes
 //     back into it) and, folded away, extra request fields;
 //   - when to ask before changing several tasks;
-//   - 今日计划卡片 and 周日晚上的回顾提醒.
+//   - 今日计划卡片 and 周日晚上的回顾提醒;
+//   - on desktops, 外部 agent（MCP） (settings_mcp.go).
 //
 // No voice here: this client doesn't listen.
 
@@ -153,6 +154,7 @@ func AssistantSettingsPane(a *AssistantSettingsModel, m *Metrics) {
 	formFooter(m, func() {
 		formNote("回顾页的数字都在这台设备上算；只有点“让 AI 看看”时，才把汇总的数字（不是任务明细）发给模型。", m)
 	})
+	mcpSection(a.MCP, m)
 }
 
 // customSection is 自定义服务.

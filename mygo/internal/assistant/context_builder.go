@@ -112,21 +112,7 @@ func ContextText(c AssistantContext, refs *RefTable) string {
 	}
 
 	// Lists, with their sections and open tasks.
-	open := map[string]int{}
-	tagCounts := map[string]int{}
-	var tagOrder []string
-	for _, t := range c.Data.Tasks {
-		if !domain.IsOpen(t) || t.DeletedAt.OK {
-			continue
-		}
-		open[t.ListID]++
-		for _, tag := range t.Tags {
-			if _, ok := tagCounts[tag]; !ok {
-				tagOrder = append(tagOrder, tag)
-			}
-			tagCounts[tag]++
-		}
-	}
+	open, tagOrder, tagCounts := openCounts(c.Data.Tasks)
 	sectionsByList := map[string][]domain.ListSection{}
 	for _, s := range c.Data.Sections {
 		sectionsByList[s.ListID] = append(sectionsByList[s.ListID], s)
@@ -154,12 +140,6 @@ func ContextText(c AssistantContext, refs *RefTable) string {
 		out = append(out, "- 还有 "+strconv.Itoa(len(lists)-ContextMaxLists)+" 个清单没列出")
 	}
 
-	slices.SortFunc(tagOrder, func(a, b string) int {
-		if tagCounts[a] != tagCounts[b] {
-			return tagCounts[b] - tagCounts[a]
-		}
-		return domain.CompareUTF16(a, b)
-	})
 	if len(tagOrder) > 0 {
 		var tags []string
 		for _, tag := range tagOrder[:min(len(tagOrder), ContextMaxTags)] {
@@ -184,6 +164,31 @@ func ContextText(c AssistantContext, refs *RefTable) string {
 		out = append(out, "打开的模块："+strings.Join(modules, "、"))
 	}
 	return strings.Join(out, "\n")
+}
+
+// openCounts returns how many open tasks each list has, and the tags they
+// use with how many each: the most used first.
+func openCounts(tasks []domain.Task) (byList map[string]int, tags []string, byTag map[string]int) {
+	byList, byTag = map[string]int{}, map[string]int{}
+	for _, t := range tasks {
+		if !domain.IsOpen(t) || t.DeletedAt.OK {
+			continue
+		}
+		byList[t.ListID]++
+		for _, tag := range t.Tags {
+			if _, ok := byTag[tag]; !ok {
+				tags = append(tags, tag)
+			}
+			byTag[tag]++
+		}
+	}
+	slices.SortFunc(tags, func(a, b string) int {
+		if byTag[a] != byTag[b] {
+			return byTag[b] - byTag[a]
+		}
+		return domain.CompareUTF16(a, b)
+	})
+	return byList, tags, byTag
 }
 
 func viewDescription(c AssistantContext, lists map[string]domain.TaskList, refs *RefTable) domain.Opt[string] {

@@ -273,7 +273,8 @@ extension ToolExecutor {
             f.append(("fits_\(minutes)_minutes", .array(fits.compactMap(row))))
             f.append(("fits_note", .string("没写时长的任务按 30 分钟算")))
         }
-        f.append(("note", .string("这些是本机算好的素材，不是改动。要排今天或整理过期，用 plan_day 带 propose，应用会直接给出建议卡片，不要自己用 suggest_changes 另排。")))
+        // The card is the app's: an agent outside has none to show.
+        if !external { f.append(("note", .string("这些是本机算好的素材，不是改动。要排今天或整理过期，用 plan_day 带 propose，应用会直接给出建议卡片，不要自己用 suggest_changes 另排。"))) }
         return ToolOutcome(content: JSONValue.fields(f).encoded(),
                            label: "计划 · 今天 \(dueToday.count) 件，过期 \(overdue.count) 件" + (pace.map { "，平时 \($0.label)" } ?? ""))
     }

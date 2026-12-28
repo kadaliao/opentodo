@@ -31,7 +31,8 @@ extension ToolExecutor {
     }
 
     func moduleOff(_ name: String, habits: Bool = true) -> ToolError {
-        ToolError("这个模块没开，问用户要不要打开（\(name)；用户同意后用 change_settings 打开，会先让用户确认）。"
+        if external { return ToolError("这个模块没开（\(name)），要用的话请用户在 OpenTodo 的设置里打开") }
+        return ToolError("这个模块没开，问用户要不要打开（\(name)；用户同意后用 change_settings 打开，会先让用户确认）。"
                   + "如果用户说的其实是任务（“吃药打卡”而有“吃药”这个任务），就是完成任务，用 complete_tasks，不用问"
                   + (habits ? "；“每天早上8点提醒我喝水”这种带时间、要提醒的事是重复任务，用 create_tasks 建，也不用问" : ""))
     }

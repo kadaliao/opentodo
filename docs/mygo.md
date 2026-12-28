@@ -28,6 +28,7 @@ mygo/
   scripts/linux/         Linux 实机验证（第 10 节）：Docker 里的桌面（Dockerfile、session.sh）、截图和操作的小脚本、装包测试（pkgtest.sh）、一次跑完（check.sh）
   internal/alarms/       Android 的提醒：Kotlin 插件（AlarmManager、开机重排、通知上的按钮）和它的 data.ReminderBackend
   internal/appupdate/    把整个安装包当更新装（.deb、.rpm、APK）：清单、签名、下载（appupdate.go），经 pkexec 交给包管理器（linux.go），apk/ 是 Android 的原生模块（PackageInstaller），cmd/manifest 在发布时写清单
+  internal/mcp/          给外部 agent 的 MCP 服务（只监听 127.0.0.1），不认识任务，工具由 internal/assistant 的 ExternalTools 给（mcp.md）
   internal/app/          把数据接到界面上：库的快照、派生出侧栏和各页、所有写操作（Live）
     account.go           同步控制器的状态接到侧栏底部和“设置 › 账号”（登录、注册、立即同步、退出登录）
     assistant*.go        AI 助手：会话、回合、发送 / 停止 / 确认 / 撤销 / 采纳建议（assistant.go），一个回合的状态（_turn），给引擎的 UIBridge（_bridge：跳转、专注、模块开关），面板要画的东西（_view），“设置 › AI 助手”和密钥（_settings）
@@ -177,6 +178,7 @@ mygo/
 - 面板：电脑上是 Ctrl+K 和列表标题栏上的 ✦；手机上照 Swift 的 `AssistantAccessory` 是标签栏上面的一条“问点什么…”（每个标签都有，正在处理时写“正在处理…”并转圈），点一下打开、光标在输入框里；键盘弹出、多选和关掉 AI 助手时不显示，各标签的页底下给它留出 56（`ui/assistant_bar.go`）；Swift 的话筒和按住说话没做（没有语音输入）。电脑上是窗口上的浮层（宽 640，离顶 12%），手机上是整页、输入框在底下、内容跟着滚到最后。保留最近 4 句，10 分钟没动开新对话。停止、重试（先删掉存进收集箱的那条再重发）、新对话、确认 / 取消、单条撤销和撤销全部、“接着做”的建议、“正在看：…”的上下文都有。改了东西的回合在提示条上留“AI：…”和撤销（Ctrl+Z 也行），手机上面板盖着时不出提示条（卡片上有撤销）。
 - 今日计划：“今天”的列表上面，帮我排一下和“N 个过期 · 整理”都是 `domain.PlanCandidates` 在本机算，不经模型、不用登录、不联网（`Session.Offer`），结果是一张建议卡片，采纳后能撤销。× 关到当天结束（`LocalSettings.ClosePlanCard`），“设置 › AI 助手”里能关掉卡片。
 - 设置：服务器（默认）或自定义的 OpenAI 兼容服务（地址、快模型、强模型、密钥、额外参数）。配置存 `key_values`（Swift 存 UserDefaults；退出登录时跟着清），密钥只放系统凭据库（`mygo.Secrets`，键 `ai.key`），不进库、不进日志、输入框里不回显（占位字写“已保存，输入新的替换”）；没有凭据库的平台不能用自定义服务。还剩几次从服务器的 `/ai/status` 拿。
+- 外部 agent（MCP）：桌面上“设置 › AI 助手”的最后一节，规则、工具、协议和文件对照见 [mcp.md](mcp.md)。`app.MCP`（`mcp.go`）在 `main.go` 里、开窗口之前建，缩在托盘里也能连，关库之前 `Stop`；手机上是 nil，那一节不出现。开关和端口在 `key_values`（`mcp.on`、`mcp.canWrite`、`mcp.port`，退出登录时跟着清），令牌在凭据库（`mcp.token`）；没有凭据库时开关是灰的。调试版（`-tags otdebug`）用 `-OTMCPToken`、`-OTMCPPort`、`-OTMCPWrite yes` 打开。
 - 回顾：“已完成”顶上一行“本周完成 N 件，查看回顾”，周日晚上的回顾提醒也打开它；本周 / 上周 / 本月，数字照 Swift 的 `ReviewSummary`，图是用方块画的。
 - 测试都用脚本化的假模型（`assistant_test.go` 的 `fakeModel`），不联网。测试里等回合做完要一帧帧跑到 `ai.idle()`，不能在主线程上等（回合要 `Post` 回主线程，等就死锁）。
 

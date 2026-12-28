@@ -86,12 +86,7 @@ public enum ContextBuilder {
         }
 
         // Lists, with their sections and open tasks.
-        var open: [String: Int] = [:]
-        var tagCounts: [String: Int] = [:]
-        for t in c.data.tasks where isOpen(t) && t.deletedAt == nil {
-            open[t.listId, default: 0] += 1
-            for tag in t.tags { tagCounts[tag, default: 0] += 1 }
-        }
+        let (open, tags) = openCounts(c.data.tasks)
         let sectionsByList = Dictionary(grouping: c.data.sections, by: \.listId)
         func listLine(_ id: String, _ name: String) -> String {
             var line = "- \(refs.ref(.list, id)) \(name) \(open[id] ?? 0)"
@@ -107,9 +102,8 @@ public enum ContextBuilder {
         for l in lists.prefix(maxLists) { out.append(listLine(l.id, l.name)) }
         if lists.count > maxLists { out.append("- 还有 \(lists.count - maxLists) 个清单没列出") }
 
-        let tags = tagCounts.sorted { a, b in a.value != b.value ? a.value > b.value : compareUTF16(a.key, b.key) < 0 }
         if !tags.isEmpty {
-            out.append("常用标签（未完成数）：" + tags.prefix(maxTags).map { "\($0.key)(\($0.value))" }.joined(separator: "、"))
+            out.append("常用标签（未完成数）：" + tags.prefix(maxTags).map { "\($0.tag)(\($0.count))" }.joined(separator: "、"))
         }
         if !c.data.filters.isEmpty {
             out.append("过滤器：" + c.data.filters.prefix(maxFilters).map { "\(refs.ref(.filter, $0.id)) \($0.name)" }.joined(separator: "、"))
@@ -117,6 +111,18 @@ public enum ContextBuilder {
         let modules = c.modules.map(moduleName)
         out.append("打开的模块：" + (modules.isEmpty ? "无" : modules.joined(separator: "、")))
         return out.joined(separator: "\n")
+    }
+
+    /// How many open tasks each list has, and the tags they use with how
+    /// many each: the most used first.
+    static func openCounts(_ tasks: [TodoTask]) -> (byList: [String: Int], tags: [(tag: String, count: Int)]) {
+        var byList: [String: Int] = [:], byTag: [String: Int] = [:]
+        for t in tasks where isOpen(t) && t.deletedAt == nil {
+            byList[t.listId, default: 0] += 1
+            for tag in t.tags { byTag[tag, default: 0] += 1 }
+        }
+        let tags = byTag.sorted { a, b in a.value != b.value ? a.value > b.value : compareUTF16(a.key, b.key) < 0 }
+        return (byList, tags.map { ($0.key, $0.value) })
     }
 
     private static func viewDescription(_ c: AssistantContext, _ lists: [String: TaskList], _ refs: inout RefTable) -> String? {

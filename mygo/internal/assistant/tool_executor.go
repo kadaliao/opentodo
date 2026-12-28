@@ -424,6 +424,10 @@ type toolExecutor struct {
 	// focusStarted is the focus this turn started (None once stopped
 	// again); the session empties it at the start of each turn.
 	focusStarted domain.Opt[FocusRequest]
+	// external: the calls come from an agent outside the app
+	// (external_tools.go): real ids instead of refs, pages of find_tasks,
+	// whole notes, no words about cards and settings it can't reach.
+	external bool
 
 	// data is the latest data, read at the start of each call.
 	data data.TaskData
@@ -731,6 +735,12 @@ func (e *toolExecutor) findTasks(a domain.JSONValue) (toolOutcome, error) {
 		}
 	}
 	q.Limit = min(max(a.Get("limit").V.IntValue().Or(20), 1), 50)
+	offset := 0
+	if e.external {
+		// The query cuts at Limit: ask for the pages before this one too.
+		offset = min(max(a.Get("offset").V.IntValue().Or(0), 0), len(e.data.Tasks))
+		q.Limit += offset
+	}
 	if q.Status == domain.TaskQueryOpen && !q.InTrash && len(words) == 0 {
 		words = append(words, "未完成")
 	}
@@ -740,6 +750,7 @@ func (e *toolExecutor) findTasks(a domain.JSONValue) (toolOutcome, error) {
 		checklist[i.TaskID] = append(checklist[i.TaskID], i)
 	}
 	r := domain.RunTaskQuery(q, e.data.Tasks, checklist, e.now())
+	r.Tasks = r.Tasks[min(offset, len(r.Tasks)):]
 	rows := make([]domain.JSONValue, len(r.Tasks))
 	for i, t := range r.Tasks {
 		rows[i] = e.row(t)
@@ -761,7 +772,13 @@ func (e *toolExecutor) getTask(a domain.JSONValue) (toolOutcome, error) {
 		return toolOutcome{content: "{}", label: "读取"}, nil
 	}
 	if t.Content != "" {
-		o.Set("notes", domain.JSONString(domain.CharacterPrefix(t.Content, 2000)))
+		notes := t.Content
+		if !e.external {
+			notes = domain.CharacterPrefix(notes, 2000)
+		}
+		// Whole outside: update_tasks replaces the notes, so an agent that
+		// read them cut would write them back cut.
+		o.Set("notes", domain.JSONString(notes))
 	}
 	var items []domain.JSONValue
 	for _, i := range e.data.ChecklistItems {
@@ -1242,11 +1259,10 @@ func (e *toolExecutor) editSubtasks(a domain.JSONValue) (writeBatch, error) {
 		}
 	}
 	subtask := func(s string) (domain.ChecklistItem, error) {
-		if id, ok := e.refs.ID(s, RefSubtask).Get(); ok {
-			for _, item := range items {
-				if item.ID == id {
-					return item, nil
-				}
+		id := e.refs.ID(s, RefSubtask).Or(domain.FoundationTrimmed(s))
+		for _, item := range items {
+			if item.ID == id {
+				return item, nil
 			}
 		}
 		lower := domain.SwiftLowercased(domain.FoundationTrimmed(s))
@@ -1965,7 +1981,7 @@ func (e *toolExecutor) listsByID() map[string]domain.TaskList { return listMap(e
 func (e *toolExecutor) task(v domain.Opt[domain.JSONValue]) (domain.Task, error) {
 	s := domain.FoundationTrimmed(v.V.StringValue().Or(""))
 	if s == "" {
-		return domain.Task{}, newToolError("缺少任务短号（task）")
+		return domain.Task{}, newToolError("缺少任务" + e.refWord() + "（task）")
 	}
 	id := e.refs.ID(s, RefTask).Or(s)
 	for _, t := range e.data.Tasks {
@@ -1974,7 +1990,15 @@ func (e *toolExecutor) task(v domain.Opt[domain.JSONValue]) (domain.Task, error)
 			return t, nil
 		}
 	}
-	return domain.Task{}, newToolError("没有短号为 " + s + " 的任务，请先用 find_tasks 查")
+	return domain.Task{}, newToolError("没有" + e.refWord() + "为 " + s + " 的任务，请先用 find_tasks 查")
+}
+
+// refWord is what the caller knows a ref as.
+func (e *toolExecutor) refWord() string {
+	if e.external {
+		return " ID "
+	}
+	return "短号"
 }
 
 // listID returns a list by ref, id or name (ignoring case, pinyin too).

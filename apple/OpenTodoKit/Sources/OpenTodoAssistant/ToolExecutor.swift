@@ -244,6 +244,12 @@ final class ToolExecutor {
     /// The focus this turn started (nil once stopped again); the session
     /// empties it at the start of each turn.
     var focusStarted: FocusRequest?
+    /// The calls come from an agent outside the app (`ExternalTools.swift`):
+    /// real ids instead of refs, pages of `find_tasks`, whole notes, no
+    /// words about cards and settings it can't reach.
+    var external = false
+    /// The clock when there is no context.
+    var currentDate: @Sendable () -> Date = { .now }
 
     /// The latest data, read at the start of each call.
     var data = TaskData()
@@ -257,7 +263,7 @@ final class ToolExecutor {
         self.bridge = bridge
     }
 
-    var now: LocalDateTime { context?.now ?? LocalDateTime.now(in: repo.timeZone) }
+    var now: LocalDateTime { context?.now ?? LocalDateTime(currentDate(), in: repo.timeZone) }
     var today: Day { now.day }
 
     /// Plans `call` (reading the database fresh).
@@ -395,11 +401,14 @@ final class ToolExecutor {
         case let s?: throw ToolError("scope 只能是 view、selected、open，收到的是“\(s)”")
         }
         q.limit = min(max(a["limit"]?.intValue ?? 20, 1), 50)
+        // The query cuts at `limit`: ask for the pages before this one too.
+        let offset = external ? min(max(a["offset"]?.intValue ?? 0, 0), data.tasks.count) : 0
+        q.limit += offset
         if q.status == .open && !q.inTrash && words.isEmpty { words.append("未完成") }
 
         let checklist = Dictionary(grouping: data.checklistItems, by: \.taskId)
         let r = runTaskQuery(q, tasks: data.tasks, checklist: checklist, now: now)
-        let rows = r.tasks.map { row($0) }
+        let rows = r.tasks.dropFirst(offset).map { row($0) }
         let content = JSONValue.fields([
             ("total", .int(r.total)), ("shown", .int(rows.count)), ("tasks", .array(rows)),
         ]).encoded()
@@ -409,7 +418,9 @@ final class ToolExecutor {
     private func getTask(_ a: JSONValue) throws -> ToolOutcome {
         let t = try task(a["task"])
         guard case .object(var o) = row(t) else { return ToolOutcome(content: "{}", label: "读取") }
-        if !t.content.isEmpty { o["notes"] = .string(String(t.content.prefix(2000))) }
+        // Whole outside: update_tasks replaces the notes, so an agent that
+        // read them cut would write them back cut.
+        if !t.content.isEmpty { o["notes"] = .string(external ? t.content : String(t.content.prefix(2000))) }
         let items = data.checklistItems.filter { $0.taskId == t.id }
         if !items.isEmpty {
             o["subtasks"] = .array(items.map { i in
@@ -642,7 +653,8 @@ final class ToolExecutor {
         let t = try task(a["task"])
         let items = data.checklistItems.filter { $0.taskId == t.id }
         func subtask(_ s: String) throws -> ChecklistItem {
-            if let id = refs.id(s, .subtask), let item = items.first(where: { $0.id == id }) { return item }
+            let id = refs.id(s, .subtask) ?? s.trimmed
+            if let item = items.first(where: { $0.id == id }) { return item }
             let lower = s.trimmed.lowercased()
             let exact = items.filter { $0.title.lowercased() == lower }
             if exact.count == 1 { return exact[0] }
@@ -1026,14 +1038,17 @@ final class ToolExecutor {
 
     /// A task by ref (or id); the trash included.
     func task(_ v: JSONValue?) throws -> TodoTask {
-        guard let s = v?.stringValue?.trimmed, !s.isEmpty else { throw ToolError("缺少任务短号（task）") }
+        guard let s = v?.stringValue?.trimmed, !s.isEmpty else { throw ToolError("缺少任务\(refWord)（task）") }
         let id = refs.id(s, .task) ?? s
         guard let t = data.tasks.first(where: { $0.id == id && $0.deletedAt == nil }) else {
-            throw ToolError("没有短号为 \(s) 的任务，请先用 find_tasks 查")
+            throw ToolError("没有\(refWord)为 \(s) 的任务，请先用 find_tasks 查")
         }
         _ = refs.ref(.task, t.id)
         return t
     }
+
+    /// What the caller knows a ref as.
+    private var refWord: String { external ? " ID " : "短号" }
 
     /// A list by ref, id or name (ignoring case, pinyin too). Ambiguous
     /// names come back as candidates.

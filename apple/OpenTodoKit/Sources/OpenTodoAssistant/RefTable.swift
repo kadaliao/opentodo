@@ -9,6 +9,11 @@
 //     var refs = RefTable()
 //     refs.ref(.task, id)          // "t1" (the same every time)
 //     refs.id("t1", .task)         // id
+//
+// `RefTable(plain: true)`'s refs are the ids themselves: an agent outside
+// the app (`ExternalTools.swift`) keeps them longer than any conversation,
+// and a short ref handed out before a restart could stand for another task
+// after it.
 
 import OpenTodoDomain
 
@@ -20,12 +25,16 @@ public struct RefTable: Sendable, Hashable {
     private var refsById: [String: String] = [:]
     private var idsByRef: [String: String] = [:]
     private var counts: [Kind: Int] = [:]
+    /// The refs are the ids themselves.
+    private let plain: Bool
 
-    public init() {}
+    /// `plain`: the refs are the ids themselves. `id` knows none of them,
+    /// so whoever looks a ref up falls back to matching ids.
+    public init(plain: Bool = false) { self.plain = plain }
 
     /// `id`'s ref, given one if it has none yet.
     public mutating func ref(_ kind: Kind, _ id: String) -> String {
-        if kind == .list && id == inboxListId { return inboxListId }
+        if plain || kind == .list && id == inboxListId { return id }
         if let r = refsById[key(kind, id)] { return r }
         let n = (counts[kind] ?? 0) + 1
         counts[kind] = n

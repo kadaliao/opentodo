@@ -123,6 +123,13 @@ public enum IntegrationPrefs {
     /// String, `HotKey.storage`; missing means ⌃⇧Space.
     public static let assistantHotKeyKey = "OTAssistantHotKey"
 
+    /// Bool, default false: agents on this Mac may connect (`MCPServer`).
+    public static let mcpOnKey = "OTMCPEnabled"
+    /// Bool, default false: and change things.
+    public static let mcpCanWriteKey = "OTMCPCanWrite"
+    /// Int, the port when it isn't `MCPServer.defaultPort`.
+    public static let mcpPortKey = "OTMCPPort"
+
     /// The quick-add shortcut; nil when it's turned off.
     public static func hotKey(_ defaults: UserDefaults = .standard) -> HotKey? {
         stored(defaults, enabled: hotKeyEnabledKey, key: hotKeyKey, default: .quickAddDefault)
