@@ -260,7 +260,7 @@ func (h *settingsHost) make() {
 		return
 	}
 	mui.Shortcut(mui.Cmd, mui.KeyComma, func() { h.openAt(settingsGeneral) })
-	mui.Dialog(h.sheet, h.desktopSheet)
+	h.sheetDialog()
 	a := h.m.Account
 	if a == nil {
 		return
@@ -277,12 +277,31 @@ var (
 	settingsTabChosen = s.Of(s.Background(FieldFill), s.TextColor(Accent), s.Hover(s.Background(FieldFill)))
 )
 
+// sheetDialog shows the desktop sheet while h.sheet is true. A press
+// outside it doesn't close it, unlike the other dialogs: it would take
+// what is typed in 账号's form with it. MyGo has no option for that, only
+// refusing: the dialog has a signal of its own, which it sets false for a
+// press outside alone (Esc is the panel's, desktopSheet), and set back it
+// stays as it was. Closing it is h.sheet's.
+func (h *settingsHost) sheetDialog() {
+	shown := mui.NewSignal(false)
+	mui.Watch(h.sheet.Get, func(on, _ bool) { shown.Set(on) })
+	mui.Watch(shown.Get, func(on, _ bool) {
+		if !on && h.sheet.Peek() {
+			shown.Set(true)
+		}
+	})
+	mui.Dialog(shown, h.desktopSheet)
+}
+
 // desktopSheet is the sheet's content: the tabs, the chosen one's pane,
-// 完成.
+// 完成. Its height is the window's to say, not the pane's: the tabs stay
+// where they are from one to the next.
 func (h *settingsHost) desktopSheet(panel mui.Element) {
 	size := mui.Current().Size()
 	panel.Style(dialogPanel, s.Width(dialogWidth(620)), s.MaxWidth(620),
-		s.MaxHeight(func() float32 { return min(600, size.Get().Height-48) })).Label("设置")
+		s.Height(func() float32 { return min(600, size.Get().Height-48) })).Label("设置")
+	takesBack(panel, func() { h.sheet.Set(false) })
 	mui.Row().Style(s.Justify(s.Center), s.Gap(2), s.Padding(12, 16, 10, 16), s.NoShrink(true)).Role(mui.RoleTabList).Label("设置").
 		Children(func() {
 			for _, t := range h.tabs() {
@@ -296,9 +315,12 @@ func (h *settingsHost) desktopSheet(panel mui.Element) {
 			}
 		})
 	Hairline()
-	mui.ScrollView().Style(s.Grow(1), s.Padding(14, 28, 20, 28), s.Gap(0), s.Background(SheetBackground)).Children(func() {
+	scroll := mui.ScrollView()
+	scroll.Style(s.Grow(1), s.Padding(14, 28, 20, 28), s.Gap(0), s.Background(SheetBackground)).Children(func() {
 		mui.DynamicOn(h.tab.Get, func(t int) { h.pane(t) })
 	})
+	// A tab opens at its top, wherever the one before was scrolled to.
+	mui.Watch(h.tab.Get, func(int, int) { scroll.ScrollTo(0, 0) })
 	Hairline()
 	mui.Row().Style(dialogFoot, s.Padding(10, 16, 12, 16)).Children(func() {
 		mui.PrimaryButton("完成").OnClick(func() { h.sheet.Set(false) })
