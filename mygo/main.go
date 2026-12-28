@@ -121,6 +121,9 @@ func main() {
 		// window back.
 		mygo.App.OnActivate(func(bool) { desk.ShowWindow() })
 	}
+	// Agents on this computer, once 设置 › AI 助手 lets them in (nil on
+	// phones). Its token needs the credential store as aiKeys does.
+	agents := app.SystemMCP(db, repo, cfg.Version, aiKeys != nil)
 	// Android's home-screen widgets (nil elsewhere): a click on one opens
 	// the app with an ID of its own, as a notification's.
 	widgets := app.SystemWidgets()
@@ -158,7 +161,7 @@ func main() {
 			app.Shell(db, repo, app.Options{Settings: settings, Appearance: appearance, Sync: sync, Attachments: attachments, TokensInDatabase: app.TokensInDatabase(tokens), Version: cfg.Version,
 				Reminders: reminders, Desktop: desk, PostFocusEnd: reminders.PostFocusEnd, Places: places,
 				Sounds: app.NewFocusSounds(reminders.Quiet),
-				AI:     app.AIOptions{Keys: aiKeys}, Updates: updates, Widgets: widgets})
+				AI:     app.AIOptions{Keys: aiKeys}, Updates: updates, MCP: agents, Widgets: widgets})
 		})
 		win := mygo.NewWindow(opts)
 		if desk != nil {
@@ -183,12 +186,18 @@ func main() {
 		if updates != nil {
 			go updates.Start(ctx)
 		}
+		if agents != nil {
+			go agents.Start(ctx)
+		}
 	})
 	err = mygo.App.Run()
-	// Before the database closes: the reminders' controller, then its
+	// Before the database closes: the agents' calls; the reminders' controller, then its
 	// backend (Stop does both, in that order), and the end of a focus
 	// posts no more; Stop cancels a sync in progress and waits for the
 	// controller's goroutines.
+	if agents != nil {
+		agents.Stop()
+	}
 	if updates != nil {
 		updates.Stop()
 	}

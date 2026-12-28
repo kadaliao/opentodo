@@ -10,6 +10,10 @@
 //	var refs assistant.RefTable
 //	refs.Ref(assistant.RefTask, id)      // "t1" (the same every time)
 //	refs.ID("t1", assistant.RefTask)     // id, true
+//
+// PlainRefTable's refs are the ids themselves: an agent outside the app
+// (external_tools.go) keeps them longer than any conversation, and a short
+// ref handed out before a restart could stand for another task after it.
 
 package assistant
 
@@ -40,12 +44,18 @@ type RefTable struct {
 	refsByID map[string]string
 	idsByRef map[string]string
 	counts   map[RefKind]int
+	// plain: the refs are the ids themselves (PlainRefTable).
+	plain bool
 }
+
+// PlainRefTable returns a table whose refs are the ids themselves. ID knows
+// none of them, so whoever looks a ref up falls back to matching ids.
+func PlainRefTable() RefTable { return RefTable{plain: true} }
 
 // Ref returns id's ref, given one if it has none yet.
 func (t *RefTable) Ref(kind RefKind, id string) string {
-	if kind == RefList && id == domain.InboxListID {
-		return domain.InboxListID
+	if t.plain || kind == RefList && id == domain.InboxListID {
+		return id
 	}
 	if r, ok := t.refsByID[refKey(kind, id)]; ok {
 		return r
@@ -93,12 +103,12 @@ func (t *RefTable) IsEmpty() bool { return len(t.idsByRef) == 0 }
 
 // Clone returns a copy that changes apart from t.
 func (t *RefTable) Clone() RefTable {
-	return RefTable{refsByID: maps.Clone(t.refsByID), idsByRef: maps.Clone(t.idsByRef), counts: maps.Clone(t.counts)}
+	return RefTable{refsByID: maps.Clone(t.refsByID), idsByRef: maps.Clone(t.idsByRef), counts: maps.Clone(t.counts), plain: t.plain}
 }
 
 // Equal reports whether t and u hand out the same refs.
 func (t *RefTable) Equal(u *RefTable) bool {
-	return maps.Equal(t.refsByID, u.refsByID) && maps.Equal(t.idsByRef, u.idsByRef) && maps.Equal(t.counts, u.counts)
+	return t.plain == u.plain && maps.Equal(t.refsByID, u.refsByID) && maps.Equal(t.idsByRef, u.idsByRef) && maps.Equal(t.counts, u.counts)
 }
 
 func refKey(kind RefKind, id string) string { return string(kind) + ":" + id }

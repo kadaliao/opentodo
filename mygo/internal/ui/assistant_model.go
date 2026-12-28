@@ -245,6 +245,8 @@ type AssistantSettingsModel struct {
 	SetWeeklyReview func(on bool)
 	// Refresh asks the server for today's requests again.
 	Refresh func()
+	// MCP is 外部 agent（MCP）; nil takes the section away (phones).
+	MCP *MCPSettings
 }
 
 // AssistantSettingsValues are what 设置 → AI 助手 shows.

@@ -322,5 +322,6 @@ func (a *assistantState) settingsModel() *ui.AssistantSettingsModel {
 			a.l.st.change(func(s *data.LocalSettings) { s.SetWeeklyReview(on) })
 		},
 		Refresh: a.refreshStatus,
+		MCP:     a.l.mcpModel(),
 	}
 }

@@ -50,12 +50,15 @@ func (e *toolExecutor) appSettings() data.AppSettings {
 
 func (e *toolExecutor) requireModule(module domain.FeatureModule) error {
 	if !e.isModuleOn(module) {
-		return moduleOff(ModuleName(module), module == domain.FeatureModuleHabits)
+		return e.moduleOff(ModuleName(module), module == domain.FeatureModuleHabits)
 	}
 	return nil
 }
 
-func moduleOff(name string, habits bool) toolError {
+func (e *toolExecutor) moduleOff(name string, habits bool) toolError {
+	if e.external {
+		return newToolError("这个模块没开（" + name + "），要用的话请用户在 OpenTodo 的设置里打开")
+	}
 	text := "这个模块没开，问用户要不要打开（" + name + "；用户同意后用 change_settings 打开，会先让用户确认）。" +
 		"如果用户说的其实是任务（“吃药打卡”而有“吃药”这个任务），就是完成任务，用 complete_tasks，不用问"
 	if habits {
@@ -168,7 +171,7 @@ func (e *toolExecutor) listHabitsCountdowns(a domain.JSONValue) (toolOutcome, er
 		}
 	}
 	if kind == "all" && !habitsOn && !countdownsOn {
-		return toolOutcome{}, moduleOff("习惯和倒数日都没开", true)
+		return toolOutcome{}, e.moduleOff("习惯和倒数日都没开", true)
 	}
 	if err := e.readEfficiencyData(); err != nil {
 		return toolOutcome{}, err
