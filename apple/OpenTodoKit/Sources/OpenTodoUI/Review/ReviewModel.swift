@@ -8,7 +8,7 @@ import OpenTodoDomain
 
 /// The ranges 回顾 offers.
 enum ReviewPeriod: String, CaseIterable, Identifiable, Sendable {
-    case thisWeek, lastWeek, thisMonth
+    case thisWeek, lastWeek, thisMonth, lastMonth
 
     var id: String { rawValue }
 
@@ -17,13 +17,16 @@ enum ReviewPeriod: String, CaseIterable, Identifiable, Sendable {
         case .thisWeek: .thisWeek
         case .lastWeek: .lastWeek
         case .thisMonth: .thisMonth
+        case .lastMonth: .lastMonth
         }
     }
 
     var label: String { stats.label }
 
     /// 周 / 月: what the stretches it's compared with are called.
-    var unit: String { self == .thisMonth ? "月" : "周" }
+    var unit: String { isMonth ? "月" : "周" }
+
+    var isMonth: Bool { self == .thisMonth || self == .lastMonth }
 }
 
 /// A task that's been dragging on: overdue a long time, or in 收集箱 for
@@ -79,7 +82,11 @@ struct ReviewSummary {
     var completedNote: String? {
         guard let last = stats.previous.first else { return nil }
         let diff = stats.completed - last.completed
-        let before = period == .thisMonth ? "上月" : "上周"
+        let before = switch period {
+        case .thisWeek, .lastWeek: "上周"
+        case .thisMonth: "上月"
+        case .lastMonth: "前一个月"
+        }
         let compared = diff == 0 ? "和\(before)一样" : diff > 0 ? "比\(before)多 \(diff) 件" : "比\(before)少 \(-diff) 件"
         guard let average = stats.previousAverage, stats.previous.count > 1 else { return compared }
         return "\(compared) · 前 \(stats.previous.count) \(period.unit)平均 \(Self.number(average)) 件"
@@ -107,7 +114,7 @@ struct ReviewSummary {
 
     /// The day's chart: 一 二 … for a week, 1 2 … for a month.
     func dayLabel(_ d: Day) -> String {
-        period == .thisMonth ? "\(d.day)" : String(weekdayName(d).suffix(1))
+        period.isMonth ? "\(d.day)" : String(weekdayName(d).suffix(1))
     }
 
     static func number(_ x: Double) -> String {

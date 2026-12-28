@@ -865,6 +865,77 @@ public final class TaskRepo: Sendable {
         }
     }
 
+    // MARK: - Work logs
+    //
+    // They stay when their task goes to the trash or is deleted for good
+    // (what was done that week was still done), and stay with a repeating
+    // task when an occurrence is finished: the finished copy gets none.
+
+    /// Writes down what was done on `day`, as progress on `taskId` or (nil)
+    /// on its own. Blank text writes nothing: nil.
+    @discardableResult
+    public func addWorkLog(day: Day, content: String, taskId: String? = nil, id: String? = nil) async throws -> String? {
+        let content = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !content.isEmpty else { return nil }
+        let id = id ?? newId()
+        try await write { db in
+            let now = self.now
+            try WorkLog(id: id, day: day, content: content, taskId: taskId, createdAt: now, updatedAt: now).insert(db)
+        }
+        return id
+    }
+
+    /// Changes a work log's day, text or both. Blank text leaves the text
+    /// as it was.
+    public func updateWorkLog(_ id: String, day: Day? = nil, content: String? = nil) async throws {
+        let content = content?.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await write { db in
+            guard var log = try WorkLog.fetchOne(db, key: id), log.deletedAt == nil else { return }
+            let before = log
+            if let day { log.day = day }
+            if let content, !content.isEmpty { log.content = content }
+            guard log != before else { return }
+            log.updatedAt = self.now
+            log.dirty = true
+            try log.update(db)
+        }
+    }
+
+    public func deleteWorkLog(_ id: String) async throws {
+        try await write { db in
+            let now = self.now
+            try db.execute(
+                sql: "UPDATE work_logs SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ? AND deleted_at IS NULL",
+                arguments: [now, now, id]
+            )
+        }
+    }
+
+    /// Puts a deleted work log back as it was (undo), also when its
+    /// tombstone has been synced and dropped meanwhile.
+    public func restoreWorkLog(_ log: WorkLog) async throws {
+        try await write { db in
+            var back = log
+            back.serverVersion = try WorkLog.fetchOne(db, key: log.id)?.serverVersion ?? log.serverVersion
+            back.updatedAt = self.now
+            back.deletedAt = nil
+            back.dirty = true
+            try back.upsert(db)
+        }
+    }
+
+    /// The work logs of `from` to `through`, both included, by day, then in
+    /// the order written.
+    public func workLogs(from: Day, through: Day) async throws -> [WorkLog] {
+        try await database.writer.read { db in
+            try WorkLog.fetchAll(
+                db,
+                sql: "SELECT * FROM work_logs WHERE deleted_at IS NULL AND day >= ? AND day <= ? ORDER BY day, created_at, id",
+                arguments: [from.key, through.key]
+            )
+        }
+    }
+
     // MARK: - First run
 
     /// The ids of the welcome items. Fixed: every install creates the same

@@ -8,6 +8,7 @@
 //     model.search      SearchState     the search field
 //     model.taskList    TaskListState   folded groups, 显示已完成, quick add focus
 //     model.assistant   AssistantModel  the AI assistant's panel (Assistant/)
+//     model.workLogs    WorkLogsModel   work logs by day and by task (WorkLogs/)
 //
 // A new feature adds its own `@Observable` class in its own file and one
 // `let` here, so features don't step on each other.
@@ -75,6 +76,9 @@ public final class AppModel {
     public let efficiency = EfficiencyModel()
     /// The AI assistant: its conversation, panel and voice (Assistant/AssistantModel.swift).
     public let assistant = AssistantModel()
+    /// 工作记录: what was done by day, on its own or as a task's progress
+    /// (WorkLogs/WorkLogsModel.swift).
+    public let workLogs = WorkLogsModel()
 
     // MARK: Where we are
 

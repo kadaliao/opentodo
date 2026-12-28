@@ -161,6 +161,13 @@ extension AppDatabase {
         }
     }
 
+    // MARK: Work logs
+
+    /// Every work log that isn't deleted, by day, then in the order written.
+    public func observeWorkLogs() -> DatabaseObservation<[WorkLog]> {
+        observe { try WorkLog.fetchAll($0, sql: "SELECT * FROM work_logs WHERE deleted_at IS NULL ORDER BY day, created_at, id") }
+    }
+
     /// Rows waiting to be pushed, across every synced table
     /// (`watchDirtyCount`, for the sign-out warning and pending indicator).
     public func observeDirtyCount() -> DatabaseObservation<Int> {

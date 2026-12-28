@@ -47,6 +47,10 @@ public final class SyncEngine: Sendable {
     /// (old servers don't know the `attachment` entity and reject the entire
     /// `/v1/sync` batch if we push one).
     private let attachmentsSupported = Mutex<[String: Bool]>([:])
+    /// The same for the `worklog` entity, from `/v1/sync/entities`. A “no”
+    /// is kept for the UI only: every pass with work logs waiting asks again,
+    /// so they go out as soon as the server is upgraded.
+    private let workLogsSupported = Mutex<[String: Bool]>([:])
 
     public init(_ database: AppDatabase, session: URLSession = .shared, tokens: any TokenStore, pageSize: Int = 500) {
         self.database = database
@@ -66,6 +70,16 @@ public final class SyncEngine: Sendable {
         }
     }
 
+    /// Whether `serverUrl` takes work logs; nil when nothing has asked yet.
+    public func workLogsSupported(by serverUrl: String) -> Bool? {
+        workLogsSupported.withLock { $0[serverUrl] }
+    }
+
+    /// Forgets the answer for `serverUrl` (signing in or out).
+    public func forgetWorkLogsSupport(of serverUrl: String) {
+        workLogsSupported.withLock { _ = $0.removeValue(forKey: serverUrl) }
+    }
+
     private var writer: any DatabaseWriter { database.writer }
 
     /// Push what changed here, pull what changed elsewhere, until both are
@@ -79,12 +93,18 @@ public final class SyncEngine: Sendable {
         }
         var cursor = Int(try await database.getValue(Keys.cursor) ?? "") ?? 0
         var pushed = 0, pulled = 0
+        /// The server said no in this pass; not asked again until the next.
+        var workLogsRefused = false
 
         // Bounded so a misbehaving server can't keep us looping.
         for _ in 0 ..< 10000 {
             let includeAttachments = try await resolveAttachmentsSupported(account)
+            let includeWorkLogs = workLogsRefused ? false : try await resolveWorkLogsSupported(account)
+            if includeWorkLogs == false { workLogsRefused = true }
             let pending = try await writer.read { [pageSize] in
-                try dirtyRecords($0, limit: pageSize, includeAttachments: includeAttachments)
+                try dirtyRecords(
+                    $0, limit: pageSize, includeAttachments: includeAttachments, includeWorkLogs: includeWorkLogs == true
+                )
             }
             let res = try await post(account, cursor, pending)
             try await writer.write { [tokens, database] db in
@@ -142,6 +162,32 @@ public final class SyncEngine: Sendable {
         throw errorFrom(status: status, body: data)
     }
 
+    /// Asks `/v1/sync/entities` whether this server knows work logs, when
+    /// some are waiting to be pushed and it hasn't said yes before. Nil when
+    /// none are waiting.
+    private func resolveWorkLogsSupported(_ account: Account) async throws -> Bool? {
+        if workLogsSupported(by: account.serverUrl) == true { return true }
+        let waiting = try await writer.read { db in
+            try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM work_logs WHERE dirty = 1)") ?? false
+        }
+        guard waiting else { return nil }
+        let (status, data) = try await send(
+            session, "GET", "\(account.serverUrl)/v1/sync/entities",
+            body: nil, token: account.token, timeout: 20
+        )
+        let supported: Bool
+        switch status {
+        case 200:
+            supported = JSONValue(parsing: data)?["entities"]?.arrayValue?.contains { $0.stringValue == Entity.worklog } ?? false
+        case 404, 405, 501:
+            supported = false
+        default:
+            throw errorFrom(status: status, body: data)
+        }
+        workLogsSupported.withLock { $0[account.serverUrl] = supported }
+        return supported
+    }
+
     private func post(_ account: Account, _ cursor: Int, _ pending: [WireRecord]) async throws -> SyncResponse {
         let body: JSONValue = .fields([
             ("cursor", .int(cursor)),
@@ -181,10 +227,13 @@ func ensureStillSignedIn(_ db: Database, _ database: AppDatabase, _ account: Acc
 
 /// Dirty rows, in `SyncedTable` order: lists first so a task never
 /// arrives before its list.
-func dirtyRecords(_ db: Database, limit: Int, includeAttachments: Bool = true) throws -> [WireRecord] {
+func dirtyRecords(
+    _ db: Database, limit: Int, includeAttachments: Bool = true, includeWorkLogs: Bool = true
+) throws -> [WireRecord] {
     var out: [WireRecord] = []
     for table in SyncedTable.allCases where out.count < limit {
         if table == .attachments && !includeAttachments { continue }
+        if table == .workLogs && !includeWorkLogs { continue }
         out += try table.dirtyRecords(db, limit: limit - out.count)
     }
     return out

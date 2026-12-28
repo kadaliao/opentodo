@@ -168,14 +168,14 @@ func raw<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
 
     // MARK: Swift version only
 
-    @Test("a new database has drift's tables, the efficiency ones and attachments, at version 9")
+    @Test("a new database has drift's tables, the efficiency ones, attachments and work logs, at version 10")
     func newDatabase() async throws {
         let db = try AppDatabase.inMemory()
         let (version, sql) = try await db.writer.read { db in
             (try Int.fetchOne(db, sql: "PRAGMA user_version"),
              try String.fetchOne(db, sql: "SELECT sql FROM sqlite_master WHERE name = 'tasks'"))
         }
-        #expect(version == 9)
+        #expect(version == 10)
         // As `sqlite3 opentodo.sqlite .schema` prints it for a database the
         // Flutter version created.
         #expect(sql == #"CREATE TABLE "tasks" ("created_at" INTEGER NOT NULL, "updated_at" INTEGER NOT NULL, "deleted_at" INTEGER NULL, "server_version" INTEGER NOT NULL DEFAULT 0, "dirty" INTEGER NOT NULL DEFAULT 1 CHECK ("dirty" IN (0, 1)), "id" TEXT NOT NULL, "list_id" TEXT NOT NULL, "section_id" TEXT NULL, "title" TEXT NOT NULL, "content" TEXT NOT NULL DEFAULT '', "priority" INTEGER NOT NULL DEFAULT 0, "due_date" TEXT NULL, "due_time" INTEGER NULL, "duration" INTEGER NULL, "time_zone" TEXT NULL, "tags" TEXT NOT NULL DEFAULT '[]', "status" INTEGER NOT NULL DEFAULT 0, "completed_at" INTEGER NULL, "reminders" TEXT NOT NULL DEFAULT '[]', "repeat_rule" TEXT NULL, "repeat_from" INTEGER NOT NULL DEFAULT 0, "pinned_at" INTEGER NULL, "trashed_at" INTEGER NULL, "sort_order" REAL NOT NULL DEFAULT 0.0, PRIMARY KEY ("id"))"#)
@@ -184,7 +184,7 @@ func raw<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
         let drift = try await fresh.read(columns)
         let ours = try await db.writer.read(columns)
         #expect(ours.filter { drift[$0.key] != nil } == drift)
-        #expect(Set(ours.keys).subtracting(drift.keys) == ["habits", "habit_checkins", "focus_sessions", "countdowns", "attachments"])
+        #expect(Set(ours.keys).subtracting(drift.keys) == ["habits", "habit_checkins", "focus_sessions", "countdowns", "attachments", "work_logs"])
         #expect(ours["habit_checkins"] == [
             "created_at INTEGER 1 - 0", "updated_at INTEGER 1 - 0", "deleted_at INTEGER 0 - 0", "server_version INTEGER 1 0 0",
             "dirty INTEGER 1 1 0", "id TEXT 1 - 1", "habit_id TEXT 1 - 0", "day TEXT 1 - 0", "value REAL 1 0.0 0", "status INTEGER 1 0 0",
@@ -194,6 +194,10 @@ func raw<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
             "dirty INTEGER 1 1 0", "id TEXT 1 - 1", "task_id TEXT 1 - 0", "filename TEXT 1 - 0",
             "mime_type TEXT 1 'application/octet-stream' 0", "size INTEGER 1 0 0", "sha256 TEXT 1 - 0",
             "sort_order REAL 1 0.0 0", "uploaded INTEGER 1 0 0",
+        ])
+        #expect(ours["work_logs"] == [
+            "created_at INTEGER 1 - 0", "updated_at INTEGER 1 - 0", "deleted_at INTEGER 0 - 0", "server_version INTEGER 1 0 0",
+            "dirty INTEGER 1 1 0", "id TEXT 1 - 1", "day TEXT 1 - 0", "content TEXT 1 '' 0", "task_id TEXT 0 - 0",
         ])
     }
 
@@ -207,7 +211,7 @@ func raw<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
 
         let fresh = try AppDatabase.inMemory()
         #expect(try await db.writer.read(columns) == fresh.writer.read(columns))
-        #expect(try await db.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 9)
+        #expect(try await db.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 10)
 
         let task = try #require(try await db.observeTasks().first().first)
         #expect(task.title == "旧任务")
@@ -276,7 +280,7 @@ func raw<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
         let cursor = try #require(after["key_values"]?.first { $0[0] == "sync.cursor".databaseValue })
         #expect(cursor[1] == "0".databaseValue)
         #expect(after["key_values"]?.count == before["key_values"]?.count)
-        #expect(try raw(url) { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 9)
+        #expect(try raw(url) { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 10)
     }
 
     @Test("8 → 9: adds attachments table, keeps existing data, resets sync.cursor, and is repeatable")
@@ -293,7 +297,7 @@ func raw<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
         try initial.close()
 
         let upgraded = try AppDatabase.open(at: url)
-        #expect(try await upgraded.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 9)
+        #expect(try await upgraded.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 10)
         #expect(try await upgraded.getValue(Keys.cursor) == "0")
         #expect(try await upgraded.observeTasks().first().map(\.title) == ["已有任务"])
         try await upgraded.writer.write { db in
@@ -309,12 +313,46 @@ func raw<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
 
         let again = try AppDatabase.open(at: url)
         defer { try? again.close() }
-        #expect(try await again.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 9)
+        #expect(try await again.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 10)
         #expect(try await again.getValue(Keys.cursor) == "0")
         #expect(try await again.observeAttachments(taskId: "t1").first().map(\.filename) == ["note.txt"])
     }
 
-    @Test("a version-9 database the Flutter version opened (it writes back 7) comes back as it was")
+    @Test("9 → 10: adds the work_logs table, keeps existing data, resets sync.cursor, and is repeatable")
+    func nineToTen() async throws {
+        let dir = try TempDir()
+        let url = dir.file()
+        let initial = try AppDatabase.open(at: url)
+        try await initial.writer.write { db in
+            try TodoTask(id: "t1", title: "已有任务", createdAt: 10, updatedAt: 10).insert(db)
+            try TaskAttachment(id: "a1", taskId: "t1", filename: "x.png", sha256: String(repeating: "c", count: 64)).insert(db)
+            try db.setValue("88", forKey: Keys.cursor)
+            try db.execute(sql: "DROP TABLE work_logs")
+            try db.execute(sql: "PRAGMA user_version = 9")
+        }
+        try initial.close()
+
+        let upgraded = try AppDatabase.open(at: url)
+        #expect(try await upgraded.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 10)
+        #expect(try await upgraded.getValue(Keys.cursor) == "0")
+        #expect(try await upgraded.observeTasks().first().map(\.title) == ["已有任务"])
+        #expect(try await upgraded.observeAttachments(taskId: "t1").first().map(\.filename) == ["x.png"])
+        try await upgraded.writer.write { db in
+            try WorkLog(id: "w1", day: Day(2026, 12, 28), content: "联调", taskId: "t1", createdAt: 20, updatedAt: 20).insert(db)
+            try db.setValue("99", forKey: Keys.cursor)
+            // Simulate re-running migration 10 (idempotent).
+            try db.execute(sql: "PRAGMA user_version = 9")
+        }
+        try upgraded.close()
+
+        let again = try AppDatabase.open(at: url)
+        defer { try? again.close() }
+        #expect(try await again.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 10)
+        #expect(try await again.getValue(Keys.cursor) == "0")
+        #expect(try await again.observeWorkLogs().first().map(\.content) == ["联调"])
+    }
+
+    @Test("a version-10 database the Flutter version opened (it writes back 7) comes back as it was")
     func flutterWroteSevenBack() async throws {
         let dir = try TempDir()
         let url = dir.file()
@@ -331,7 +369,7 @@ func raw<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
         defer { try? db.close() }
         #expect(try await db.observeHabits().first().map(\.name) == ["喝水"])
         #expect(try await db.observeAttachments(taskId: "t").first().map(\.filename) == ["x.png"])
-        #expect(try await db.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 9)
+        #expect(try await db.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 10)
         #expect(try await db.getValue(Keys.cursor) == "0")
     }
 
@@ -340,9 +378,9 @@ func raw<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
         let dir = try TempDir()
         let url = dir.file()
         _ = try AppDatabase.open(at: url).close()
-        try await DatabaseQueue(path: url.path).write { try $0.execute(sql: "PRAGMA user_version = 10") }
+        try await DatabaseQueue(path: url.path).write { try $0.execute(sql: "PRAGMA user_version = 11") }
         let db = try AppDatabase.open(at: url)
-        #expect(try await db.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 10)
+        #expect(try await db.writer.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 11)
         try db.close()
     }
 }

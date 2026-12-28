@@ -3,9 +3,11 @@
 // assistant (“这周怎么样” → `navigate`). On the Mac and iPad it takes the
 // list's place in the tasks module; on a phone it's pushed from 已完成.
 //
-//   - 本周 / 上周 / 本月;
+//   - 本周 / 上周 / 本月 / 上月;
 //   - the numbers: finished (against the stretches before), on time, new
 //     against finished, focus (专注 on), habits (习惯 on);
+//   - 工作记录 by day, with the tasks finished; 记一条, 复制为文字
+//     (WorkLogs/WorkLogViews.swift);
 //   - charts: by day, by list, by hour;
 //   - 一直拖着的: long overdue, or a month in 收集箱, each with 改到今天,
 //     清日期 and 删除;
@@ -32,6 +34,7 @@ struct ReviewScreen: View {
             VStack(alignment: .leading, spacing: 16 * s) {
                 header(summary)
                 numbers(summary)
+                ReviewWorkLogs(period: period)
                 byDay(summary)
                 HStack(alignment: .top, spacing: 16 * s) {
                     byList(summary)
@@ -60,7 +63,10 @@ struct ReviewScreen: View {
                 }
             }
         }
-        .task { model.efficiency.start(model) }
+        .task {
+            model.efficiency.start(model)
+            model.workLogs.start(model)
+        }
     }
 
     private var summary: ReviewSummary {
@@ -125,7 +131,7 @@ struct ReviewScreen: View {
             }
             .chartXAxis {
                 AxisMarks { v in
-                    if summary.period == .thisMonth {
+                    if summary.period.isMonth {
                         // Every fifth day is enough on a month.
                         if let label = v.as(String.self), let n = Int(label), n == 1 || n % 5 == 0 { AxisValueLabel() }
                     } else {

@@ -41,6 +41,9 @@ public final class SyncController {
     public private(set) var pendingChanges = 0
     /// While a sync runs: what it has pushed and pulled so far.
     public private(set) var progress: SyncReport?
+    /// Work logs are waiting that the server is too old to take; they stay
+    /// on this device until it's upgraded.
+    public private(set) var workLogsUnsupported = false
 
     public let database: AppDatabase
     public let tokens: any TokenStore
@@ -105,6 +108,7 @@ public final class SyncController {
         try await completeSignIn(database, account, tokens: tokens)
         self.account = account
         engine.setAttachmentsSupported(for: account.serverUrl, supported: nil)
+        engine.forgetWorkLogsSupport(of: account.serverUrl)
         await begin()
         onAccountChange?()
     }
@@ -116,6 +120,7 @@ public final class SyncController {
         end()
         if let account {
             engine.setAttachmentsSupported(for: account.serverUrl, supported: nil)
+            engine.forgetWorkLogsSupport(of: account.serverUrl)
             await AuthApi(session: session).signOut(account)
         }
         do {
@@ -136,6 +141,7 @@ public final class SyncController {
         try await AuthApi(session: session).deleteAccount(account)
         end()
         engine.setAttachmentsSupported(for: account.serverUrl, supported: nil)
+        engine.forgetWorkLogsSupport(of: account.serverUrl)
         self.account = nil
         do {
             try await clearLocalData(database, tokens: tokens, attachmentStore: attachmentStore)
@@ -179,6 +185,7 @@ public final class SyncController {
             } while again && generation == self.generation
             guard generation == self.generation else { return followNewAccount() }
             status = SyncStatus(.idle, lastSyncedAt: Date())
+            workLogsUnsupported = account.map { engine.workLogsSupported(by: $0.serverUrl) == false } ?? false
         } catch {
             guard generation == self.generation else { return followNewAccount() }
             let e = error as? SyncError ?? SyncError("unknown", "同步出错：\(error.localizedDescription)")
@@ -221,6 +228,7 @@ public final class SyncController {
         pending?.cancel()
         pending = nil
         again = false
+        workLogsUnsupported = false
         status = SyncStatus(.signedOut)
     }
 
