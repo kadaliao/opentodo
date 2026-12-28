@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
@@ -195,6 +196,212 @@ func TestAbout(t *testing.T) {
 	// 功能模块 lists the modules with a screen.
 	f.tab("通用")
 	f.has("功能模块", "习惯", "倒数日")
+	f.clean()
+}
+
+// sheet is 设置's panel on a desktop; false while it is closed.
+func (f *fixture) sheet() (mui.Rect, bool) {
+	d, ok := f.tt.AccessByRole(mui.RoleDialog, "设置")
+	return d.Bounds, ok
+}
+
+// 设置 keeps its size, so that its tabs stay where they are as they are
+// gone through (issue #18), also in a window it hardly fits.
+func TestSettingsKeepsItsSize(t *testing.T) {
+	for _, size := range [][2]float32{{1280, 800}, {700, 480}} {
+		f, _ := previewFixture(t, size[0], size[1], false)
+		f.openSettings()
+		first, ok := f.sheet()
+		if !ok {
+			t.Fatalf("%v: 设置 isn't open", size)
+		}
+		if want := min(600, size[1]-48); first.H != want || first.Y < 0 || first.Y+first.H > size[1] {
+			t.Errorf("%v: the sheet is at %+v, want it %v high in the window", size, first, want)
+		}
+		titles := []string{"通用", "任务", "通知", "AI 助手", "账号", "关于"}
+		// controls are where the tabs and 完成 are.
+		controls := func() []mui.Rect {
+			var out []mui.Rect
+			for _, title := range titles {
+				tab, _ := f.tt.AccessByRole(mui.RoleTab, title)
+				out = append(out, tab.Bounds)
+			}
+			done, _ := f.tt.AccessByRole(mui.RoleButton, "完成")
+			return append(out, done.Bounds)
+		}
+		before := controls()
+		if done := before[len(before)-1]; done.H <= 0 || done.Y+done.H > first.Y+first.H {
+			t.Errorf("%v: 完成 is at %+v, the sheet at %+v", size, done, first)
+		}
+		for _, title := range titles {
+			f.tab(title)
+			if at, _ := f.sheet(); at != first {
+				t.Errorf("%v: on %s the sheet is at %+v, %+v before", size, title, at, first)
+			}
+			if at := controls(); !slices.Equal(at, before) {
+				t.Errorf("%v: on %s the tabs and 完成 are at %+v, %+v before", size, title, at, before)
+			}
+		}
+		f.clean()
+	}
+}
+
+// A tab opens at its top, wherever the one before was scrolled to.
+func TestSettingsTabsOpenAtTheTop(t *testing.T) {
+	f, _ := previewFixture(t, 700, 480, false)
+	f.openSettings()
+	sheet, _ := f.sheet()
+	// Both are higher than the sheet here; label is on top of each.
+	label := map[string]string{"通用": "外观", "AI 助手": "使用 AI 助手"}
+	at := func(tab string) mui.Rect {
+		t.Helper()
+		r, ok := f.tt.Find(label[tab])
+		if !ok {
+			t.Fatalf("%s: no %q", tab, label[tab])
+		}
+		return r
+	}
+	top := map[string]mui.Rect{}
+	for tab := range label {
+		f.tab(tab)
+		top[tab] = at(tab)
+	}
+	for from, to := range map[string]string{"通用": "AI 助手", "AI 助手": "通用"} {
+		f.tab(from)
+		f.tt.Scroll(sheet.Center(), 0, 2000)
+		f.tt.Advance(time.Second)
+		f.settle()
+		if at(from) == top[from] {
+			t.Fatalf("%s doesn't scroll", from)
+		}
+		f.tab(to)
+		if got := at(to); got != top[to] {
+			t.Errorf("%s after %s scrolled down: %s at %+v, %+v at the top", to, from, label[to], got, top[to])
+		}
+	}
+	f.clean()
+}
+
+// A press outside 设置 leaves it, and what is being typed in it, as it was
+// (issue #18); Esc and 完成 close it, and so does what opens something it
+// would cover.
+func TestSettingsStaysOnAPressOutside(t *testing.T) {
+	f, _ := previewFixture(t, 1280, 800, false)
+	outside := func() {
+		t.Helper()
+		sheet, ok := f.sheet()
+		if !ok {
+			t.Fatal("设置 isn't open")
+		}
+		for _, p := range []mui.Point{{X: 5, Y: 400}, {X: sheet.X - 5, Y: sheet.Y + 20}, {X: 640, Y: sheet.Y + sheet.H + 20}, {X: 1200, Y: 20}} {
+			f.tt.ClickAt(p)
+			f.settle()
+			if _, ok := f.sheet(); !ok {
+				t.Fatalf("a press at %+v closed 设置", p)
+			}
+		}
+	}
+	closed := func(how string) {
+		t.Helper()
+		if _, ok := f.sheet(); ok {
+			t.Fatalf("%s: 设置 is still open", how)
+		}
+	}
+
+	f.openSettings()
+	f.tab("账号")
+	f.fill("邮箱", "me@example.com")
+	outside()
+	if field, _ := f.tt.AccessByRole(mui.RoleTextField, "邮箱"); field.Value != "me@example.com" {
+		t.Errorf("邮箱 holds %q after a press outside", field.Value)
+	}
+	// The field still has the keyboard.
+	f.tt.Type(".cn")
+	f.settle()
+	if field, _ := f.tt.AccessByRole(mui.RoleTextField, "邮箱"); field.Value != "me@example.com.cn" {
+		t.Errorf("邮箱 holds %q after typing on", field.Value)
+	}
+	f.back()
+	closed("Esc in a field")
+
+	// Each way of closing it, after a press outside, and it opens again.
+	f.openSettings()
+	outside()
+	f.back()
+	closed("Esc")
+	f.openSettings()
+	outside()
+	f.click("完成")
+	closed("完成")
+	f.openSettings()
+	outside()
+	f.live.Actions().Open("list:work")
+	f.settle()
+	closed("opening a list")
+	f.openSettings()
+	outside()
+	f.live.Actions().AddTask()
+	f.settle()
+	closed("快速添加")
+	if !f.tt.Focused("添加任务") {
+		t.Error("快速添加 didn't focus the field")
+	}
+
+	// A pop-up over it goes first, on its own.
+	for _, close := range []func(){f.back, func() { f.tt.ClickAt(mui.Point{X: 5, Y: 400}); f.settle() }} {
+		f.openSettings()
+		n := f.count("深色")
+		sel, ok := f.tt.AccessByRole(mui.RolePopUpButton, "外观")
+		if !ok {
+			sel, ok = f.tt.AccessByRole(mui.RoleComboBox, "外观")
+		}
+		if !ok {
+			t.Fatal("no pop-up 外观")
+		}
+		f.tt.ClickAt(sel.Bounds.Center())
+		f.settle()
+		if f.count("深色") != n+1 {
+			t.Fatal("外观's choices don't show")
+		}
+		close()
+		if f.count("深色") != n {
+			t.Error("外观's choices still show")
+		}
+		if _, ok := f.sheet(); !ok {
+			t.Error("设置 closed with the pop-up over it")
+		}
+		f.back()
+		closed("Esc after the pop-up")
+	}
+	f.clean()
+}
+
+// The questions asked over 设置 close on their own, and a press outside
+// 重新登录, a small dialog, still closes that one alone.
+func TestSettingsUnderItsQuestions(t *testing.T) {
+	f, d := previewFixture(t, 1280, 800, false)
+	d.ctrl.SetPreviewState(domain.Some(data.Account{ServerURL: "https://example.com", Email: "me@example.com", Token: "stale", UserID: "u"}),
+		data.SyncStatus{Phase: data.SyncPhaseError, Error: domain.Some(data.NewSyncError("unauthorized", "登录已失效，请重新登录"))},
+		0, domain.None[data.SyncReport]())
+	f.settle()
+	f.openSettings()
+	f.tab("账号")
+	for how, dismiss := range map[string]func(){
+		"Esc":             f.back,
+		"a press outside": func() { f.tt.ClickAt(mui.Point{X: 5, Y: 400}); f.settle() },
+	} {
+		f.clickControl("重新登录…")
+		if _, ok := f.tt.AccessByRole(mui.RoleDialog, "登录账号"); !ok {
+			t.Fatalf("%s: 重新登录 isn't asked", how)
+		}
+		dismiss()
+		if _, ok := f.tt.AccessByRole(mui.RoleDialog, "登录账号"); ok {
+			t.Errorf("%s: 重新登录 is still asked", how)
+		}
+		if _, ok := f.sheet(); !ok {
+			t.Fatalf("%s: 设置 closed with 重新登录", how)
+		}
+	}
 	f.clean()
 }
 

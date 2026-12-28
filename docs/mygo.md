@@ -83,7 +83,7 @@ mygo/
     schedule*.go         日期编辑器：桌面的弹出面板、手机的底部面板（schedule.go），接口（schedule_model.go）
     search_recent.go     搜索页还没输入时的最近搜索
     section_menu.go      分组标题上的 ⋯ 和它的对话框
-    settings.go          设置：桌面是窗口上的一张表（通用、任务、通知、AI 助手、账号、关于六个标签），手机是推进来的页面；外观
+    settings.go          设置：桌面是窗口上的一张表（通用、任务、通知、AI 助手、账号、关于六个标签），手机是推进来的页面；外观。桌面的表高度固定（换标签时标签栏不动），点外面不关，用“完成”或 Esc
     settings_system.go   设置里和系统有关的行：系统通知、闹钟和提醒（Android）、后台运行、快速添加的快捷键
     settings_spans.go    “设置 › 任务”的时间段默认时长
     settings_updates.go  “设置 › 关于”的软件更新，手机上单独的“设置 › 软件更新”页，自己查到新版本时的提示条
@@ -435,7 +435,7 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - 菜单项的 `.Shortcut(...)` 只是显示，按键要另外用 `mui.Shortcut` 绑。`Tester.Menu()` 只给菜单项的文字，看不到提示的键。
 - Ctrl 点击、Shift 点击的修饰键在 `OnClick` 里用 `mui.Current().Modifiers()` 读，`mui.Cmd` 在 Mac 上是 ⌘、别处是 Ctrl；测试里用 `Tester.HoldModifiers`。
 - `DynamicOn` 的键要能比较：带切片的结构体（一个回合、回顾的数字）先用 `reflect.DeepEqual` 换成版本号（`ui/assistant_panel.go` 的 `versionOf`），按版本号重建、里面 `Untrack` 读值。
-- `DialogBase` 的 open 信号：点外面或 Esc 会把它设成 false；要拦住（确认还在等时先当成“取消”）就在 `Watch` 里马上设回 true。
+- `DialogBase` 的 open 信号：点外面或 Esc 会把它设成 false；要拦住（确认还在等时先当成“取消”）就在 `Watch` 里马上设回 true，里面的内容和焦点都留着。只想挡点外面、照样让 Esc 和按钮关：对话框用自己的一个信号，跟着真正管开关的那个走，Esc 由面板的 `OverlayShortcut` 先接走，这样对话框自己变成 false 就只剩点外面一种（`settings.go` 的 `sheetDialog`，issue #18）。
 - `Watch` 建立时就先跑一次，这次的 `prev` 是零值：用“和 `prev` 不一样”判断用户改了什么，一建立就会成立。日期框和批量面板的月历原来这样写，一打开就当成选了日期、自己关上，批量面板还把选中的任务都改到了今天（issue #1）。点了才做的事放在 `OnClick` 里（`drawMonth` 的 `picked`），点已经选中的那天也算数。
 - 弹出面板（`Popover`）最高只有锚点上面或下面剩下的地方，放不下的直接裁掉：日期面板在默认的 1100×720 窗口里“确定”就没了。面板里可能比这高的，中间放 `ScrollView`（`MinHeight(0)`，外面包着的列也要 `MinHeight(0)` 才会缩），底下的按钮留在外面；测试里看按钮的 `Bounds`，被裁掉的是 0（`date_field_test.go`）。`ScrollView` 的滚动条平时指针移上去才显示，要让人看出下面还有就 `KeepScrollbars(true)`。
 - `s.Padding` 里给了函数（跟着窗口高度变的）就不能再给别的值，会 panic：只把会变的那一边写成 `s.PaddingTop(func…)`。
