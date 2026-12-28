@@ -20,6 +20,8 @@ struct SignInFields: View {
 
     @FocusState private var focus: Field?
     private enum Field { case email, password, server }
+    /// The password shows as typed, not as dots.
+    @State private var showsPassword = false
 
     // A Mac form shows the field's name beside it, an iPhone form only the
     // prompt: there the prompt has to say what the field is.
@@ -43,11 +45,17 @@ struct SignInFields: View {
                 .focused($focus, equals: .email)
                 .submitLabel(.next)
                 .onSubmit { focus = .password }
-            SecureField("密码", text: $request.password, prompt: Text(passwordPrompt))
+            passwordField
                 .textContentType(request.register ? .newPassword : .password)
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
+                .autocorrectionDisabled()
                 .focused($focus, equals: .password)
                 .submitLabel(.go)
                 .onSubmit(onSubmit)
+                .padding(.trailing, 28 * s)
+                .overlay(alignment: .trailing) { passwordEye }
         } header: {
             Picker("", selection: $request.register) {
                 Text("登录").tag(false)
@@ -95,6 +103,41 @@ struct SignInFields: View {
             .uiDefaultFont(.subheadline)
         }
         .disabled(busy)
+    }
+
+    @ViewBuilder private var passwordField: some View {
+        if showsPassword {
+            TextField("密码", text: $request.password, prompt: Text(passwordPrompt))
+        } else {
+            SecureField("密码", text: $request.password, prompt: Text(passwordPrompt))
+        }
+    }
+
+    /// Shows what was typed, or hides it again. The two are different
+    /// fields, so the focus is moved to the new one. (Hidden again, iOS
+    /// starts the password over at the first character typed, as in any
+    /// password field one comes back to.)
+    private var passwordEye: some View {
+        Button {
+            let typing = focus == .password
+            showsPassword.toggle()
+            if typing {
+                Task { focus = .password }
+            }
+        } label: {
+            Label(showsPassword ? "隐藏密码" : "显示密码", systemImage: showsPassword ? "eye.slash" : "eye")
+                .labelStyle(.iconOnly)
+                #if os(iOS)
+                // A finger's size; an overlay, it doesn't make the row taller.
+                .frame(width: 44, height: 44, alignment: .trailing)
+                .contentShape(.rect)
+                #endif
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        #if os(macOS)
+        .help(showsPassword ? "隐藏密码" : "显示密码")
+        #endif
     }
 }
 
