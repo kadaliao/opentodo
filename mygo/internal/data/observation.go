@@ -207,6 +207,17 @@ func (d *DB) ObservePendingAttachmentUploads() Observation[[]domain.TaskAttachme
 	}, slices.Equal)
 }
 
+// ReadWorkLogs reads every work log that isn't deleted, by day, then in the
+// order written, inside a read or write.
+func ReadWorkLogs(ctx context.Context, tx Tx) ([]domain.WorkLog, error) {
+	return WorkLogTable.Fetch(ctx, tx, "WHERE deleted_at IS NULL ORDER BY day, created_at, id")
+}
+
+// ObserveWorkLogs watches ReadWorkLogs (Swift's `observeWorkLogs`).
+func (d *DB) ObserveWorkLogs() Observation[[]domain.WorkLog] {
+	return ObserveFunc(d, ReadWorkLogs, slices.Equal)
+}
+
 // ObserveTaskData watches the task tables as one snapshot (Swift's
 // `observeTaskData`, in TaskData.swift).
 func (d *DB) ObserveTaskData() Observation[TaskData] {

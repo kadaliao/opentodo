@@ -39,6 +39,8 @@ const (
 	EntityCountdown = "countdown"
 	// Task attachments (schema 9).
 	EntityAttachment = "attachment"
+	// Work logs (schema 10).
+	EntityWorkLog = "worklog"
 )
 
 // WireRecord is one record as it travels to and from the server.
@@ -505,6 +507,36 @@ func AttachmentFromWire(r WireRecord) domain.TaskAttachment {
 		SHA256:        r.string("sha256").Or(""),
 		SortOrder:     r.double("sortOrder"),
 		Uploaded:      true,
+		CreatedAt:     r.createdAt(),
+		UpdatedAt:     r.UpdatedAt,
+		DeletedAt:     r.DeletedAt,
+		ServerVersion: r.Version,
+		Dirty:         false,
+	}
+}
+
+// MARK: - Work logs (schema 10)
+
+// WorkLogToWire is `workLog.wire`.
+func WorkLogToWire(l domain.WorkLog) WireRecord {
+	return wire(EntityWorkLog, l.ID, l.UpdatedAt, l.DeletedAt,
+		field("day", domain.JSONString(l.Day.Key())),
+		field("content", domain.JSONString(l.Content)),
+		field("taskId", domain.JSONStringOrNull(l.TaskID)),
+		field("createdAt", domain.JSONInt64(l.CreatedAt)),
+	)
+}
+
+// WorkLogFromWire is `WorkLog(wire:)`. A record without a readable day goes
+// on the day it was written.
+func WorkLogFromWire(r WireRecord) domain.WorkLog {
+	return domain.WorkLog{
+		ID: r.ID,
+		Day: r.day("day").OrElse(func() domain.Day {
+			return domain.DayIn(time.UnixMilli(r.createdAt()), time.Local)
+		}),
+		Content:       r.string("content").Or(""),
+		TaskID:        r.string("taskId"),
 		CreatedAt:     r.createdAt(),
 		UpdatedAt:     r.UpdatedAt,
 		DeletedAt:     r.DeletedAt,

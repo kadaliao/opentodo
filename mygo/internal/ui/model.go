@@ -68,6 +68,9 @@ type Model struct {
 	ExportAttachment func(taskID, attachmentID string)
 	DeleteAttachment func(taskID, attachmentID string)
 	RetryAttachment  func(taskID, attachmentID string)
+	// WorkLogs are the work logs (work_logs.go): 进度记录 in a task's
+	// detail, 工作记录 in 回顾; nil leaves both out.
+	WorkLogs *WorkLogsModel
 	// Rename and SetNotes keep what was typed in the detail's title and
 	// notes.
 	Rename   func(taskID, title string)
@@ -180,4 +183,7 @@ type ShellActions struct {
 	// assistant, account, about ("" the first). The debug launch's
 	// routes use it.
 	Settings func(tab string)
+	// AddWorkLog opens the work log editor on a new one, on a task or ("")
+	// on its own; nil without Model.WorkLogs. For the debug launch's routes.
+	AddWorkLog func(taskID string)
 }

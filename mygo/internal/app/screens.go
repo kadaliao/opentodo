@@ -313,6 +313,7 @@ func (l *Live) detail() *ui.TaskDetail {
 		out.AttachmentNotice = l.att.notice(signedIn)
 		out.AttachmentLimit = l.att.limit()
 	}
+	out.WorkLogs = l.logs.of(t.ID, today)
 	out.Created = "创建于 " + l.stamp(t.CreatedAt, today)
 	if finished {
 		out.Created += " · 完成于 " + l.stamp(t.CompletedAt.Or(t.UpdatedAt), today)

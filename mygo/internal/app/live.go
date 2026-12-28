@@ -135,8 +135,10 @@ type Live struct {
 	// effData is the efficiency modules' rows, read with snap; eff the
 	// modules (efficiency*.go).
 	effData *mui.Signal[data.EfficiencyData]
-	eff     *efficiency
-	lay     *layouts
+	// logs are the work logs (work_logs.go), read with snap.
+	logs *workLogs
+	eff  *efficiency
+	lay  *layouts
 
 	// actions are what the shell does when asked from outside (a
 	// notification, the tray, the global shortcut); rem the reminders,
@@ -184,6 +186,7 @@ func New(db *data.DB, repo *data.TaskRepo, opts Options) *Live {
 		selected: mui.NewSignal(opts.Places.Task()),
 		search:   mui.NewSignal(""),
 	}
+	l.logs = newWorkLogs(l)
 	l.st = newSettingsState(l, opts.Settings, opts.Appearance)
 	l.att = newAttachmentsState(l, opts.Attachments, opts.AttachmentPlatform)
 	if opts.Sync != nil {
@@ -244,8 +247,12 @@ func (l *Live) Wait() {
 func (l *Live) read(ctx context.Context) {
 	var d data.TaskData
 	var e data.EfficiencyData
+	var logs []domain.WorkLog
 	err := l.db.Read(ctx, func(tx data.Tx) (err error) {
 		if d, err = data.ReadTaskData(ctx, tx); err != nil {
+			return err
+		}
+		if logs, err = data.ReadWorkLogs(ctx, tx); err != nil {
 			return err
 		}
 		e, err = data.ReadEfficiencyData(ctx, tx)
@@ -263,6 +270,7 @@ func (l *Live) read(ctx context.Context) {
 	l.c.Post(func() {
 		l.snap.Set(d)
 		l.effData.Set(e)
+		l.logs.all.Set(logs)
 		l.loaded.Set(true)
 	})
 }
@@ -389,6 +397,7 @@ func (l *Live) Model() *ui.Model {
 		ExportAttachment: l.att.export,
 		DeleteAttachment: l.att.delete,
 		RetryAttachment:  l.att.retry,
+		WorkLogs:         l.logs.model(),
 		Rename:           l.rename,
 		SetNotes:         l.setNotes,
 		SetPinned:        l.setPinned,

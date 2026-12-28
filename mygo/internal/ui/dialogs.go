@@ -40,6 +40,8 @@ type Dialogs struct {
 	sections *sectionDialogs
 	// picked are the picked tasks' 选择日期… and 新标签… (taskmenu_picked.go).
 	picked *pickedDialogs
+	// workLog is the work log editor (work_logs.go).
+	workLog *mui.Signal[workLogEdit]
 }
 
 // newFilter is what Dialogs.filter holds while adding a filter.
@@ -65,6 +67,7 @@ func newDialogs(m *Model) *Dialogs {
 		filter:       mui.NewSignal(""),
 		sections:     newSectionDialogs(),
 		picked:       newPickedDialogs(),
+		workLog:      mui.NewSignal(workLogEdit{}),
 	}
 	return d
 }
@@ -283,6 +286,11 @@ func (d *Dialogs) make() {
 			}
 		}
 		listEditor(panel, list, m, func() { d.list.Set(listEdit{}) })
+	})
+
+	// 记进度 / 记一条 / 编辑记录.
+	mui.DialogFor(d.workLog, func(e workLogEdit, panel mui.Element) {
+		workLogEditor(panel, e, m.WorkLogs, mui.Untrack(size.Get).Width < PhoneWidth, func() { d.workLog.Set(workLogEdit{}) })
 	})
 
 	// The questions.

@@ -5,9 +5,11 @@ package ui
 // assistant. On a computer it takes the list's place in 已完成; on a phone
 // it is pushed over 已完成.
 //
-//   - 本周 / 上周 / 本月;
+//   - 本周 / 上周 / 本月 / 上月;
 //   - the numbers: finished (against the stretches before), on time, new
 //     against finished, focus (专注 on), habits (习惯 on);
+//   - 工作记录 by day, with the tasks finished; 记一条, 复制为文字
+//     (work_logs.go);
 //   - charts: by day, by list, by hour;
 //   - 一直拖着的: long overdue, or a month in 收集箱, each with 改到今天,
 //     清日期 and 删除;
@@ -25,7 +27,8 @@ import (
 type ReviewModel struct {
 	// Shown: 回顾 takes 已完成's place.
 	Shown *mui.Signal[bool]
-	// Period is the range chosen: "this_week", "last_week", "this_month".
+	// Period is the range chosen: "this_week", "last_week", "this_month",
+	// "last_month".
 	Period *mui.Signal[string]
 	View   func() ReviewView
 	// Entry is 已完成's top line: 本周完成 23 件.
@@ -106,7 +109,7 @@ func (st *shellState) taskArea(p TaskListProps) mui.Element {
 	box := mui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill))
 	box.Children(func() {
 		mui.Show(func() bool { return reviewShown(st.m) }, func() {
-			ReviewPage(r, p.Phone, func(id string) {
+			ReviewPage(r, st.m.WorkLogs, st.d, p.Phone, func(id string) {
 				if p.Phone {
 					st.m.Selected.Set(id)
 					if p.OnOpen != nil {
@@ -141,9 +144,12 @@ func reviewEntry(model *Model, page *mui.Memo[TaskPage], m *Metrics) {
 	})
 }
 
-// ReviewPage is 回顾.
-func ReviewPage(r *ReviewModel, phone bool, openTask func(string)) mui.Element {
+// ReviewPage is 回顾; w and d are for its 工作记录.
+func ReviewPage(r *ReviewModel, w *WorkLogsModel, d *Dialogs, phone bool, openTask func(string)) mui.Element {
 	m := metricsOf(phone)
+	// Every day of 工作记录 shows; the first few again on another period.
+	allDays := mui.NewSignal(false)
+	mui.Watch(r.Period.Get, func(string, string) { allDays.Set(false) })
 	view := mui.NewMemoFunc(r.View, nil)
 	col := effScreen("回顾", phone)
 	col.Children(func() {
@@ -159,9 +165,10 @@ func ReviewPage(r *ReviewModel, phone bool, openTask func(string)) mui.Element {
 			})
 		}, nil)
 		effPage(phone, 760, func() {
-			mui.Row().Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-				segments("范围", r.Period, []string{"this_week", "last_week", "this_month"}, []string{"本周", "上周", "本月"})
-				mui.Spacer()
+			// On a narrow phone the dates go under the ranges.
+			mui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.Wrap(phone), s.Justify(s.SpaceBetween)).Children(func() {
+				segments("范围", r.Period, []string{"this_week", "last_week", "this_month", "last_month"},
+					[]string{"本周", "上周", "本月", "上月"})
 				if phone {
 					mui.Text(func() string { return view.Get().RangeLabel }).Style(s.FontSize(m.Sub+1), s.TextColor(TextSecondary), s.NoWrap(true))
 				}
@@ -169,6 +176,7 @@ func ReviewPage(r *ReviewModel, phone bool, openTask func(string)) mui.Element {
 			mui.DynamicOn(versionOf(view.Get), func(int) {
 				v := mui.Untrack(view.Get)
 				reviewTiles(v.Tiles, phone, m)
+				reviewWorkLogs(w, d, allDays, phone, m)
 				reviewByDay(v, phone, m)
 				if phone {
 					reviewByList(v, phone, m)

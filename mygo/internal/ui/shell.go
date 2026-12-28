@@ -114,8 +114,8 @@ func Shell(m *Model) mui.Element {
 		m.Current.Set(id)
 	})
 	if a := m.Actions; a != nil {
-		a.Open, a.AddTask, a.Settings = st.reveal, st.addTask, st.openSettings
-		mui.OnCleanup(func() { a.Open, a.AddTask, a.Settings = nil, nil, nil })
+		a.Open, a.AddTask, a.Settings, a.AddWorkLog = st.reveal, st.addTask, st.openSettings, st.d.AddWorkLog()
+		mui.OnCleanup(func() { a.Open, a.AddTask, a.Settings, a.AddWorkLog = nil, nil, nil, nil })
 	}
 
 	st.chrome = newChrome()

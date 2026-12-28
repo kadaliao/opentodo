@@ -1334,6 +1334,100 @@ func (r *TaskRepo) ReferencedAttachmentSHA256s(ctx context.Context) (map[string]
 	return out, err
 }
 
+// MARK: - Work logs
+//
+// They stay when their task goes to the trash or is deleted for good (what
+// was done that week was still done), and stay with a repeating task when
+// an occurrence is finished: the finished copy gets none.
+
+// AddWorkLogArgs are what AddWorkLog takes.
+type AddWorkLogArgs struct {
+	// ID is the new row's id; None: a new UUID v7.
+	ID      domain.Opt[string]
+	Day     domain.Day
+	Content string
+	// TaskID is the task it is progress on; None: it stands on its own.
+	TaskID domain.Opt[string]
+}
+
+// AddWorkLog writes down what was done on a day and returns its id. Blank
+// text writes nothing: None.
+func (r *TaskRepo) AddWorkLog(ctx context.Context, a AddWorkLogArgs) (domain.Opt[string], error) {
+	content := strings.TrimSpace(a.Content)
+	if content == "" {
+		return domain.None[string](), nil
+	}
+	id := a.ID.OrElse(r.NewID)
+	err := r.write(ctx, func(w TaskTx) error {
+		l := domain.NewWorkLog(id)
+		l.Day, l.Content, l.TaskID = a.Day, content, a.TaskID
+		l.CreatedAt = r.nowMs()
+		l.UpdatedAt = l.CreatedAt
+		return WorkLogTable.Insert(ctx, w.tx, l)
+	})
+	if err != nil {
+		return domain.None[string](), err
+	}
+	return domain.Some(id), nil
+}
+
+// UpdateWorkLog changes a work log's day, text or both; None leaves it.
+// Blank text leaves the text as it was.
+func (r *TaskRepo) UpdateWorkLog(ctx context.Context, id string, day domain.Opt[domain.Day], content domain.Opt[string]) error {
+	return r.write(ctx, func(w TaskTx) error {
+		got, err := WorkLogTable.Get(ctx, w.tx, id)
+		if err != nil || !got.OK || got.V.DeletedAt.OK {
+			return err
+		}
+		l := got.V
+		l.Day = day.Or(l.Day)
+		if text := strings.TrimSpace(content.Or("")); text != "" {
+			l.Content = text
+		}
+		if l == got.V {
+			return nil
+		}
+		l.UpdatedAt, l.Dirty = r.nowMs(), true
+		return WorkLogTable.Update(ctx, w.tx, l)
+	})
+}
+
+// DeleteWorkLog deletes a work log.
+func (r *TaskRepo) DeleteWorkLog(ctx context.Context, id string) error {
+	return r.write(ctx, func(w TaskTx) error {
+		now := r.nowMs()
+		return exec(ctx, w.tx,
+			"UPDATE work_logs SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ? AND deleted_at IS NULL", now, now, id)
+	})
+}
+
+// RestoreWorkLog puts a deleted work log back as it was (undo), also when
+// its tombstone has been synced and dropped meanwhile.
+func (r *TaskRepo) RestoreWorkLog(ctx context.Context, l domain.WorkLog) error {
+	return r.write(ctx, func(w TaskTx) error {
+		got, err := WorkLogTable.Get(ctx, w.tx, l.ID)
+		if err != nil {
+			return err
+		}
+		if got.OK {
+			l.ServerVersion = got.V.ServerVersion
+		}
+		l.UpdatedAt, l.DeletedAt, l.Dirty = r.nowMs(), domain.None[int64](), true
+		return WorkLogTable.Upsert(ctx, w.tx, l)
+	})
+}
+
+// WorkLogs are the work logs of from to through, both included, by day,
+// then in the order written.
+func (r *TaskRepo) WorkLogs(ctx context.Context, from, through domain.Day) (out []domain.WorkLog, err error) {
+	err = r.db.Read(ctx, func(tx Tx) error {
+		out, err = WorkLogTable.Fetch(ctx, tx,
+			"WHERE deleted_at IS NULL AND day >= ? AND day <= ? ORDER BY day, created_at, id", from.Key(), through.Key())
+		return err
+	})
+	return out, err
+}
+
 // MARK: - First run
 
 // SeedListID is the id of the welcome list. The welcome items' ids are

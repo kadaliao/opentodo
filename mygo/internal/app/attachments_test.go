@@ -61,7 +61,8 @@ func TestAttachmentsPickOpenExportDelete(t *testing.T) {
 		exportDest: filepath.Join(tmp, "exported.pdf"),
 	}
 	f := newFixtureWith(t, fixtureOptions{
-		w: 1280, h: 800,
+		// Tall enough for 附件, under 进度记录, to show.
+		w: 1280, h: 1000,
 		seed: seedScreens,
 		options: func(o *Options) {
 			o.AttachmentPlatform = plat

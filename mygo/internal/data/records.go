@@ -55,12 +55,13 @@ const (
 	syncedCheckins    syncedTable = "habit_checkins"
 	syncedFocus       syncedTable = "focus_sessions"
 	syncedCountdowns  syncedTable = "countdowns"
+	syncedWorkLogs    syncedTable = "work_logs"
 )
 
 // allSyncedTables is Swift's `SyncedTable.allCases`, in push order.
 var allSyncedTables = []syncedTable{
 	syncedLists, syncedSections, syncedTasks, syncedChecklist, syncedAttachments, syncedFilters,
-	syncedHabits, syncedCheckins, syncedFocus, syncedCountdowns,
+	syncedHabits, syncedCheckins, syncedFocus, syncedCountdowns, syncedWorkLogs,
 }
 
 // entity is the record type name on the wire.
@@ -86,6 +87,8 @@ func (t syncedTable) entity() string {
 		return EntityFocus
 	case syncedCountdowns:
 		return EntityCountdown
+	case syncedWorkLogs:
+		return EntityWorkLog
 	}
 	return ""
 }
@@ -135,6 +138,8 @@ func (t syncedTable) dirtyRecords(ctx context.Context, tx Tx, limit int) ([]Wire
 		return dirtyWire(ctx, tx, FocusSessionTable, FocusSessionToWire, limit)
 	case syncedCountdowns:
 		return dirtyWire(ctx, tx, CountdownTable, CountdownToWire, limit)
+	case syncedWorkLogs:
+		return dirtyWire(ctx, tx, WorkLogTable, WorkLogToWire, limit)
 	}
 	return nil, nil
 }
@@ -162,6 +167,8 @@ func (t syncedTable) store(ctx context.Context, tx Tx, r WireRecord) error {
 		return FocusSessionTable.Upsert(ctx, tx, FocusSessionFromWire(r))
 	case syncedCountdowns:
 		return CountdownTable.Upsert(ctx, tx, CountdownFromWire(r))
+	case syncedWorkLogs:
+		return WorkLogTable.Upsert(ctx, tx, WorkLogFromWire(r))
 	}
 	return nil
 }
@@ -585,6 +592,30 @@ var AttachmentTable = newTable("attachments",
 	func(a domain.TaskAttachment) []any {
 		return syncValues([]any{a.ID, a.TaskID, a.Filename, a.MimeType, a.Size, a.SHA256, a.SortOrder, boolValue(a.Uploaded)},
 			a.CreatedAt, a.UpdatedAt, a.DeletedAt, a.ServerVersion, a.Dirty)
+	},
+)
+
+// MARK: - WorkLog
+
+// WorkLogTable is `work_logs`.
+var WorkLogTable = newTable("work_logs",
+	[]string{"id", "day", "content", "task_id"},
+	func(s scanner) (domain.WorkLog, error) {
+		var l domain.WorkLog
+		var day string
+		var taskID sql.NullString
+		var sy syncScan
+		if err := s.Scan(sy.after(&l.ID, &day, &l.Content, &taskID)...); err != nil {
+			return l, err
+		}
+		l.Day = domain.ParseDay(day).Or(domain.NewDay(2000, 1, 1))
+		l.TaskID = optString(taskID)
+		l.CreatedAt, l.UpdatedAt, l.DeletedAt, l.ServerVersion, l.Dirty = sy.fields()
+		return l, nil
+	},
+	func(l domain.WorkLog) []any {
+		return syncValues([]any{l.ID, l.Day.Key(), l.Content, nullable(l.TaskID)},
+			l.CreatedAt, l.UpdatedAt, l.DeletedAt, l.ServerVersion, l.Dirty)
 	},
 )
 

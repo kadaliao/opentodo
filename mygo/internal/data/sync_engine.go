@@ -79,6 +79,11 @@ type SyncEngine struct {
 
 	capMu    sync.Mutex
 	attachOK map[string]bool
+	// workLogsOK is the same for the worklog entity, from
+	// /v1/sync/entities. A "no" is kept for the UI only: every pass with
+	// work logs waiting asks again, so they go out as soon as the server is
+	// upgraded.
+	workLogsOK map[string]bool
 }
 
 // NewSyncEngine returns an engine for db with the default client and page
@@ -134,6 +139,65 @@ func (e *SyncEngine) resolveAttachmentsSupported(ctx context.Context, account Ac
 	return false, ErrorFrom(status, body)
 }
 
+// WorkLogsSupported reports whether serverURL takes work logs; None when
+// nothing has asked yet.
+func (e *SyncEngine) WorkLogsSupported(serverURL string) domain.Opt[bool] {
+	e.capMu.Lock()
+	defer e.capMu.Unlock()
+	if v, ok := e.workLogsOK[serverURL]; ok {
+		return domain.Some(v)
+	}
+	return domain.None[bool]()
+}
+
+// ForgetWorkLogsSupport forgets the answer for serverURL (signing in or
+// out).
+func (e *SyncEngine) ForgetWorkLogsSupport(serverURL string) {
+	e.capMu.Lock()
+	defer e.capMu.Unlock()
+	delete(e.workLogsOK, serverURL)
+}
+
+// resolveWorkLogsSupported asks /v1/sync/entities whether this server knows
+// work logs, when some are waiting to be pushed and it hasn't said yes
+// before. None when none are waiting.
+func (e *SyncEngine) resolveWorkLogsSupported(ctx context.Context, account Account) (domain.Opt[bool], error) {
+	none := domain.None[bool]()
+	if e.WorkLogsSupported(account.ServerURL) == domain.Some(true) {
+		return domain.Some(true), nil
+	}
+	var waiting bool
+	err := e.DB.Read(ctx, func(tx Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM work_logs WHERE dirty = 1)").Scan(&waiting)
+	})
+	if err != nil || !waiting {
+		return none, err
+	}
+	status, body, err := getReq(ctx, e.Client, account.ServerURL+"/v1/sync/entities", domain.Some(account.Token), 20*time.Second)
+	if err != nil {
+		return none, err
+	}
+	supported := false
+	switch status {
+	case 200:
+		for _, name := range domain.ParseJSONBytes(body).V.Get("entities").V.ArrayValue().V {
+			if name.StringValue() == domain.Some(EntityWorkLog) {
+				supported = true
+			}
+		}
+	case 404, 405, 501:
+	default:
+		return none, ErrorFrom(status, body)
+	}
+	e.capMu.Lock()
+	if e.workLogsOK == nil {
+		e.workLogsOK = map[string]bool{}
+	}
+	e.workLogsOK[account.ServerURL] = supported
+	e.capMu.Unlock()
+	return domain.Some(supported), nil
+}
+
 func getReq(ctx context.Context, client *http.Client, url string, token domain.Opt[string], timeout time.Duration) (int, []byte, error) {
 	if client == nil {
 		client = http.DefaultClient
@@ -184,6 +248,9 @@ func (e *SyncEngine) Sync(ctx context.Context, progress func(SyncReport)) (SyncR
 		cursor = 0
 	}
 	var report SyncReport
+	// The server said no to work logs in this pass; not asked again until
+	// the next.
+	workLogsRefused := false
 
 	// Bounded so a misbehaving server can't keep us looping.
 	for range 10000 {
@@ -191,10 +258,19 @@ func (e *SyncEngine) Sync(ctx context.Context, progress func(SyncReport)) (SyncR
 		if err != nil {
 			return report, err
 		}
+		includeWorkLogs := false
+		if !workLogsRefused {
+			supported, err := e.resolveWorkLogsSupported(ctx, account.V)
+			if err != nil {
+				return report, err
+			}
+			includeWorkLogs = supported.Or(false)
+			workLogsRefused = supported == domain.Some(false)
+		}
 		var pending []WireRecord
 		err = e.DB.Read(ctx, func(tx Tx) error {
 			var err error
-			pending, err = dirtyRecords(ctx, tx, e.PageSize, includeAttachments)
+			pending, err = dirtyRecords(ctx, tx, e.PageSize, includeAttachments, includeWorkLogs)
 			return err
 		})
 		if err != nil {
@@ -315,13 +391,16 @@ func ensureStillSignedIn(ctx context.Context, tx Tx, db *DB, account Account, to
 
 // dirtyRecords returns up to limit dirty rows, in syncedTable order: lists
 // first so a task never arrives before its list.
-func dirtyRecords(ctx context.Context, tx Tx, limit int, includeAttachments bool) ([]WireRecord, error) {
+func dirtyRecords(ctx context.Context, tx Tx, limit int, includeAttachments, includeWorkLogs bool) ([]WireRecord, error) {
 	var out []WireRecord
 	for _, table := range allSyncedTables {
 		if len(out) >= limit {
 			break
 		}
 		if table == syncedAttachments && !includeAttachments {
+			continue
+		}
+		if table == syncedWorkLogs && !includeWorkLogs {
 			continue
 		}
 		rs, err := table.dirtyRecords(ctx, tx, limit-len(out))
