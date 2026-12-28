@@ -165,19 +165,7 @@ public enum AIKeyStore {
     /// does. Nil when neither can be written: then no key can be kept.
     public static func `default`(bundleId: String = Bundle.main.bundleIdentifier ?? "com.liaoxingyi.opentodo") -> (any TokenStore)? {
         let keychain = keychain(bundleId: bundleId)
-        #if os(macOS)
-        let login = Self.keychain(bundleId: bundleId, dataProtection: false)
-        if keychain.isUsable {
-            if login.isUsable, let key = try? login.token(), (try? keychain.token()) == nil {
-                try? keychain.setToken(key)
-                try? login.setToken(nil)
-            }
-            return keychain
-        }
-        return login.isUsable ? login : nil
-        #else
-        return keychain.isUsable ? keychain : nil
-        #endif
+        return KeychainTokenStore.usable(service: keychain.service, account: keychain.account)
     }
 }
 

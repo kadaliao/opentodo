@@ -23,6 +23,11 @@
 //     -OTFakeSpeech <text>     listening "hears" this text, a character at a
 //                              time, instead of using the microphone
 //                              (`VoiceCapture.forLaunch`, FakeVoiceSource)
+//     -OTMCPToken <token>      macOS, with -OTDatabasePath: agents may connect
+//                              with this token (docs/mcp.md); without it the
+//                              switch in 设置 is off
+//     -OTMCPPort <port>        on this port
+//     -OTMCPWrite yes          and change things
 //     -OTScriptLatency 2       the assistant's scripted model (debug routes)
 //                              waits this many seconds before each reply and
 //                              streams its words, like a real one (read from
@@ -110,6 +115,10 @@ public struct DebugLaunch: Sendable, Hashable {
     /// `-OTTime HH:MM`: the app's clock stands still at that time today
     /// (screenshots that shouldn't depend on when they're taken).
     public var timeOfDay: Int?
+    /// `-OTMCPToken`, `-OTMCPPort`, `-OTMCPWrite`: `MCPService.forLaunch`.
+    public var mcpToken: String?
+    public var mcpPort: UInt16?
+    public var mcpWrite = false
     /// Arguments that were given but not understood, for a log line.
     public var problems: [String] = []
 
@@ -147,6 +156,11 @@ public struct DebugLaunch: Sendable, Hashable {
                 if let s = InterfaceSize(rawValue: value) { interfaceSize = s } else { problems.append("unknown interface size: \(value)") }
             case "-OTHiddenWindows":
                 if value == "yes" { hiddenWindows = true } else if value != "no" { problems.append("-OTHiddenWindows takes yes or no") }
+            case "-OTMCPToken": mcpToken = value
+            case "-OTMCPPort":
+                if let p = UInt16(value), p > 0 { mcpPort = p } else { problems.append("bad port: \(value)") }
+            case "-OTMCPWrite":
+                if value == "yes" { mcpWrite = true } else if value != "no" { problems.append("-OTMCPWrite takes yes or no") }
             case "-OTTime":
                 if let t = Self.timeOfDay(value) { timeOfDay = t } else { problems.append("-OTTime takes HH:MM, not \(value)") }
             case "-OTAppearance":

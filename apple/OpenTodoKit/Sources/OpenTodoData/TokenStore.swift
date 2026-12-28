@@ -153,6 +153,28 @@ extension KeychainTokenStore {
     }
 }
 
+extension KeychainTokenStore {
+    /// The data-protection keychain; on macOS without its entitlement, the
+    /// login keychain (an item there moves into the other once a build can
+    /// use that). Nil when neither can be written.
+    public static func usable(service: String, account: String) -> KeychainTokenStore? {
+        let keychain = KeychainTokenStore(service: service, account: account)
+        #if os(macOS)
+        let login = KeychainTokenStore(service: service, account: account, dataProtection: false)
+        if keychain.isUsable {
+            if login.isUsable, let token = try? login.token(), (try? keychain.token()) == nil {
+                try? keychain.setToken(token)
+                try? login.setToken(nil)
+            }
+            return keychain
+        }
+        return login.isUsable ? login : nil
+        #else
+        return keychain.isUsable ? keychain : nil
+        #endif
+    }
+}
+
 /// Moves a token the Flutter version left in `key_values` into `store` and
 /// deletes it from the database (only once `store` has it, so a failure
 /// leaves it where it was). Nothing to do for a store that is the
