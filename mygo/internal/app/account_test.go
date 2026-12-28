@@ -211,6 +211,91 @@ func TestSignInErrors(t *testing.T) {
 	f.clean()
 }
 
+// password is the form's 密码 field, checked to show what it holds or not.
+func (f *fixture) password(shown bool) mui.AccessInfo {
+	f.t.Helper()
+	field, ok := f.tt.AccessByRole(mui.RoleTextField, "密码")
+	if !ok {
+		f.t.Fatal("no password field")
+	}
+	if field.Password == shown {
+		f.t.Errorf("the password shows: %v, want %v", !field.Password, shown)
+	}
+	return field
+}
+
+// The eye in the password field shows what was typed, and hides it again
+// (issue #20), on a desktop and on a phone.
+func TestShowPassword(t *testing.T) {
+	for _, w := range []float32{1280, 390} {
+		f, _ := previewFixture(t, w, 844, false)
+		if w < 600 {
+			f.click("返回")
+			f.click("设置")
+			f.click("账号")
+		} else {
+			f.click("登录以同步")
+		}
+		f.fill("密码", "correct ")
+		f.password(false)
+		f.hasNot("correct")
+
+		// The word the keyboard still composes stays, and so does the focus.
+		f.tt.Compose("horse", 5)
+		f.settle()
+		eye := f.at(mui.RoleButton, "显示密码")
+		if w < 600 && (eye.W < 44 || eye.H < 44) {
+			t.Errorf("the eye takes a finger on %v × %v", eye.W, eye.H)
+		}
+		f.clickAt(mui.RoleButton, "显示密码")
+		if field := f.password(true); field.Value != "correct horse" || !field.Focused {
+			t.Errorf("%v: shown, the field holds %q, focused %v", w, field.Value, field.Focused)
+		}
+		// Typing goes on where it was.
+		f.tt.Type("!")
+		f.settle()
+		if field := f.password(true); field.Value != "correct horse!" {
+			t.Errorf("%v: the field holds %q", w, field.Value)
+		}
+		f.clickAt(mui.RoleButton, "隐藏密码")
+		if field := f.password(false); !field.Focused {
+			t.Errorf("%v: hiding took the focus", w)
+		}
+		f.hasNot("correct")
+		f.clickAt(mui.RoleButton, "显示密码")
+		if field := f.password(true); field.Value != "correct horse!" {
+			t.Errorf("%v: shown again, the field holds %q", w, field.Value)
+		}
+		f.clean()
+	}
+}
+
+// A wrong password stays in the form, to look at and put right; signed in,
+// the form forgets it was shown.
+func TestShowPasswordAfterAnError(t *testing.T) {
+	server := requireServer(t)
+	email := newEmail()
+	if _, err := (data.AuthAPI{}).SignIn(context.Background(), server, email, "correct horse", true); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := syncFixture(t, 1280, 800, data.SyncControllerOptions{})
+	f.click("登录以同步")
+	f.signIn(server, email, "wrong horse", false)
+	f.waitFor("the error", func() bool { return f.tt.HasText("邮箱或密码不正确") })
+	f.password(false)
+	f.clickAt(mui.RoleButton, "显示密码")
+	if field := f.password(true); field.Value != "wrong horse" {
+		t.Errorf("after the error the field holds %q", field.Value)
+	}
+	f.fill("密码", "correct horse")
+	f.submit("登录")
+	f.waitFor("the first sync", f.synced)
+	if f.tt.HasText("correct horse") {
+		t.Error("the password shows")
+	}
+	f.clean()
+}
+
 func TestSignOutClearsTheDevice(t *testing.T) {
 	server := requireServer(t)
 	// Changes wait an hour before they sync, so one is left to lose.

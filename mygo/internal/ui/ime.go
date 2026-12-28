@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	mui "github.com/egoist/mygo/ui"
 )
@@ -38,6 +39,20 @@ func endComposition(in *mui.TextInputElement) {
 		return
 	}
 	commitIn(in, func(a, b int) { in.SetTextSelection(a, b) })
+}
+
+// endCompositionToType is endComposition for typing to go on after it: the
+// caret goes after the word committed, which endComposition leaves it
+// before. text is in's value.
+func endCompositionToType(in *mui.TextInputElement, text *mui.Signal[string]) {
+	if in == nil || !mui.Untrack(in.Composing) {
+		return
+	}
+	_, end := in.TextSelection()
+	before := utf8.RuneCountInString(text.Peek())
+	endComposition(in)
+	at := end + utf8.RuneCountInString(text.Peek()) - before
+	in.SetTextSelection(at, at)
 }
 
 // commitIn commits c's composition with set, its SetTextSelection.

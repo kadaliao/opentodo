@@ -21,7 +21,7 @@ var sfNames = map[string]string{
 	"circle-x": "xmark.circle", "clock": "clock",
 	"cloud": "icloud", "cloud-off": "icloud.slash", "cloud-alert": "exclamationmark.icloud", "cloud-check": "checkmark.icloud",
 	"copy": "doc.on.doc", "copy-plus": "plus.square.on.square", "corner-down-right": "arrow.turn.down.right",
-	"ellipsis": "ellipsis", "eye": "eye", "file-text": "doc.text", "flag": "flag", "folder": "folder",
+	"ellipsis": "ellipsis", "eye": "eye", "eye-off": "eye.slash", "file-text": "doc.text", "flag": "flag", "folder": "folder",
 	"hand": "hand.raised", "hash": "number", "history": "clock.arrow.circlepath", "hourglass": "hourglass",
 	"inbox": "tray", "info": "info.circle", "layout-grid": "square.grid.2x2", "leaf": "leaf",
 	"lightbulb": "lightbulb", "list": "list.bullet", "list-checks": "checklist", "list-todo": "checklist",

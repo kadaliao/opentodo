@@ -112,10 +112,12 @@ type signInForm struct {
 	a                       *AccountModel
 	email, password, server *mui.Signal[string]
 	// mode is the segment: 0 登录, 1 注册.
-	mode       *mui.Signal[int]
-	busy       *mui.Signal[bool]
-	problem    *mui.Signal[string]
-	serverOpen *mui.Signal[bool]
+	mode *mui.Signal[int]
+	// showPassword shows what the password field holds (passwordEye).
+	showPassword *mui.Signal[bool]
+	busy         *mui.Signal[bool]
+	problem      *mui.Signal[string]
+	serverOpen   *mui.Signal[bool]
 }
 
 // newSignInForm starts a form with the email and the server given ("" for
@@ -125,14 +127,15 @@ func newSignInForm(a *AccountModel, email, server string) *signInForm {
 		server = a.DefaultServer
 	}
 	return &signInForm{
-		a:          a,
-		email:      mui.NewSignal(email),
-		password:   mui.NewSignal(""),
-		server:     mui.NewSignal(server),
-		mode:       mui.NewSignal(0),
-		busy:       mui.NewSignal(false),
-		problem:    mui.NewSignal(""),
-		serverOpen: mui.NewSignal(false),
+		a:            a,
+		email:        mui.NewSignal(email),
+		password:     mui.NewSignal(""),
+		server:       mui.NewSignal(server),
+		mode:         mui.NewSignal(0),
+		showPassword: mui.NewSignal(false),
+		busy:         mui.NewSignal(false),
+		problem:      mui.NewSignal(""),
+		serverOpen:   mui.NewSignal(false),
 	}
 }
 
@@ -159,6 +162,7 @@ func (f *signInForm) submit(then func()) {
 		f.problem.Set(problem)
 		if problem == "" {
 			f.password.Set("")
+			f.showPassword.Set(false)
 			if then != nil {
 				then()
 			}
@@ -209,9 +213,16 @@ func signInFields(f *signInForm, m *Metrics, phone bool, onSubmit func()) {
 			if !phone {
 				formLabel("密码", m)
 			}
-			submitOn(mui.TextInputBase(f.password).Password(true).Placeholder(placeholder).
-				Autofill(mui.AutofillPassword).ReturnKey(mui.ReturnGo), onSubmit).
-				Label("密码").Disabled(f.busy).Style(fieldStyle(m, phone)).Ref(&password)
+			// The eye is inside the field's box, which stays as wide as the
+			// one above it.
+			mui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.When(phone, s.Height(s.Fill))).Children(func() {
+				in := mui.TextInputBase(f.password).Password(func() bool { return !f.showPassword.Get() }).Placeholder(placeholder).
+					Capitalize(mui.CapitalizeNone).Autocorrect(false).
+					Autofill(mui.AutofillPassword).ReturnKey(mui.ReturnGo)
+				submitOn(in, onSubmit).
+					Label("密码").Disabled(f.busy).Style(fieldStyle(m, phone), s.PaddingRight(eyeWidth(phone))).Ref(&password)
+				passwordEye(f, in, m, phone)
+			})
 		})
 	})
 	formFooter(m, func() {
@@ -238,6 +249,47 @@ func signInFields(f *signInForm, m *Metrics, phone bool, onSubmit func()) {
 		}).Style(s.Padding(8, 0), s.FontSize(m.Body)).Disabled(f.busy)
 	})
 	formFooter(m, func() { formNote("默认是官方的同步服务；自己部署的服务器填它的地址。", m) })
+}
+
+// eyeWidth is the room passwordEye takes at the field's end: a finger's on
+// a phone.
+func eyeWidth(phone bool) float32 {
+	if phone {
+		return 44
+	}
+	return 30
+}
+
+// passwordEye shows what the password field in holds, or hides it again. It
+// leaves the focus where it is, for typing to go on: a word the keyboard
+// composes in the field is committed first (ime.go), the field's kind
+// changing under it.
+func passwordEye(f *signInForm, in *mui.TextInputElement, m *Metrics, phone bool) {
+	title := func() string {
+		if f.showPassword.Get() {
+			return "隐藏密码"
+		}
+		return "显示密码"
+	}
+	b := mui.ButtonBase().Label(title).Disabled(f.busy).
+		Style(plainButton, s.Position(s.Absolute), s.Right(0), s.Top(0), s.Bottom(0), s.Width(eyeWidth(phone)),
+			s.Align(s.Center), s.Justify(s.Center), s.Disabled(s.Opacity(0.4)))
+	if phone {
+		// The icon ends where the card's rows do.
+		b.Style(s.Justify(s.End))
+	} else {
+		b.Tooltip(title)
+	}
+	b.KeepFocus().OnClick(func() {
+		endCompositionToType(in, f.password)
+		f.showPassword.Set(!f.showPassword.Peek())
+	}).Children(func() {
+		mui.Show(f.showPassword, func() {
+			Icon("eye-off", m.Body+3, TextSecondary)
+		}, func() {
+			Icon("eye", m.Body+3, TextSecondary)
+		})
+	})
 }
 
 func fieldStyle(m *Metrics, phone bool) s.Attr {
