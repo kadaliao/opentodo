@@ -34,6 +34,7 @@ mygo/
     assistant*.go        AI 助手：会话、回合、发送 / 停止 / 确认 / 撤销 / 采纳建议（assistant.go），一个回合的状态（_turn），给引擎的 UIBridge（_bridge：跳转、专注、模块开关），面板要画的东西（_view），“设置 › AI 助手”和密钥（_settings）
     plan_card.go         “今天”上的今日计划卡片：数字、帮我排一下和整理过期（本机算，不经模型）
     review.go            回顾：ReviewSummary 的数字、周期、一直拖着的，让 AI 看看
+    work_logs.go         工作记录：和快照在同一个事务里读，任务详情和回顾要列的、增改删和撤销、复制为文字
     batch.go             多选和批量操作（SelectionModel、BatchModel）：选中的集合、批量改日期 / 优先级 / 清单 / 标签、完成、置顶、复制标题、删除
     batch_menu.go        选中多个时右键菜单（手机长按）里的标签：部分有、全加 / 全去、新标签…
     day_notes.go         日期面板月历上的农历、节日和休 / 班（domain.DayNoteOn 交给 ui.DayNotes）
@@ -63,6 +64,7 @@ mygo/
     account.go           账号页（登录表单、登录后的摘要）、重新登录的对话框
     assistant_*.go       AI 助手：面板（_panel，电脑是窗口上的浮层，手机是整页）、结果卡片 / 确认 / 建议 / 错误卡片（_cards）、入口、Ctrl+K 和今日计划卡片（_host）、手机上标签栏上面的“问点什么…”（_bar）、“设置 › AI 助手”（_settings），接口（_model）
     review.go            回顾页：周期、数字块、每天完成、按清单、一天里的钟点、一直拖着的；“已完成”顶上的入口
+    work_logs.go         工作记录：详情里的“进度记录”、回顾页的“工作记录”、编辑的对话框（今天 / 昨天 / 前天和选日期）
     batch*.go            批量面板（宽屏占详情的位置）、批量栏（窄窗口和手机在列表底下）、批量标签；接口在 batch_model.go
     board*.go            看板（board.go）、拖列头调整分组顺序（_columns）、手机上一次翻一列（_pager）、按样子分派和“显示为”（_layout）、看板 / 时间线 / 拖动用的结构体和 LayoutsModel（_model）
     calendar*.go         日历：工具栏和面板（calendar.go）、月和多周（_board）、日 / 3 天 / 周（_grid）、日程 / 年 / 手机的月（_lists）、要画的东西（_model）
@@ -179,7 +181,7 @@ mygo/
 - 今日计划：“今天”的列表上面，帮我排一下和“N 个过期 · 整理”都是 `domain.PlanCandidates` 在本机算，不经模型、不用登录、不联网（`Session.Offer`），结果是一张建议卡片，采纳后能撤销。× 关到当天结束（`LocalSettings.ClosePlanCard`），“设置 › AI 助手”里能关掉卡片。
 - 设置：服务器（默认）或自定义的 OpenAI 兼容服务（地址、快模型、强模型、密钥、额外参数）。配置存 `key_values`（Swift 存 UserDefaults；退出登录时跟着清），密钥只放系统凭据库（`mygo.Secrets`，键 `ai.key`），不进库、不进日志、输入框里不回显（占位字写“已保存，输入新的替换”）；没有凭据库的平台不能用自定义服务。还剩几次从服务器的 `/ai/status` 拿。
 - 外部 agent（MCP）：桌面上“设置 › AI 助手”的最后一节，规则、工具、协议和文件对照见 [mcp.md](mcp.md)。`app.MCP`（`mcp.go`）在 `main.go` 里、开窗口之前建，缩在托盘里也能连，关库之前 `Stop`；手机上是 nil，那一节不出现。开关和端口在 `key_values`（`mcp.on`、`mcp.canWrite`、`mcp.port`，退出登录时跟着清），令牌在凭据库（`mcp.token`）；没有凭据库时开关是灰的。调试版（`-tags otdebug`）用 `-OTMCPToken`、`-OTMCPPort`、`-OTMCPWrite yes` 打开。
-- 回顾：“已完成”顶上一行“本周完成 N 件，查看回顾”，周日晚上的回顾提醒也打开它；本周 / 上周 / 本月，数字照 Swift 的 `ReviewSummary`，图是用方块画的。
+- 回顾：“已完成”顶上一行“本周完成 N 件，查看回顾”，周日晚上的回顾提醒也打开它；本周 / 上周 / 本月 / 上月，数字照 Swift 的 `ReviewSummary`，图是用方块画的。中间按天列出工作记录和完成的任务，“复制为文字”用 `domain.WorkDaysText` 拼 Markdown；窄屏上日期范围换到下一行。
 - 测试都用脚本化的假模型（`assistant_test.go` 的 `fakeModel`），不联网。测试里等回合做完要一帧帧跑到 `ai.idle()`，不能在主线程上等（回合要 `Post` 回主线程，等就死锁）。
 
 ### 编辑器、多选、键盘
@@ -252,7 +254,7 @@ cd .. && mygo/scripts/release.sh --dry-run     # 打全部安装包，不发布�
 
 ## 4. 数据
 
-- 表结构和 Swift 版的 `Schema.swift` 一字不差（schema 9，含效率模块与任务附件），`PRAGMA user_version` 一样。附件文件按内容哈希存在数据库旁的 `attachments/` 目录，退出登录时清空。以后加表加列：两边一起加，版本加一、写迁移。
+- 表结构和 Swift 版的 `Schema.swift` 一字不差（schema 10，含效率模块、任务附件和工作记录），`PRAGMA user_version` 一样。附件文件按内容哈希存在数据库旁的 `attachments/` 目录，退出登录时清空。以后加表加列：两边一起加，版本加一、写迁移。
 - 要同步的字段改动，三个 codec 都要改：Swift（`Codec.swift`）、Flutter（`codec.dart`）、这里（`internal/data/codec.go`），读的一侧给默认值。
 - 同步引擎先应用拉回的记录，再标记推送成功，顺序不能反。
 - 数据库文件是应用数据目录里的 `opentodo.sqlite`（`data.FileName`）。目录是 MyGo 的 `PathUserData`：系统给每个用户的配置目录下、以应用名（`mygo.json` 的 `name`，`OpenTodo`）命名的文件夹，Windows 是 `%AppData%\OpenTodo`，Linux 上库不放在这里，放在 `$XDG_DATA_HOME/OpenTodo`（默认 `~/.local/share/OpenTodo`，`datadir.go`），`PathUserData`（`~/.config/OpenTodo`）只留 MyGo 的窗口位置和日志；以前放在配置目录里的库（连 `-wal`、`-shm`）第一次启动时搬过去，新位置已经有库就不动。在 Mac 上开发时是 `~/Library/Application Support/OpenTodo`。Swift 版的库在沙盒容器或 App Group 里，碰不到。
@@ -673,7 +675,7 @@ Swift 版不能这样截：要它透出同一张背景，就得同时开两个�
 
 另外 `OT_MATERIAL=glass` 换材质，路由 `menu:显示/显示或隐藏边栏` 点菜单项。
 
-页面路由和 Swift 版的 `-OTOpen` 一样：`today`、`list:work`、`task:report`、`calendar:month|week|day`、`board:list:work`、`timeline:list:work`、`focus`、`habits`、`countdowns`、`matrix`、`search`、`assistant`、`settings:<分页>`（`internal/app/debug_open.go`）。Swift 版那边截设置要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`，因为它的设置是单独的窗口。
+页面路由和 Swift 版的 `-OTOpen` 一样：`today`、`list:work`、`task:report`、`calendar:month|week|day`、`board:list:work`、`timeline:list:work`、`focus`、`habits`、`countdowns`、`matrix`、`search`、`assistant`、`review`、`review:log`（打开工作记录的编辑器）、`settings:<分页>`（`internal/app/debug_open.go`）。Swift 版那边截设置要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`，因为它的设置是单独的窗口。
 
 **对不上的**（框架或截图造成的，不是漏做）：
 
