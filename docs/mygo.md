@@ -78,6 +78,7 @@ mygo/
     taskmenu_picked.go   选中多个时的右键菜单（手机长按）：对所选的全部生效，“选择日期…”和“新标签…”的对话框
     today_countdowns.go  “今天”顶上那一行倒数日，点开它的页
     filter_*.go          过滤器编辑器（filter_editor.go）和它的接口（filter_model.go）
+    detail_tags.go       任务详情里就地输入标签：输入框、可以点选的已有标签
     form_parts.go        编辑器共用的卡片、行、页头，和 bind（会话里的值和控件的信号互相跟着）
     keys.go              键盘：所有窗口级的快捷键和菜单上的提示
     schedule*.go         日期编辑器：桌面的弹出面板、手机的底部面板（schedule.go），接口（schedule_model.go）
@@ -141,7 +142,8 @@ mygo/
 - 侧栏的“日历”和手机的“日历”标签（日历模块总是开着）。七种视图：日、3天、周、多周、月、年、日程；手机上没有周和多周（存的是周就显示 3 天，多周显示月），月是小月历加选中那天的任务。
 - `app/calendar.go` 持有看的那天（`anchor`）和存起来的选项（`domain.CalendarPrefs`：起头从 `Live` 的 `LocalSettings` 读，改了经 `settingsState.change` 在工作协程上写进 `calendar.prefs`），算出每种视图要画的东西（`ui.CalendarModel` 上的 `Board`、`Grid`、`Agenda`、`Year`、`PhoneMonth`、`Tray`）。memo 分层：范围跟着视图和那天，条目跟着范围、快照、过滤的那几项选项和今天，各视图的页跟着条目（不是当前视图时给零值），`reflect.DeepEqual` 比较；界面按周、按天的列用 `For` 排，勾一个任务只重做它那一周（2,000 个任务的月份，约 300 个节点）。
 - `ui/calendar.go` 是工具栏、更多菜单、新建任务面板、“安排任务”和打开的任务；`calendar_board.go` 月和多周；`calendar_grid.go` 日、3 天、周；`calendar_lists.go` 日程、年、手机的月。
-- 打开的任务放哪看窗口宽度（`calendarPane`）：日历还能留 560 就并排（窗口 1195 起）；放不下就从右侧盖一个抽屉，日历留在原处、蒙一层遮罩（866 起，抽屉左边至少露出 240）；再窄占日历的位置，带“返回”；手机推一页。遮罩、关闭按钮、Esc 走同一个函数：先提交输入法没上屏的字，再让输入框失焦（`leaving`，标题和描述就在这时保存），“添加子任务”里没回车的字也加上（`DetailProps.KeepDraft`），所以关闭时不用问要不要保存。
+- 打开的任务放哪看窗口宽度（`calendarPane`）：日历还能留 560 就并排（窗口 1195 起）；放不下就从右侧盖一个抽屉，日历留在原处、蒙一层遮罩（866 起，抽屉左边至少露出 240）；再窄占日历的位置，带“返回”；手机推一页。遮罩、关闭按钮、Esc 走同一个函数：先提交输入法没上屏的字，再让输入框失焦（`leaving`，标题和描述就在这时保存），“添加子任务”里没回车的字也加上（`DetailProps.KeepDraft`），所以关闭时不用问要不要保存。日期面板开着时点遮罩只收起面板（`DetailProps.OnPutAway`，issue #28）。
+- 详情里加标签在卡片里就地输入（`ui/detail_tags.go`，Swift 版还是弹窗）：回车加上、接着输，空着回车或 Esc 收起；点别处、按 Tab、关掉详情时把没回车的加上，切到别的窗口不算离开。右键菜单和多选的“新标签…”没有地方就地输入，照旧弹窗。
 - 鼠标停在任务条、时间块上显示 `domain.EntryTip`：完整标题、这一次的日期时间、重复、清单和优先级、描述开头几行；用 MyGo 自带的 `Tooltip`，会换行，不接指针，拖动开始时自己收起。手机上没有。
 - 拖动只在电脑上有（鼠标）：任务条、时间块、“安排任务”里的任务能拖到别的日子、别的时间（15 分钟一格）、全天一栏；时间块底边拖动改结束时间。手机上手指在日历上移动是滚动，“安排任务”改成点一下排到选中的那天；手机上点任务不再高亮（推一页打开它，回来时也不留着）。
 - 滚轮翻月（`ui/calendar_wheel.go`，电脑上的月视图，Swift 版没有）：滚轮一格翻一个月，向下是下个月；触控板滑过 50 才翻，一次滑动只翻一个月，停 0.2 秒以上或往回滑才再翻。Windows、Linux 上 MyGo 不标惯性（`ScrollEvent.Momentum` 只有 Mac 有），所以靠停顿分开两次滑动。高精度滚轮把一格拆成几份发来，也标 `Precise`，和触控板分不开，连着转只翻一个月。横着滚、按着 Ctrl 或 Shift 等键、正在拖任务时不翻。多周和别的视图不翻。
@@ -441,6 +443,9 @@ MyGo 目前没有的，要用原生模块（Kotlin）或者换办法：
 - `DialogBase` 的 open 信号：点外面或 Esc 会把它设成 false；要拦住（确认还在等时先当成“取消”）就在 `Watch` 里马上设回 true，里面的内容和焦点都留着。只想挡点外面、照样让 Esc 和按钮关：对话框用自己的一个信号，跟着真正管开关的那个走，Esc 由面板的 `OverlayShortcut` 先接走，这样对话框自己变成 false 就只剩点外面一种（`settings.go` 的 `sheetDialog`，issue #18）。
 - `Watch` 建立时就先跑一次，这次的 `prev` 是零值：用“和 `prev` 不一样”判断用户改了什么，一建立就会成立。日期框和批量面板的月历原来这样写，一打开就当成选了日期、自己关上，批量面板还把选中的任务都改到了今天（issue #1）。点了才做的事放在 `OnClick` 里（`drawMonth` 的 `picked`），点已经选中的那天也算数。
 - 弹出面板（`Popover`）最高只有锚点上面或下面剩下的地方，放不下的直接裁掉：日期面板在默认的 1100×720 窗口里“确定”就没了。面板里可能比这高的，中间放 `ScrollView`（`MinHeight(0)`，外面包着的列也要 `MinHeight(0)` 才会缩），底下的按钮留在外面；测试里看按钮的 `Bounds`，被裁掉的是 0（`date_field_test.go`）。`ScrollView` 的滚动条平时指针移上去才显示，要让人看出下面还有就 `KeepScrollbars(true)`。
+- `Popover` 不吃掉收起它的那次点击：面板收起，点击照样落到指针下面的元素上（日历抽屉的遮罩因此把抽屉也关了，issue #28）。`OnPressOutside` 在那次按下送到下面的元素之后才跑，所以下面的元素按下时清标记、面板的 `OnPressOutside` 里设标记、点击时看标记，就知道这一下是不是来收面板的。
+- 按下时就让表单变高变矮（失焦收起一个输入框），松开时指针下面已经不是按下的那个元素，这次点击就丢了：等松开以后再改（`detail_tags.go` 的 `afterPress`）。
+- `OnFocus(false)` 在切到别的窗口时也会来，窗口回来又有 `OnFocus(true)`：失焦时会收起、会提交半截内容的输入框，要分清是不是真的点了别处（`OnPressOutside`）。元素已经被拿掉时不会来（beta.9 的 `setFocus` 跳过它），这时要保存的放在 `OnCleanup` 里。
 - `s.Padding` 里给了函数（跟着窗口高度变的）就不能再给别的值，会 panic：只把会变的那一边写成 `s.PaddingTop(func…)`。
 - 安装程序的语言来自 i18n 目录：`mygo.json` 有 `"i18n"` 且 `locales/en.json` 有 `mygo.appName`、`mygo.appDescription`，安装程序才有中文和英文两种，版本信息也才有两套；但这样应用会跟着系统语言选英文目录，`main.go` 用 `App.SetLanguages("zh-Hans")` 定成中文。`locales/catalog_gen.go` 由 `go tool mygo generate` 生成，要提交。
 - MyGo 的安装程序结束页只有“运行”和“桌面快捷方式”，加不了“开机时启动”的勾：开机启动用应用里的开关，卸载程序会把它删掉。

@@ -191,30 +191,42 @@ func (l *Live) setList(id, listID string) {
 // addTag puts a tag on (AppModel.askNewTag's answer): a leading # is
 // dropped, and one typed like a tag in use but in other case is that tag.
 func (l *Live) addTag(id, typed string) {
-	t, ok := l.task(id)
-	if !ok {
-		return
-	}
 	// Several may be typed at once (工作 紧急, #工作 #紧急, 工作，紧急).
-	tags := slices.Clone(t.Tags)
-	for _, tag := range domain.TagsTyped(typed, l.derived.Peek().tags) {
-		if !slices.Contains(tags, tag) {
-			tags = append(tags, tag)
+	add := domain.TagsTyped(typed, l.derived.Peek().tags)
+	l.changeTags(id, func(tags []string) []string {
+		for _, tag := range add {
+			if !slices.Contains(tags, tag) {
+				tags = append(tags, tag)
+			}
 		}
-	}
-	if len(tags) == len(t.Tags) {
-		return
-	}
-	l.write(func(ctx context.Context) error { return l.repo.SetTags(ctx, id, tags) }, nil)
+		return tags
+	})
 }
 
 func (l *Live) removeTag(id, tag string) {
-	t, ok := l.task(id)
-	if !ok || !slices.Contains(t.Tags, tag) {
+	l.changeTags(id, func(tags []string) []string {
+		return slices.DeleteFunc(tags, func(x string) bool { return x == tag })
+	})
+}
+
+// changeTags puts what change makes of a copy of the task's tags on it. The
+// tags are the database's: typed one after another in the detail, the next
+// comes before the snapshot has the last, and would take it off again.
+func (l *Live) changeTags(id string, change func(tags []string) []string) {
+	if _, ok := l.task(id); !ok {
 		return
 	}
-	tags := slices.DeleteFunc(slices.Clone(t.Tags), func(x string) bool { return x == tag })
-	l.write(func(ctx context.Context) error { return l.repo.SetTags(ctx, id, tags) }, nil)
+	l.write(func(ctx context.Context) error {
+		t, err := l.repo.GetTask(ctx, id)
+		if err != nil || !t.OK {
+			return err
+		}
+		tags := change(slices.Clone(t.V.Tags))
+		if slices.Equal(tags, t.V.Tags) {
+			return nil
+		}
+		return l.repo.SetTags(ctx, id, tags)
+	}, nil)
 }
 
 // checkRenameTag reports what typing text in 重命名标签 would do (note shown
