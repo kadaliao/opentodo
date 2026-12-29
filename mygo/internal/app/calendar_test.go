@@ -251,6 +251,24 @@ func TestCalendarWheel(t *testing.T) {
 		}
 	}
 	f.clean()
+
+	// Nor under the open task's drawer (issue #25), over the scrim or over
+	// the detail; closed, it turns again.
+	g := newFixture(t, 1100, 800, false, seedScreens)
+	g.openCalendar()
+	g.clickAt(mui.RoleButton, "读完《置身事内》")
+	g.has("子任务")
+	for _, p := range []mui.Point{g.calScrimAt(), mid(g.at(mui.RoleTextField, "标题"))} {
+		g.tt.Wheel(p, 0, 99, false, 0)
+		g.settle()
+		g.has("2026年12月", "子任务")
+	}
+	g.key(mui.KeyEscape)
+	g.hasNot("子任务")
+	g.tt.Wheel(g.calScrimAt(), 0, 99, false, 0)
+	g.settle()
+	g.has("2027年1月")
+	g.clean()
 }
 
 func TestCalendarPhoneModes(t *testing.T) {
