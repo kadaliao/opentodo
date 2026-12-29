@@ -100,6 +100,18 @@ struct ChipInteractions: ViewModifier {
     }
 }
 
+private extension View {
+    /// Pointing at an entry says what its bar cuts short. Only on the Mac:
+    /// on iOS a help text is one VoiceOver reads out.
+    @ViewBuilder func entryHelp(_ entry: CalendarEntry, _ ctx: CalendarContext) -> some View {
+        #if os(macOS)
+        help(entryTip(entry, listName: ctx.listName(entry.task.listId), today: ctx.today))
+        #else
+        self
+        #endif
+    }
+}
+
 /// What follows the pointer while an entry is dragged: the bar, with how
 /// many go along.
 struct ChipDragPreview: View {
@@ -178,6 +190,7 @@ struct EntryBar: View {
         .modifier(ChipInteractions(entry: entry, ctx: ctx, order: order))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibility)
+        .entryHelp(entry, ctx)
     }
 
     @ViewBuilder private func mark(tint: Color, style: ChipStyle) -> some View {
@@ -272,6 +285,7 @@ struct TimedBlock: View {
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .modifier(ChipInteractions(entry: entry, ctx: ctx, order: order))
         .accessibilityElement(children: .combine)
+        .entryHelp(entry, ctx)
     }
 }
 
