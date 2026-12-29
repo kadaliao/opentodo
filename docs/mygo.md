@@ -67,7 +67,7 @@ mygo/
     work_logs.go         工作记录：详情里的“进度记录”、回顾页的“工作记录”、编辑的对话框（今天 / 昨天 / 前天和选日期）
     batch*.go            批量面板（宽屏占详情的位置）、批量栏（窄窗口和手机在列表底下）、批量标签；接口在 batch_model.go
     board*.go            看板（board.go）、拖列头调整分组顺序（_columns）、手机上一次翻一列（_pager）、按样子分派和“显示为”（_layout）、看板 / 时间线 / 拖动用的结构体和 LayoutsModel（_model）
-    calendar*.go         日历：工具栏和面板（calendar.go）、月和多周（_board）、日 / 3 天 / 周（_grid）、日程 / 年 / 手机的月（_lists）、要画的东西（_model）
+    calendar*.go         日历：工具栏和面板（calendar.go）、月和多周（_board）、滚轮翻月（_wheel）、日 / 3 天 / 周（_grid）、日程 / 年 / 手机的月（_lists）、要画的东西（_model）
     efficiency.go        效率模块共用的：EfficiencyModel、手机的“效率”标签和标题菜单、工具栏、面板、统计块、圆环、编辑面板的行
     matrix*.go           四象限：四块、一个象限的页、编辑象限（条件用 filter_editor.go），≡ 和象限页的“排序”（_order）
     focus*.go            专注：圆环和按钮、选任务、专注记录、补记、专注设置（focus.go），专注统计（_stats），要显示的东西（_model）
@@ -144,6 +144,7 @@ mygo/
 - 打开的任务放哪看窗口宽度（`calendarPane`）：日历还能留 560 就并排（窗口 1195 起）；放不下就从右侧盖一个抽屉，日历留在原处、蒙一层遮罩（866 起，抽屉左边至少露出 240）；再窄占日历的位置，带“返回”；手机推一页。遮罩、关闭按钮、Esc 走同一个函数：先提交输入法没上屏的字，再让输入框失焦（`leaving`，标题和描述就在这时保存），“添加子任务”里没回车的字也加上（`DetailProps.KeepDraft`），所以关闭时不用问要不要保存。
 - 鼠标停在任务条、时间块上显示 `domain.EntryTip`：完整标题、这一次的日期时间、重复、清单和优先级、描述开头几行；用 MyGo 自带的 `Tooltip`，会换行，不接指针，拖动开始时自己收起。手机上没有。
 - 拖动只在电脑上有（鼠标）：任务条、时间块、“安排任务”里的任务能拖到别的日子、别的时间（15 分钟一格）、全天一栏；时间块底边拖动改结束时间。手机上手指在日历上移动是滚动，“安排任务”改成点一下排到选中的那天；手机上点任务不再高亮（推一页打开它，回来时也不留着）。
+- 滚轮翻月（`ui/calendar_wheel.go`，电脑上的月视图，Swift 版没有）：滚轮一格翻一个月，向下是下个月；触控板滑过 50 才翻，一次滑动只翻一个月，停 0.2 秒以上或往回滑才再翻。Windows、Linux 上 MyGo 不标惯性（`ScrollEvent.Momentum` 只有 Mac 有），所以靠停顿分开两次滑动。高精度滚轮把一格拆成几份发来，也标 `Precise`，和触控板分不开，连着转只翻一个月。横着滚、按着 Ctrl 或 Shift 等键、正在拖任务时不翻。多周和别的视图不翻。
 - 日期面板（`ui/month_calendar.go`）的月历照 Swift 的 `MonthCalendar`：周一开头，有农历、节日和休 / 班（`domain.DayNoteOn`，经 `app/day_notes.go` 交给 `ui.DayNotes`），日期编辑器里的日期框也是这个；别处的日期框（过滤器、补记专注）周起始照系统，和 Swift 的 `DatePicker` 一样。MyGo 的 `Calendar` / `DateInput` 周起始只照系统、弹出的月历离屏幕边只留 4，所以都换成了自己画的，弹出的离屏幕边留 12。
 
 ### 效率模块（`internal/app/efficiency*.go`、`internal/ui/{efficiency,matrix,focus*,habits*,countdowns*}.go`）
