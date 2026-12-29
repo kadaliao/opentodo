@@ -2,8 +2,8 @@ package ui
 
 // A task's menu (TaskMenu.swift): a row's right click and the detail's 更多.
 // 完成; the date shortcuts (今天, 明天, 下周一, 选择日期…, 清除日期, 跳过此次);
-// 优先级, 移到清单 and 标签; 置顶; 创建副本; 删除. A task in the trash offers
-// 恢复 and 永久删除 only. What the model can't do isn't offered.
+// 优先级, 移到清单 and 标签; 置顶; 复制 (its text); 创建副本; 删除. A task in the
+// trash offers 恢复 and 永久删除 only. What the model can't do isn't offered.
 //
 // 开始专注 when 专注 is on. Not here: 拆成子任务 (the assistant isn't made
 // yet). The menu of the open task shows the keys that act on it (keys.go).
@@ -135,6 +135,9 @@ func ownTaskMenu(menu *mui.Menu, t MenuTask, m *Model, d *Dialogs) {
 	sep()
 	if b := m.Batch; b != nil && b.Start != nil {
 		item("多选").OnClick(func() { b.Start(id) })
+	}
+	if m.CopyTask != nil {
+		item("复制").OnClick(func() { m.CopyTask(id) })
 	}
 	if m.Duplicate != nil {
 		item("创建副本").OnClick(func() { m.Duplicate(id) })

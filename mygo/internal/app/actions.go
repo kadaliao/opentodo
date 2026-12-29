@@ -332,6 +332,14 @@ func (l *Live) skip(id string) {
 	})
 }
 
+// copyTask is 复制: the task's title and notes on the clipboard, with a note.
+func (l *Live) copyTask(id string) {
+	if t, ok := l.task(id); ok {
+		l.c.WriteClipboard(domain.TaskText(t))
+		l.notice("已复制任务文字", nil)
+	}
+}
+
 // duplicate is 创建副本: the same task with its notes and subtasks, opened.
 func (l *Live) duplicate(id string) {
 	t, ok := l.task(id)

@@ -27,6 +27,45 @@ func (f *fixture) menuHas(not bool, items ...string) {
 	}
 }
 
+// A task's own 复制, from its row and from the detail's 更多: the title, and
+// the notes when it has any; nothing is added or opened.
+func TestCopyFromATasksMenu(t *testing.T) {
+	f := newFixture(t, 1280, 800, false, seedScreens)
+	f.click("工作")
+	before := len(f.tasks())
+	f.rightClick("部门周会")
+	menu := f.tt.Menu()
+	if i := slices.Index(menu, "多选"); i < 0 || !slices.Equal(menu[i:], []string{"多选", "复制", "创建副本", "删除"}) {
+		t.Errorf("menu %v", menu)
+	}
+	f.choose("复制")
+	if got := f.tt.Clipboard(); got != "部门周会" {
+		t.Errorf("copied %q", got)
+	}
+	f.has("已复制任务文字")
+	f.rightClick("写第四季度工作总结")
+	f.choose("复制")
+	if got := f.tt.Clipboard(); got != "写第四季度工作总结\n重点写两个上线的项目和明年的计划，周五前发给主管。" {
+		t.Errorf("copied %q", got)
+	}
+	if n := len(f.tasks()); n != before || f.live.selected.Peek() != "" {
+		t.Errorf("%d tasks, were %d; open %q", n, before, f.live.selected.Peek())
+	}
+	// The detail's 更多.
+	f.click("评审设计稿的第二版")
+	f.click("更多")
+	f.choose("复制")
+	if got := f.tt.Clipboard(); got != "评审设计稿的第二版" {
+		t.Errorf("copied %q", got)
+	}
+	// In the trash there is only 恢复 and 永久删除.
+	f.click("垃圾桶")
+	f.rightClick("旧的会议纪要")
+	f.menuHas(true, "复制")
+	f.tt.CloseMenu()
+	f.clean()
+}
+
 func TestPickedTasksMenuIsForAllThePickedOnes(t *testing.T) {
 	f := newFixture(t, 1280, 800, false, seedScreens)
 	f.click("工作")
@@ -49,9 +88,16 @@ func TestPickedTasksMenuIsForAllThePickedOnes(t *testing.T) {
 	// One of them: the picked tasks' menu, without one task's business.
 	f.rightClick("写第四季度工作总结")
 	f.menuHas(false, "已选择 2 项", "完成", "今天", "明天", "下周一", "选择日期…", "清除日期", "优先级", "移到清单", "标签",
-		"置顶", "取消选择", "删除")
-	f.menuHas(true, "创建副本", "多选", "跳过此次", "开始专注")
+		"置顶", "取消选择", "复制标题", "删除")
+	f.menuHas(true, "复制", "创建副本", "多选", "跳过此次", "开始专注")
+	// 复制标题: both titles, one a line; they stay picked.
+	f.choose("复制标题")
+	if got := f.tt.Clipboard(); got != "部门周会\n写第四季度工作总结" {
+		t.Errorf("copied %q", got)
+	}
+	f.has("已复制 2 个任务的标题", "已选择 2 项")
 	// 明天: both, each keeping its time; the one not picked stays.
+	f.rightClick("写第四季度工作总结")
 	f.choose("明天")
 	for id, at := range map[string]int{"t07": 600, "t08": 900} {
 		got := f.task(id)

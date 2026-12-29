@@ -413,6 +413,7 @@ func (l *Live) Model() *ui.Model {
 		SetSchedule:  l.setSchedule,
 		QuickDate:    l.quickDate,
 		Skip:         l.skip,
+		CopyTask:     l.copyTask,
 		Duplicate:    l.duplicate,
 		Trash:        l.trash,
 		Restore:      l.restore,

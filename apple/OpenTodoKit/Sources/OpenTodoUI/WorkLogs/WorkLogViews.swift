@@ -3,11 +3,6 @@
 
 import OpenTodoDomain
 import SwiftUI
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
 
 /// 进度记录 of a task's detail: newest day first, the last few until asked
 /// for all.
@@ -182,13 +177,4 @@ struct ReviewWorkLogs: View {
         copyText(workDaysText(days, title: period.label, range: range, tasks: tasks, lists: model.listsById))
         model.notices.show("已复制\(period.label)的工作记录")
     }
-}
-
-private func copyText(_ text: String) {
-    #if os(macOS)
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-    #else
-    UIPasteboard.general.string = text
-    #endif
 }

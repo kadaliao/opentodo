@@ -1,8 +1,8 @@
 // A task's right-click (macOS) / long-press (iOS) menu and its swipe
 // actions, as `showTaskMenu` in task_actions.dart: 完成, 开始专注, 拆成子任务
 // (the AI assistant), the date shortcuts (今天 / 明天 / 下周一 / 选择日期… /
-// 清除日期 / 跳过此次), the priorities, 置顶, 移到清单, 标签, 创建副本, 删除. A trashed task offers
-// 恢复 and 永久删除 only. The same menu is the detail's “更多”.
+// 清除日期 / 跳过此次), the priorities, 置顶, 移到清单, 标签, 复制 (its text), 创建副本,
+// 删除. A trashed task offers 恢复 and 永久删除 only. The same menu is the detail's “更多”.
 //
 // On a task that is one of several picked (多选), the menu is
 // `PickedTasksMenu`: what it sets, it sets for all of them.
@@ -83,6 +83,7 @@ struct TaskMenu: View {
             }
             Section {
                 Button("多选", systemImage: "checklist") { model.selection.start(task.id) }
+                Button("复制", systemImage: "doc.on.doc") { model.copy(task) }
                 Button("创建副本", systemImage: "plus.square.on.square") { model.run { await model.duplicate(task) } }
                 Button("删除", systemImage: "trash", role: .destructive) { model.run { await model.trash(task) } }
             }
@@ -154,6 +155,10 @@ struct PickedTasksMenu: View {
         }
         Section {
             Button("取消选择", systemImage: "xmark") { model.selection.clear() }
+            Button("复制标题", systemImage: "doc.on.doc") {
+                copyText(picked.titlesText)
+                perform(.copiedTitles(count: picked.tasks.count))
+            }
             Button("删除", systemImage: "trash", role: .destructive) { perform(picked.trash) }
         }
     }

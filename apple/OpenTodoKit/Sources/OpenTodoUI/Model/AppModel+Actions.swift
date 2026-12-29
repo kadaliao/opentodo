@@ -169,6 +169,13 @@ extension AppModel {
         }
     }
 
+    /// 复制: the task's title and notes on the clipboard, with a note.
+    /// Tests give their own `put`, to leave the real clipboard alone.
+    func copy(_ task: TodoTask, put: @MainActor (String) -> Void = copyText) {
+        put(taskText(task))
+        notices.show("已复制任务文字")
+    }
+
     /// 创建副本: the same task with its notes and subtasks, open beside it.
     @discardableResult
     public func duplicate(_ task: TodoTask) async -> String? {

@@ -103,6 +103,9 @@ func pickedMenu(menu *mui.Menu, st BatchState, m *Model, d *Dialogs) {
 	if b.Clear != nil {
 		menu.Item("取消选择").OnClick(b.Clear)
 	}
+	if b.CopyTitles != nil {
+		menu.Item("复制标题").OnClick(b.CopyTitles)
+	}
 	if b.Trash != nil {
 		menu.Item("删除").Danger().OnClick(b.Trash)
 	}
