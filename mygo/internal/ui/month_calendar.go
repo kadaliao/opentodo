@@ -5,10 +5,12 @@ package ui
 // weeks from Monday, as the app's calendar and the Swift version's date
 // dialog have them whatever the system's region says, the chosen day in a
 // filled circle, today in the accent colour, the lunar day or a festival
-// under each number and 休 / 班 from the holiday schedule. Also the day
-// picker of the picked tasks' 选择日期… (DayPickerView.swift), and a date
-// field opening the month (the date dialog's 开始 / 结束 / 截止日期, whose
-// calendar starts on Monday in the Swift version too).
+// under each number and 休 / 班 from the holiday schedule. Its title opens
+// the months of the year, and theirs the years, to get to a month far away
+// (a birthday's). Also the day picker of the picked tasks' 选择日期…
+// (DayPickerView.swift), and a date field opening the month (the date
+// dialog's 开始 / 结束 / 截止日期, whose calendar starts on Monday in the
+// Swift version too).
 
 import (
 	"strconv"
@@ -48,7 +50,48 @@ func (p monthPage) add(n int) monthPage {
 }
 
 func (p monthPage) title() string {
-	return strconv.Itoa(p.year) + "年" + strconv.Itoa(int(p.month)) + "月"
+	return yearText(p.year) + strconv.Itoa(int(p.month)) + "月"
+}
+
+func yearText(year int) string { return strconv.Itoa(year) + "年" }
+
+// years is the first year of the page of years p's is on.
+func (p monthPage) years() int { return p.year - p.year%yearsShown }
+
+// yearsShown is how many years a page of them has.
+const yearsShown = 20
+
+// monthLevel is what a month shows: its days, the months of its year, or
+// a page of years.
+type monthLevel int
+
+const (
+	levelDays monthLevel = iota
+	levelMonths
+	levelYears
+)
+
+// monthLevels are, by level, its arrows' names and how many months they
+// turn, and what its title opens ("" for the years', which opens nothing).
+var monthLevels = [...]struct {
+	back, on string
+	months   int
+	opens    string
+}{
+	levelDays:   {"上个月", "下个月", 1, "选择月份"},
+	levelMonths: {"上一年", "下一年", 12, "选择年份"},
+	levelYears:  {"前20年", "后20年", 12 * yearsShown, ""},
+}
+
+// title is the title over what l shows of p.
+func (l monthLevel) title(p monthPage) string {
+	switch l {
+	case levelMonths:
+		return yearText(p.year)
+	case levelYears:
+		return yearText(p.years()) + "–" + yearText(p.years()+yearsShown-1)
+	}
+	return p.title()
 }
 
 // mondayOf is the Monday of t's week.
@@ -99,59 +142,162 @@ func MonthCalendar(sel *mui.Signal[time.Time], today time.Time, phone bool) mui.
 // drawMonth is the month; a click on a day chooses it and runs picked
 // (nil for none) with it, the day chosen already too. What closes as a
 // day is picked does it in picked, not in a Watch of sel: a Watch runs as
-// it is made too, with no click.
+// it is made too, with no click. A click on a month or a year only turns
+// to it: sel and picked wait for a day.
 func drawMonth(sel *mui.Signal[time.Time], today time.Time, look monthLook, picked func(day time.Time)) mui.Element {
 	cell := float32(36)
 	if look.phone {
 		cell = 44
 	}
 	page := mui.NewSignal(pageOf(sel.Peek()))
+	level := mui.NewSignal(levelDays)
+	turn := func(p monthPage, l monthLevel) {
+		page.Set(p)
+		level.Set(l)
+	}
 	// A quick date elsewhere in the dialog turns to its month.
 	mui.Watch(sel.Get, func(d, _ time.Time) {
-		if pageOf(d) != page.Peek() {
-			page.Set(pageOf(d))
+		if pageOf(d) != page.Peek() || level.Peek() != levelDays {
+			turn(pageOf(d), levelDays)
 		}
 	})
 	col := mui.Column().Style(s.Gap(6), s.NoShrink(true)).Label("日期")
 	col.Children(func() {
 		mui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(0, 0, 0, 4), s.NoShrink(true)).Children(func() {
-			mui.Text(func() string { return page.Get().title() }).
-				Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(TextPrimary), s.Grow(1)).Role(mui.RoleHeading)
-			arrow := func(label, icon string, size, w float32, to func() monthPage, off func() bool) {
-				mui.ButtonBase().Label(label).OnClick(func() { page.Set(to()) }).Disabled(off).
+			title := func() string { return level.Get().title(page.Get()) }
+			opens := func() string { return monthLevels[level.Get()].opens }
+			mui.Row().Style(s.Grow(1)).Role(mui.RoleHeading).Label(title).Children(func() {
+				mui.ButtonBase().Label(func() string {
+					if opens() == "" {
+						return title()
+					}
+					return title() + "，" + opens()
+				}).OnClick(func() { level.Set(level.Peek() + 1) }).Disabled(func() bool { return opens() == "" }).
+					Style(s.Height(28), s.Align(s.Center), s.Gap(3), s.Cursor(s.CursorPointer),
+						s.Pressed(s.Opacity(0.6)), s.Disabled(s.Opacity(1), s.Cursor(s.CursorDefault))).
+					Children(func() {
+						mui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(TextPrimary), s.NoWrap(true))
+						mui.Show(func() bool { return opens() != "" }, func() { Icon("chevron-down", 12, Accent) })
+					})
+			})
+			arrow := func(label func() string, icon string, size, w float32, to func(), off func() bool) {
+				mui.ButtonBase().Label(label).OnClick(to).Disabled(off).
 					Style(s.Width(w), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 						s.Pressed(s.Opacity(0.6)), s.Disabled(s.Opacity(0.35))).
 					Children(func() { Icon(icon, size, Accent) })
 			}
-			arrow("本月", "circle", 9, 24, func() monthPage { return pageOf(today) },
-				func() bool { return page.Get() == pageOf(today) })
+			arrow(func() string { return "本月" }, "circle", 9, 24, func() { turn(pageOf(today), levelDays) },
+				func() bool { return page.Get() == pageOf(today) && level.Get() == levelDays })
 			never := func() bool { return false }
-			arrow("上个月", "chevron-left", 17, 28, func() monthPage { return page.Peek().add(-1) }, never)
-			arrow("下个月", "chevron-right", 17, 28, func() monthPage { return page.Peek().add(1) }, never)
+			arrow(func() string { return monthLevels[level.Get()].back }, "chevron-left", 17, 28,
+				func() { page.Set(page.Peek().add(-monthLevels[level.Peek()].months)) }, never)
+			arrow(func() string { return monthLevels[level.Get()].on }, "chevron-right", 17, 28,
+				func() { page.Set(page.Peek().add(monthLevels[level.Peek()].months)) }, never)
 		})
-		mui.Row().Style(s.NoShrink(true)).AccessHidden(true).Children(func() {
-			for i := range 7 {
-				mui.Text(monthCalendarShort[(int(look.first)+i)%7]).Style(s.Grow(1), s.Basis(0), s.TextAlign(s.Center), s.FontSize(10), s.FontWeight(s.Semibold),
-					s.TextColor(TextTertiary))
-			}
-		})
-		mui.Column().Style(s.Gap(2), s.NoShrink(true)).Children(func() {
-			mui.DynamicOn(page.Get, func(p monthPage) {
-				for _, week := range p.weeks(today.Location(), look.first) {
-					mui.Row().Style(s.NoShrink(true)).Children(func() {
-						for _, d := range week {
-							if d.IsZero() {
-								mui.Box().Style(s.Grow(1), s.Basis(0), s.Height(cell))
-								continue
-							}
-							dayCell(d, sel, sameDay(d, today), cell, look.notes, picked)
-						}
+		mui.DynamicOn(level.Get, func(l monthLevel) {
+			switch l {
+			case levelDays:
+				monthDays(page, sel, today, look, cell, picked)
+			case levelMonths:
+				mui.DynamicOn(func() int { return page.Get().year }, func(year int) {
+					pageGrid(4, 3, cell, func(i int) {
+						p := monthPage{year, time.Month(i + 1)}
+						pageCell(strconv.Itoa(i+1)+"月", p.title(), cell, p == pageOf(today),
+							func() bool { return pageOf(sel.Get()) == p }, func() { turn(p, levelDays) })
 					})
-				}
-			})
+				})
+			case levelYears:
+				mui.DynamicOn(func() int { return page.Get().years() }, func(first int) {
+					pageGrid(yearsShown/4, 4, cell, func(i int) {
+						year := first + i
+						pageCell(yearText(year), yearText(year), cell, year == today.Year(),
+							func() bool { return sel.Get().Year() == year },
+							func() { turn(monthPage{year, page.Peek().month}, levelMonths) })
+					})
+				})
+			}
 		})
 	})
 	return col
+}
+
+// monthDays is the weekdays and the days of the page's month.
+func monthDays(page *mui.Signal[monthPage], sel *mui.Signal[time.Time], today time.Time, look monthLook, cell float32, picked func(day time.Time)) {
+	mui.Row().Style(s.NoShrink(true)).AccessHidden(true).Children(func() {
+		for i := range 7 {
+			mui.Text(monthCalendarShort[(int(look.first)+i)%7]).Style(s.Grow(1), s.Basis(0), s.TextAlign(s.Center), s.FontSize(10), s.LineHeight(weekdaysHeight/10.0),
+				s.FontWeight(s.Semibold), s.TextColor(TextTertiary))
+		}
+	})
+	mui.Column().Style(s.Gap(2), s.NoShrink(true)).Children(func() {
+		mui.DynamicOn(page.Get, func(p monthPage) {
+			for _, week := range p.weeks(today.Location(), look.first) {
+				mui.Row().Style(s.NoShrink(true)).Children(func() {
+					for _, d := range week {
+						if d.IsZero() {
+							mui.Box().Style(s.Grow(1), s.Basis(0), s.Height(cell))
+							continue
+						}
+						dayCell(d, sel, sameDay(d, today), cell, look.notes, picked)
+					}
+				})
+			}
+		})
+	})
+}
+
+// weekdaysHeight is the weekdays' line's height, whatever the font.
+const weekdaysHeight = 12
+
+// pageGrid is rows by cols months or years, as high as the days of most
+// months (five weeks under the weekdays), so that what is under the month
+// stays where it is as it changes to them and back.
+func pageGrid(rows, cols int, cell float32, item func(i int)) {
+	mui.Column().Style(s.Height(weekdaysHeight+6+5*cell+4*2), s.NoShrink(true)).Children(func() {
+		for r := range rows {
+			mui.Row().Style(s.Grow(1), s.Basis(0)).Children(func() {
+				for c := range cols {
+					item(r*cols + c)
+				}
+			})
+		}
+	})
+}
+
+// pageCell is a month or a year to turn to: the chosen day's filled, now's
+// in the accent colour, as the days are.
+func pageCell(text, label string, cell float32, now bool, chosen func() bool, turn func()) {
+	mui.ButtonBase().Label(label).Checked(chosen).OnClick(turn).
+		Style(s.Grow(1), s.Basis(0), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+		Children(func() {
+			mui.Row().Style(s.Width(62), s.Height(cell-4), s.Radius((cell-4)/2), s.Align(s.Center), s.Justify(s.Center),
+				s.Background(func() s.Color {
+					switch {
+					case chosen():
+						return Accent
+					case now:
+						return Accent.Alpha(0.12)
+					}
+					return s.Transparent
+				})).Children(func() {
+				mui.Text(text).Style(s.FontSize(14), s.NoWrap(true),
+					s.FontWeight(func() s.Weight {
+						if now || chosen() {
+							return s.Semibold
+						}
+						return s.Regular
+					}),
+					s.TextColor(func() s.Color {
+						switch {
+						case chosen():
+							return TextOnAccent
+						case now:
+							return Accent
+						}
+						return TextPrimary
+					}))
+			})
+		})
 }
 
 // dayCell is a day of the month: its number, its note under it, 休 or 班
