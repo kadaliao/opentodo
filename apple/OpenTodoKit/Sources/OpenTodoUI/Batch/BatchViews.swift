@@ -20,11 +20,6 @@
 
 import OpenTodoDomain
 import SwiftUI
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
 
 /// What the batch views need besides the selection.
 struct BatchContext {
@@ -37,13 +32,7 @@ struct BatchContext {
     var listsById: [String: TaskList] { Dictionary(lists.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
 
     func copyTitles() {
-        let text = selection.titlesText
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #else
-        UIPasteboard.general.string = text
-        #endif
+        copyText(selection.titlesText)
         onAction(.copiedTitles(count: selection.tasks.count))
     }
 }

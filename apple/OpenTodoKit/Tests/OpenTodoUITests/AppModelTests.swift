@@ -509,6 +509,15 @@ private func settle(_ model: AppModel) async throws {
         #expect(m.selectedTaskId == id)
     }
 
+    @Test func copyTakesTheTitleAndNotesAndSaysSo() async throws {
+        let m = try await makeModel()
+        let report = m.task("report")!
+        var copied: [String] = []
+        m.copy(report) { copied.append($0) }
+        #expect(report.content.hasPrefix("重点写") && copied == ["写第四季度工作总结\n" + report.content])
+        #expect(m.notices.current?.text == "已复制任务文字")
+    }
+
     @Test func listsAddEditDeleteAndReorder() async throws {
         let m = try await makeModel()
         await m.addList(name: "旅行", emoji: "✈️")

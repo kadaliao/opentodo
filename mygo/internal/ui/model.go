@@ -105,6 +105,8 @@ type Model struct {
 	QuickDate func(taskID, which string)
 	// Skip moves a repeating task on to its next date (跳过此次).
 	Skip func(taskID string)
+	// CopyTask is 复制: the task's title and notes on the clipboard.
+	CopyTask func(taskID string)
 	// Duplicate is 创建副本.
 	Duplicate func(taskID string)
 	// Trash moves a task to the trash; Restore takes it out; Purge deletes
