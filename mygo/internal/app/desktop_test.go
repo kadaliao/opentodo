@@ -164,6 +164,32 @@ func TestDesktopTray(t *testing.T) {
 	}
 }
 
+// fakeTrayIcon stands in for a mygo.Tray's clicks.
+type fakeTrayIcon struct{ clicked func() }
+
+func (i *fakeTrayIcon) OnClick(fn func()) func() {
+	i.clicked = fn
+	return func() { i.clicked = nil }
+}
+
+// Issue #22: a click on the tray icon brings the window back, as the
+// menu's 打开 OpenTodo does. A double click is two clicks (Windows): the
+// window stays.
+func TestDesktopTrayClick(t *testing.T) {
+	_, d, win := desktopFixture(t, newFakeDesktop(), false, nil)
+	icon := &fakeTrayIcon{}
+	openOnClick(icon, d.ShowWindow)
+	if icon.clicked == nil {
+		t.Fatal("nothing hears a click on the icon")
+	}
+	d.Closing()
+	icon.clicked()
+	icon.clicked()
+	if got := fmt.Sprint(win.log); got != "[hide show show]" {
+		t.Errorf("window: %s", got)
+	}
+}
+
 // Linux without a tray host (GNOME without the extension): the window
 // closes, and 设置 says why; the switch can't be turned on.
 func TestDesktopWithoutATrayHost(t *testing.T) {
