@@ -114,6 +114,9 @@ func (cv *calView) board() {
 		if cv.drags() {
 			cv.boardDrops(body)
 		}
+		if cal.Page != nil && mui.Untrack(cv.header).Mode == "month" {
+			cv.boardWheel(body)
+		}
 	})
 }
 

@@ -169,6 +169,90 @@ func TestCalendarModesAndTitles(t *testing.T) {
 	f.clean()
 }
 
+// The wheel over the month turns it, down to the next one (issue #24).
+func TestCalendarWheel(t *testing.T) {
+	f := newFixture(t, 1280, 800, false, seedScreens)
+	f.openCalendar()
+	wheel := func(p mui.Point, dy float32, precise bool, mods mui.Modifiers) {
+		f.tt.Wheel(p, 0, dy, precise, mods)
+		f.settle()
+	}
+	shows := func(what, title string, from, to domain.Day) {
+		t.Helper()
+		f.has(title)
+		if r := f.calRange(); r.Start != from || r.End != to {
+			t.Errorf("%s: %s–%s shows, want %s–%s", what, r.Start.Key(), r.End.Key(), from.Key(), to.Key())
+		}
+	}
+	december := func(what string) {
+		t.Helper()
+		shows(what, "2026年12月", domain.NewDay(2026, 11, 30), domain.NewDay(2027, 1, 4))
+	}
+	p := mid(f.at(mui.RoleCell, "12月16日 周三"))
+	// A notch down, over the next year too, and back up.
+	wheel(p, 99, false, 0)
+	shows("a notch down", "2027年1月", domain.NewDay(2026, 12, 28), domain.NewDay(2027, 2, 1))
+	wheel(p, -99, false, 0)
+	december("a notch up")
+	wheel(p, -99, false, 0)
+	shows("another up", "2026年11月", domain.NewDay(2026, 10, 26), domain.NewDay(2026, 12, 7))
+	wheel(p, 99, false, 0)
+	// Over a task as over an empty day.
+	wheel(mid(f.at(mui.RoleButton, "读完《置身事内》")), 99, false, 0)
+	f.has("2027年1月")
+	wheel(p, -99, false, 0)
+	// A touchpad's swipe turns one month, however far it goes; after a
+	// pause the next one turns another.
+	for range 40 {
+		f.tt.Wheel(p, 0, 20, true, 0)
+	}
+	f.settle()
+	f.has("2027年1月")
+	f.tt.Advance(300 * time.Millisecond)
+	for range 10 {
+		f.tt.Wheel(p, 0, -20, true, 0)
+	}
+	f.settle()
+	december("a swipe back")
+	// Sideways, or with a key held: nothing.
+	f.tt.Wheel(p, 200, 10, true, 0)
+	wheel(p, 99, false, mui.Ctrl)
+	wheel(p, 99, false, mui.Shift)
+	december("sideways and with keys")
+	// Nor while a task is dragged over the days: it stays under the
+	// pointer, and drops where it is let go.
+	from, to := mid(f.at(mui.RoleButton, "读完《置身事内》")), mid(f.at(mui.RoleCell, "12月12日 周六"))
+	f.tt.Press(from, 0)
+	f.tt.MoveTo(mui.Point{X: from.X + 20, Y: from.Y})
+	f.tt.MoveTo(to)
+	wheel(to, 99, false, 0)
+	december("during a drag")
+	f.tt.Release(to)
+	f.settle()
+	if got := f.task("t11"); got.DueDate != domain.Some(day(5)) {
+		t.Errorf("dropped on 12-12, t11 is due %v", got.DueDate)
+	}
+	wheel(p, 99, false, 0)
+	f.has("2027年1月")
+	wheel(p, -99, false, 0)
+	// Nor under a dialog.
+	f.clickEmpty("12月16日 周三")
+	f.has("12月16日, 周三")
+	wheel(p, 99, false, 0)
+	december("under the new task's panel")
+	f.click("取消")
+	// It pages no other view.
+	for _, mode := range []string{"周", "多周", "日程", "年"} {
+		f.setMode(mode)
+		before := f.calRange()
+		wheel(p, 99, false, 0)
+		if r := f.calRange(); r != before {
+			t.Errorf("%s: the wheel went to %s–%s", mode, r.Start.Key(), r.End.Key())
+		}
+	}
+	f.clean()
+}
+
 func TestCalendarPhoneModes(t *testing.T) {
 	f := newFixture(t, 390, 844, false, seedScreens)
 	f.openCalendar()
