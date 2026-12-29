@@ -1,15 +1,16 @@
 #!/bin/bash
 # Screenshots of the Debug app (docs/apple.md §5):
 #
-#   ./scripts/shot.sh ios <simulator name> <route> <out.png>
-#   ./scripts/shot.sh macos <route> <out.png>
+#   ./scripts/shot.sh ios <simulator name> <route> <out.png> [OT_…=value …]
+#   ./scripts/shot.sh macos <route> <out.png> [OT_…=value …]
 #
 # <route> is an -OTOpen route (OpenTodoUI/App/DebugLaunch.swift), e.g.
 # home, smart:today, list:<id>. Each shot starts from a fresh temporary
 # database filled with -OTSeed demo.
 #
-# Environment:
+# Options, in the environment or as OT_…=value arguments at the end:
 #   OT_NO_BUILD=1         use the last build instead of building first
+#   OT_UNSIGNED=1         build without signing (build.sh)
 #   OT_SEED=<name>        seed to fill the database with (default demo; empty: none)
 #   OT_APPEARANCE=dark    dark mode (iOS: the simulator's; macOS: the app's)
 #   OT_SIM_TYPE=<type>    device type for a new simulator (default iPhone 18 Pro)
@@ -20,14 +21,14 @@
 #                         terminal); `app` captures all the app's windows
 #                         with ScreenCaptureKit, so popovers and sheets come
 #                         out over the window (same permission); `self` has
-#                         the app draw its own window into a PNG
-#                         (-OTSnapshot; no permission, but materials, lists
-#                         and forms come out empty). Default: window if the
-#                         permission is there, else self.
+#                         the app capture its own window into a PNG, with
+#                         its popovers and sheets (-OTSnapshot; no
+#                         permission). Default: window if the permission is
+#                         there, else self.
 #   OT_WINDOW_SIZE=WxH    macOS: the window's content size (default 1180x760)
 #   OT_INTERFACE_SIZE=…   macOS: 界面大小 for the run (-OTInterfaceSize): small,
 #                         standard, large, extraLarge (default: what's stored)
-#   OT_SHOT_WINDOW=settings  macOS, method app: capture the Settings window
+#   OT_SHOT_WINDOW=settings  macOS, methods app and self: capture the Settings window
 #                         (the settings[:<tab>] routes) instead of the main one
 #   OT_VISIBLE=1          macOS: leave the windows where they can be seen (by
 #                         default they go behind the desktop, -OTHiddenWindows)
@@ -42,13 +43,27 @@
 # any worktree.
 set -euo pipefail
 APPLE="$(cd "$(dirname "$0")/.." && pwd)"
+
+# OT_…=value arguments at the end, as if they were in the environment: only
+# the options above, not the others build.sh knows (OT_ALLOW_PROVISIONING…).
+args=()
+for a in "$@"; do
+  case "$a" in
+    OT_NO_BUILD=*|OT_UNSIGNED=*|OT_SEED=*|OT_APPEARANCE=*|OT_SIM_TYPE=*|OT_QUICKADD=*|OT_TIME=*|\
+    OT_MAC_METHOD=*|OT_WINDOW_SIZE=*|OT_INTERFACE_SIZE=*|OT_SHOT_WINDOW=*|OT_VISIBLE=*)
+      export "${a?}" ;;
+    OT_*=*) echo "$0: ${a%%=*} isn't an option of this script" >&2; exit 2 ;;
+    *) args+=("$a") ;;
+  esac
+done
+set -- ${args[@]+"${args[@]}"}
 BUNDLE_ID=com.liaoxingyi.opentodo.dev
 seed="${OT_SEED-demo}"
 run_id="ot-shot-$$-$(date +%s)"
 
 usage() {
-  echo "usage: $0 ios <simulator name> <route> <out.png>" >&2
-  echo "       $0 macos <route> <out.png>" >&2
+  echo "usage: $0 ios <simulator name> <route> <out.png> [OT_…=value …]" >&2
+  echo "       $0 macos <route> <out.png> [OT_…=value …]" >&2
   exit 2
 }
 
@@ -167,7 +182,9 @@ shot_macos() {
   if [ -z "$method" ]; then
     if "$helper" --can-capture; then method=window; else method=self; fi
   fi
-  [ "$method" = self ] && args+=(-OTSnapshot "$run_id/shot.png")
+  if [ "$method" = self ]; then
+    args+=(-OTSnapshot "$run_id/shot.png" -OTSnapshotWindow "${OT_SHOT_WINDOW:-main}")
+  fi
   # In the background: -g keeps the front where it is (the person may be
   # using the machine), -n a new instance, -F no restored windows.
   open -g -n -F "$app" --args "${args[@]}"
@@ -178,8 +195,8 @@ shot_macos() {
   done
   if [ -z "$app_pid" ]; then echo "the app didn't start" >&2; exit 1; fi
   if [ "$method" = self ]; then
-    # The app draws its window into a PNG in its temporary directory and quits.
-    for i in $(seq 1 40); do kill -0 "$app_pid" 2>/dev/null || break; sleep 1; done
+    # The app captures its window into a PNG in its temporary directory and quits.
+    for i in $(seq 1 60); do kill -0 "$app_pid" 2>/dev/null || break; sleep 1; done
     stop_app
     if [ ! -s "$tmp/$run_id/shot.png" ]; then echo "the app wrote no snapshot" >&2; exit 1; fi
     mv "$tmp/$run_id/shot.png" "$out"

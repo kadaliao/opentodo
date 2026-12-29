@@ -15,6 +15,9 @@ package main
 //	-OTTime HH:MM            the clock stands still at this time today
 //	-OTWindowSize 1180x760   the window's size
 //	-OTHiddenWindows yes     the window goes behind the desktop picture (macOS)
+//	-OTSnapshot <file.png>   once the window has settled, the app captures it into
+//	                         a PNG and quits; needs no screen recording permission
+//	                         (macOS, debug_snapshot_darwin.go)
 //	-OTMaterial <name>       the window's material (mygo.Vibrancy: sidebar, glass…; none)
 //	-OTActive yes            the window keeps the look of the active one
 //	-OTMCPToken <token>      agents may connect with this token (docs/mcp.md);
@@ -52,6 +55,7 @@ type debugLaunch struct {
 	clock                      int // minutes after midnight, -1 for the real clock
 	width, height              int
 	hidden                     bool
+	snapshot                   string
 	// material replaces the window's (WindowChrome's), "none" for none;
 	// active keeps the window drawn as the active one; backdrop puts a
 	// window of known colours under it (debug_backdrop.go).
@@ -93,6 +97,8 @@ func parseDebugLaunch(args []string) (*debugLaunch, error) {
 			d.width, d.height = ww, hh
 		case "-OTHiddenWindows":
 			d.hidden = v == "yes"
+		case "-OTSnapshot":
+			d.snapshot = v
 		case "-OTMaterial":
 			d.material = v
 		case "-OTActive":
@@ -210,6 +216,14 @@ func runDebug(d *debugLaunch) {
 		}
 		if d.hidden {
 			hideBehindDesktop(win, 1)
+		}
+		if d.snapshot != "" {
+			go func() {
+				if err := snapshotWindow(win, d.snapshot); err != nil {
+					log.Print("-OTSnapshot: ", err)
+				}
+				mygo.App.Quit()
+			}()
 		}
 	})
 	if err := mygo.App.Run(); err != nil {

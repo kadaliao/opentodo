@@ -53,8 +53,8 @@ struct ScheduleDebugPresenter: ViewModifier {
         if case .schedule(let s) = route { ScheduleDebugState(rawValue: s) } else { nil }
     }
 
-    /// `-OTSnapshot` draws only the main window, not the popover's own:
-    /// then the panel sits in the window, as the popover would show it.
+    /// With `-OTSnapshot` the panel sits in the window, as the popover would
+    /// show it: behind the desktop a popover's own glass comes out wrong.
     private var embedded: Bool {
         #if os(macOS)
         ProcessInfo.processInfo.arguments.contains("-OTSnapshot")

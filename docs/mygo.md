@@ -654,7 +654,7 @@ MyGo 版不在 Mac 上发布，但在 Mac 上开发和看截图，所以 Mac 上
 
   Windows、Linux 还是在侧栏里输入，结果占列表的位置。这样两边都不用改布局骨架，那边的测试也照旧（`TestSearch`、`TestRecentSearches` 在 Mac 上用 `ui.SetMacLook(false)` 测那一种）。
 
-**和 Swift 版对照**：`mygo/scripts/mac/shot.sh` 编一个带 `otdebug` 标签的应用，叫 `OpenTodo MyGo Shots.app`，包名是 `com.liaoxingyi.opentodo.mygo.shots`，不会和正式版、预览版搞混。它用 `open -g` 在后台启动，不抢前台，用临时库、Swift 版的演示数据（`internal/app/demo_seed.go`，同一个“今天”和时间），打开一页，用 `screencapture -l<窗口号>` 截图，然后退出。窗口放在桌面后面（`debug_hide_darwin.go`：窗口层级放到桌面以下，`occlusionState` 一直报“可见”，不然 AppKit 会停掉画面），屏幕上看不到。
+**和 Swift 版对照**：`mygo/scripts/mac/shot.sh` 编一个带 `otdebug` 标签的应用，叫 `OpenTodo MyGo Shots.app`，包名是 `com.liaoxingyi.opentodo.mygo.shots`，不会和正式版、预览版搞混。它用 `open -g` 在后台启动，不抢前台，用临时库、Swift 版的演示数据（`internal/app/demo_seed.go`，同一个“今天”和时间），打开一页，用 `screencapture -l<窗口号>` 截图，然后退出；终端没有“屏幕录制”权限时，改由应用自己截自己的窗口（`-OTSnapshot`，`debug_snapshot_darwin.go`），样子一样。选项也可以写在命令最后（`mygo/scripts/mac/shot.sh today out.png OT_APPEARANCE=dark`；自动维护的命令白名单只认这种写法）。窗口放在桌面后面（`debug_hide_darwin.go`：窗口层级放到桌面以下，`occlusionState` 一直报“可见”，不然 AppKit 会停掉画面），屏幕上看不到。
 
 ```sh
 mygo/scripts/mac/shot.sh today out.png                    # 一张
@@ -669,7 +669,7 @@ OT_COMPOSITE=1 OT_BACKDROP=1 mygo/scripts/mac/shot.sh today out.png
 ```
 
 - `-OTBackdrop` 在同一个进程里开一个无边框窗口，画八种已知颜色的竖条（`debug_backdrop.go`）。它放在主窗口下面一层，也在桌面以下，不拿焦点。
-- `wincap.swift` 用 ScreenCaptureKit 把这个进程的窗口按屏幕上的叠放顺序合成，再裁成主窗口那块。
+- `wincap.swift` 用 ScreenCaptureKit 把这个进程的窗口按屏幕上的叠放顺序合成，再裁成主窗口那块。它要“屏幕录制”权限。
 
 Swift 版不能这样截：要它透出同一张背景，就得同时开两个应用，或者把窗口拿到前面，截图的规矩不允许。所以 Swift 版只有“窗口本身”的图可比。
 

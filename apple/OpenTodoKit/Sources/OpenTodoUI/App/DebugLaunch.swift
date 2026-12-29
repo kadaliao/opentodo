@@ -17,9 +17,11 @@
 //                              behind the desktop picture, where nobody sees
 //                              it but screencapture -l and ScreenCaptureKit
 //                              still capture it (scripts/shot.sh does this)
-//     -OTSnapshot <file.png>   macOS: once the window is up, draw it into a
-//                              PNG and quit (screenshots without the screen
-//                              recording permission; see scripts/shot.sh)
+//     -OTSnapshot <file.png>   macOS: once the window is up, the app captures
+//                              it into a PNG and quits (screenshots without
+//                              the screen recording permission; see
+//                              scripts/shot.sh)
+//     -OTSnapshotWindow settings  the Settings window instead of the main one
 //     -OTFakeSpeech <text>     listening "hears" this text, a character at a
 //                              time, instead of using the microphone
 //                              (`VoiceCapture.forLaunch`, FakeVoiceSource)
