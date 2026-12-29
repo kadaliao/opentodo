@@ -140,7 +140,9 @@ mygo/
 
 - 侧栏的“日历”和手机的“日历”标签（日历模块总是开着）。七种视图：日、3天、周、多周、月、年、日程；手机上没有周和多周（存的是周就显示 3 天，多周显示月），月是小月历加选中那天的任务。
 - `app/calendar.go` 持有看的那天（`anchor`）和存起来的选项（`domain.CalendarPrefs`：起头从 `Live` 的 `LocalSettings` 读，改了经 `settingsState.change` 在工作协程上写进 `calendar.prefs`），算出每种视图要画的东西（`ui.CalendarModel` 上的 `Board`、`Grid`、`Agenda`、`Year`、`PhoneMonth`、`Tray`）。memo 分层：范围跟着视图和那天，条目跟着范围、快照、过滤的那几项选项和今天，各视图的页跟着条目（不是当前视图时给零值），`reflect.DeepEqual` 比较；界面按周、按天的列用 `For` 排，勾一个任务只重做它那一周（2,000 个任务的月份，约 300 个节点）。
-- `ui/calendar.go` 是工具栏、更多菜单、新建任务面板、“安排任务”和打开的任务（宽屏够放就在日历旁边，不够就占日历的位置，手机推一页）；`calendar_board.go` 月和多周；`calendar_grid.go` 日、3 天、周；`calendar_lists.go` 日程、年、手机的月。
+- `ui/calendar.go` 是工具栏、更多菜单、新建任务面板、“安排任务”和打开的任务；`calendar_board.go` 月和多周；`calendar_grid.go` 日、3 天、周；`calendar_lists.go` 日程、年、手机的月。
+- 打开的任务放哪看窗口宽度（`calendarPane`）：日历还能留 560 就并排（窗口 1195 起）；放不下就从右侧盖一个抽屉，日历留在原处、蒙一层遮罩（866 起，抽屉左边至少露出 240）；再窄占日历的位置，带“返回”；手机推一页。遮罩、关闭按钮、Esc 走同一个函数：先提交输入法没上屏的字，再让输入框失焦（`leaving`，标题和描述就在这时保存），“添加子任务”里没回车的字也加上（`DetailProps.KeepDraft`），所以关闭时不用问要不要保存。
+- 鼠标停在任务条、时间块上显示 `domain.EntryTip`：完整标题、这一次的日期时间、重复、清单和优先级、描述开头几行；用 MyGo 自带的 `Tooltip`，会换行，不接指针，拖动开始时自己收起。手机上没有。
 - 拖动只在电脑上有（鼠标）：任务条、时间块、“安排任务”里的任务能拖到别的日子、别的时间（15 分钟一格）、全天一栏；时间块底边拖动改结束时间。手机上手指在日历上移动是滚动，“安排任务”改成点一下排到选中的那天；手机上点任务不再高亮（推一页打开它，回来时也不留着）。
 - 日期面板（`ui/month_calendar.go`）的月历照 Swift 的 `MonthCalendar`：周一开头，有农历、节日和休 / 班（`domain.DayNoteOn`，经 `app/day_notes.go` 交给 `ui.DayNotes`），日期编辑器里的日期框也是这个；别处的日期框（过滤器、补记专注）周起始照系统，和 Swift 的 `DatePicker` 一样。MyGo 的 `Calendar` / `DateInput` 周起始只照系统、弹出的月历离屏幕边只留 4，所以都换成了自己画的，弹出的离屏幕边留 12。
 

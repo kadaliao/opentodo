@@ -143,6 +143,8 @@ type CalendarItem struct {
 	Overdue          bool
 	// List is its list's name.
 	List string
+	// Tip is what pointing at its bar or block says, "" for nothing.
+	Tip string
 	// Menu is what its menu acts on (nil for a projected one: none).
 	Menu *MenuTask
 	// Drag is what dragging it carries.
