@@ -2,12 +2,13 @@ package app
 
 // Windows and Linux around the window (the Swift version's SystemServices
 // and IntegrationSettings for the Mac, as far as they apply): the window
-// closes to a tray icon so that reminders still go off (a menu of 打开
-// OpenTodo, 快速添加, 退出), the app can start at login, runs once (a
-// second launch brings the first one's window forward), and a global
-// shortcut brings the window forward with the cursor in the quick-add
-// field (there is no floating quick-add panel as on the Mac: a second
-// window would need its own Live and database goroutine).
+// closes to a tray icon so that reminders still go off (a click on it
+// brings the window back; a menu of 打开 OpenTodo, 快速添加, 退出), the app
+// can start at login, runs once (a second launch brings the first one's
+// window forward), and a global shortcut brings the window forward with
+// the cursor in the quick-add field (there is no floating quick-add panel
+// as on the Mac: a second window would need its own Live and database
+// goroutine).
 //
 // The choices are this computer's, in key_values (KeyCloseToTray,
 // KeyQuickAddShortcut, KeyQuickAddShortcutOn); 开机时启动 is the system's
@@ -77,7 +78,8 @@ const (
 // (SystemDesktop), or a stand-in in tests.
 type DesktopSystem interface {
 	// NewTray shows the tray icon with its menu; the functions are the
-	// menu's items. The returned function takes it away.
+	// menu's items, open a click on the icon too. The returned function
+	// takes it away.
 	NewTray(open, quickAdd, quit func()) (destroy func(), err error)
 	// TrayProblem says why no tray shows, "" when one does (or it can't
 	// tell).
@@ -176,8 +178,8 @@ func (d *Desktop) Closing() bool {
 	return true
 }
 
-// ShowWindow brings the window forward: the tray's 打开 OpenTodo, a second
-// launch, a notification clicked.
+// ShowWindow brings the window forward: the tray icon clicked, its 打开
+// OpenTodo, a second launch, a notification clicked.
 func (d *Desktop) ShowWindow() {
 	if d.win != nil {
 		d.win.Show()
@@ -384,8 +386,23 @@ func (SystemDesktop) NewTray(open, quickAdd, quit func()) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
+	openOnClick(t, open)
 	return t.Destroy, nil
 }
+
+// trayClicks is the part of a mygo.Tray that hears clicks on the icon.
+type trayClicks interface {
+	OnClick(fn func()) (off func())
+}
+
+// openOnClick opens the window with a click on the tray icon; the menu
+// stays on the right button. On Windows the left button tells OnClick with
+// a menu set too, twice for a double click: showing the window again
+// changes nothing. On Linux it is the panel's activation: a click on KDE
+// Plasma and most panels, a double click with GNOME's AppIndicator
+// extension, where a single one still opens the menu. A Mac (development
+// only) opens the menu instead.
+func openOnClick(icon trayClicks, open func()) { icon.OnClick(open) }
 
 func (SystemDesktop) TrayProblem() string {
 	if runtime.GOOS != "linux" {
