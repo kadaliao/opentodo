@@ -265,6 +265,7 @@ func (c *calendar) item(d *derived, e domain.CalendarEntry, now domain.LocalDate
 	if out.Title == "" {
 		out.Title = "无标题"
 	}
+	out.Tip = domain.EntryTip(e, out.List, now.Day())
 	start, timed := e.Time().Get()
 	if timed {
 		out.Clock = domain.ClockLabel(start)

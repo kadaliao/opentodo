@@ -2,8 +2,8 @@
 # Screenshots of the MyGo client on a Mac, the same way apple/scripts/shot.sh
 # takes the Swift app's (docs/mygo.md, "macOS 上的样子"):
 #
-#   mygo/scripts/mac/shot.sh <route> <out.png>
-#   mygo/scripts/mac/shot.sh --pair <route> <out-prefix>   # Swift | MyGo, side by side
+#   mygo/scripts/mac/shot.sh <route> <out.png> [OT_…=value …]
+#   mygo/scripts/mac/shot.sh --pair <route> <out-prefix> [OT_…=value …]   # Swift | MyGo, side by side
 #   mygo/scripts/mac/shot.sh --build                       # only build the app; opened from
 #                                                          # the Finder it shows the demo on a
 #                                                          # fresh temporary database
@@ -15,7 +15,8 @@
 # bundle identifier and name, so it can't be mistaken for the real app: it
 # never opens the app's own data directory.
 #
-# Environment (as apple/scripts/shot.sh):
+# Options, in the environment or as OT_…=value arguments at the end (as
+# apple/scripts/shot.sh):
 #   OT_NO_BUILD=1         use the last build
 #   OT_APPEARANCE=dark    light (default) or dark
 #   OT_TIME=HH:MM         the app's clock stands still at this time today (default 10:30)
@@ -23,30 +24,49 @@
 #   OT_SEED=              no demo (default demo)
 #   OT_VISIBLE=1          leave the window where it can be seen (by default
 #                         it goes behind the desktop picture)
+#   OT_MAC_METHOD=…       `window` screencaptures the window (needs the screen
+#                         recording permission for the terminal, and an
+#                         unlocked screen); `self` has the app capture its
+#                         own window (-OTSnapshot; no permission). Default:
+#                         window if the permission is there, else self.
 #   OT_MATERIAL=glass     the window's material (sidebar by default; none)
 #   OT_BACKDROP=1         stripes of known colours under the window, in the
 #                         same app, for its material to show (MyGo only)
 #   OT_COMPOSITE=1        capture the window with what is under it (its
 #                         backdrop), as the screen shows it (wincap.swift);
-#                         by default the window alone, as screencapture -l
+#                         by default the window alone, as screencapture -l;
+#                         needs the screen recording permission
 #   OT_ACTIVE=            draw the window as an inactive one (by default it
 #                         keeps the active look, as the Swift app's shots have)
 #
 # The app starts in the background (`open -g`, MyGo's background launch:
-# it never comes to the front), and quits after the shot. Needs the screen
-# recording permission for the terminal, and an unlocked screen.
+# it never comes to the front), and quits after the shot.
 set -euo pipefail
 MYGO="$(cd "$(dirname "$0")/../.." && pwd)"
 APPLE="$(cd "$MYGO/../apple" && pwd)"
 NAME="OpenTodo MyGo Shots"
 BUNDLE_ID=com.liaoxingyi.opentodo.mygo.shots
 APP="$MYGO/build/shots/$NAME.app"
+
+# OT_…=value arguments at the end, as if they were in the environment: only
+# the options above, as apple/scripts/shot.sh does.
+args=()
+for a in "$@"; do
+  case "$a" in
+    OT_NO_BUILD=*|OT_APPEARANCE=*|OT_TIME=*|OT_WINDOW_SIZE=*|OT_SEED=*|OT_VISIBLE=*|OT_MAC_METHOD=*|\
+    OT_MATERIAL=*|OT_BACKDROP=*|OT_COMPOSITE=*|OT_ACTIVE=*)
+      export "${a?}" ;;
+    OT_*=*) echo "$0: ${a%%=*} isn't an option of this script" >&2; exit 2 ;;
+    *) args+=("$a") ;;
+  esac
+done
+set -- ${args[@]+"${args[@]}"}
 export OT_TIME="${OT_TIME:-10:30}"
 seed="${OT_SEED-demo}"
 
 usage() {
-  echo "usage: $0 <route> <out.png>" >&2
-  echo "       $0 --pair <route> <out-prefix>" >&2
+  echo "usage: $0 <route> <out.png> [OT_…=value …]" >&2
+  echo "       $0 --pair <route> <out-prefix> [OT_…=value …]" >&2
   echo "       $0 --build" >&2
   exit 2
 }
@@ -115,8 +135,16 @@ shot() { # route out
   out="$2"
   build
   local h; h="$(helper)"
-  if ! "$h" --can-capture; then echo "no screen recording permission for this terminal" >&2; exit 1; fi
-  tmp="$(mktemp -d "${TMPDIR:-/tmp}/ot-mygo-shot.XXXXXX")"
+  local method="${OT_MAC_METHOD:-}"
+  if [ -z "$method" ]; then
+    if "$h" --can-capture; then method=window; else method=self; fi
+  fi
+  if [ "$method" = self ] && [ -n "${OT_COMPOSITE:-}" ]; then
+    echo "OT_COMPOSITE needs the screen recording permission for this terminal" >&2; exit 1
+  fi
+  # The user's own temporary folder, wherever TMPDIR points: on an external
+  # disk macOS would ask whether the app may use it, and the app would wait.
+  tmp="$(mktemp -d "$(getconf DARWIN_USER_TEMP_DIR)ot-mygo-shot.XXXXXX")"
   local args=(-OTDatabasePath "$tmp/opentodo.sqlite" -OTOpen "$route" -OTTime "$OT_TIME"
     -OTWindowSize "${OT_WINDOW_SIZE:-1180x760}" -OTAppearance "${OT_APPEARANCE:-light}")
   [ -n "$seed" ] && args+=(-OTSeed "$seed")
@@ -124,6 +152,7 @@ shot() { # route out
   [ -n "${OT_MATERIAL:-}" ] && args+=(-OTMaterial "$OT_MATERIAL")
   [ -n "${OT_BACKDROP:-}" ] && args+=(-OTBackdrop yes)
   [ "${OT_ACTIVE-yes}" = yes ] && args+=(-OTActive yes)
+  [ "$method" = self ] && args+=(-OTSnapshot "$tmp/shot.png")
   # -g: the front stays where it is; MYGO_DEV_BACKGROUND: MyGo shows its
   # window without activating the app.
   open -g -n -F --env MYGO_DEV_BACKGROUND=1 "$APP" --args "${args[@]}"
@@ -133,6 +162,15 @@ shot() { # route out
     [ -n "$app_pid" ] && break; sleep 0.25
   done
   if [ -z "$app_pid" ]; then echo "the app didn't start" >&2; exit 1; fi
+  if [ "$method" = self ]; then
+    # The app captures its window and quits.
+    for i in $(seq 1 60); do kill -0 "$app_pid" 2>/dev/null || break; sleep 1; done
+    if [ ! -s "$tmp/shot.png" ]; then echo "the app wrote no snapshot" >&2; exit 1; fi
+    cp "$tmp/shot.png" "$out"
+    stop_app
+    echo "$out"
+    return
+  fi
   local wid=""
   for i in $(seq 1 40); do wid="$("$h" "$app_pid" || true)"; [ -n "$wid" ] && break; sleep 0.5; done
   if [ -z "$wid" ]; then echo "no window found" >&2; exit 1; fi

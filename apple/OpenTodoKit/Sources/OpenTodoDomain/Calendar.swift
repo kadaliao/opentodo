@@ -9,6 +9,8 @@
 // `({date, time})`, `CalendarMove`, `DayNote`); `entriesByDay` gives a
 // dictionary by `Day`; `DateTime` days are `Day`s.
 
+import Foundation
+
 public enum CalendarMode: String, Sendable, Hashable, CaseIterable, Codable {
     // The raw values are the Dart enum's names, as stored in `calendar.prefs`.
     case day, threeDays, week, month, agenda
@@ -445,6 +447,32 @@ public func dayNote(_ date: Day) -> DayNote {
         special: festival != nil,
         off: holidayOn(date)?.off
     )
+}
+
+/// What pointing at an entry says, a line each: the whole title, which its
+/// bar cuts short; when this occurrence is; how it repeats; its list, and
+/// its priority if it has one; then the start of its notes.
+public func entryTip(_ entry: CalendarEntry, listName: String, today: Day) -> String {
+    let task = entry.task
+    var lines = [
+        task.title.isEmpty ? "无标题" : task.title,
+        fullDueLabel(entry.occurrence, task.dueTime, today: today, duration: task.duration),
+    ]
+    if let rule = RepeatRule.tryParse(task.repeatRule) {
+        lines.append(describeRepeat(rule, task.dueDate ?? entry.occurrence, repeatFrom: task.repeatFrom))
+    }
+    lines.append("清单：\(listName)" + (task.priority == .none ? "" : " · \(priorityName(task.priority))"))
+    let notes = tipNotes(task.content)
+    if !notes.isEmpty { lines += ["", notes] }
+    return lines.joined(separator: "\n")
+}
+
+/// The first lines of the notes, "…" after them when there is more: at most
+/// 4 lines and 120 characters.
+private func tipNotes(_ content: String) -> String {
+    let lines = content.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline)
+    let short = String(lines.prefix(4).joined(separator: "\n").prefix(120))
+    return short == lines.joined(separator: "\n") ? short : short + "…"
 }
 
 /// Rounds `minutes` down to a whole `step` that still fits in the day.

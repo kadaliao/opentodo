@@ -85,10 +85,10 @@ cd apple && ./scripts/generate.sh                      # 生成 OpenTodo.xcodepr
 ```
 
 - 脚本按自己所在的位置找路径，在哪个 worktree 里都能原样用。build.sh 失败时只打印错误，完整日志在 `.derived/build-<平台>.log`。
-- shot.sh 的环境变量：`OT_NO_BUILD=1` 不重新编；`OT_INTERFACE_SIZE=large` 界面大小（macOS，经 `-OTInterfaceSize`）；`OT_APPEARANCE=dark` 深色；`OT_SEED=` 不填演示数据（默认 `demo`）；`OT_QUICKADD=<文字>` 预填快速添加；`OT_SIM_TYPE` 新建模拟器的机型（默认 iPhone 18 Pro）。iOS 截图会把状态栏固定成 9:41、满电，模拟器截完不关。macOS 另有 `OT_WINDOW_SIZE=760x460` 窗口内容尺寸（默认 1180x760，经 `-OTWindowSize`，不用上次记住的大小）；`OT_MAC_METHOD=app` 用 ScreenCaptureKit 截应用自己的全部窗口，popover 和 sheet 叠在窗口上一起截出来（`OT_SHOT_WINDOW=settings` 截设置窗口，配 `settings:<页>` 路由：general / tasks / notifications / focus / quickAdd / account / about）。
-- macOS 截图有两种办法（`OT_MAC_METHOD`）：`window` 是 `screencapture -l<窗口号>`，要终端有“屏幕录制”权限，截出来和屏幕上一模一样（窗口不在前台，所以红绿灯是灰的）；`self` 是应用自己用 `-OTSnapshot` 把窗口画成 PNG，不要权限，但 AppKit 画不出 Liquid Glass 之类的材质，`NavigationSplitView` 的侧栏一整栏是空白。不指定时脚本先问系统有没有权限（`CGPreflightScreenCaptureAccess`），有就用 `window`，没有就退回 `self`。两种办法的限制见第 11 节。
+- shot.sh 的选项可以写成环境变量，也可以写在命令最后（`./scripts/shot.sh macos smart:today a.png OT_UNSIGNED=1 OT_APPEARANCE=dark`；自动维护的命令白名单只认后一种）：`OT_NO_BUILD=1` 不重新编；`OT_INTERFACE_SIZE=large` 界面大小（macOS，经 `-OTInterfaceSize`）；`OT_APPEARANCE=dark` 深色；`OT_SEED=` 不填演示数据（默认 `demo`）；`OT_QUICKADD=<文字>` 预填快速添加；`OT_SIM_TYPE` 新建模拟器的机型（默认 iPhone 18 Pro）。iOS 截图会把状态栏固定成 9:41、满电，模拟器截完不关。macOS 另有 `OT_WINDOW_SIZE=760x460` 窗口内容尺寸（默认 1180x760，经 `-OTWindowSize`，不用上次记住的大小）；`OT_MAC_METHOD=app` 用 ScreenCaptureKit 截应用自己的全部窗口，popover 和 sheet 叠在窗口上一起截出来（`OT_SHOT_WINDOW=settings` 截设置窗口，`self` 也认，配 `settings:<页>` 路由：general / tasks / notifications / focus / quickAdd / account / about）。
+- macOS 截图有两种办法（`OT_MAC_METHOD`）：`window` 是 `screencapture -l<窗口号>`，要终端有“屏幕录制”权限，截出来和屏幕上一模一样（窗口不在前台，所以红绿灯是灰的）；`self` 是应用自己用 `-OTSnapshot` 截自己的窗口（`Snapshot.swift`，运行时找 `CGWindowListCreateImageFromArray`），不要权限，样子和 `window` 一样，开着的 sheet、popover 会叠在窗口上一起截（`OT_SHOT_WINDOW=settings` 截设置窗口）。不指定时脚本先问系统有没有权限（`CGPreflightScreenCaptureAccess`），有就用 `window`，没有就退回 `self`。两种办法的限制见第 11 节。
 - macOS 调试版用 `open -g -n -F` 在后台启动（不抢前台、不恢复旧窗口），截完自动退出。脚本默认还带 `-OTHiddenWindows yes`：调试版的每个窗口（主窗口、设置、弹出框、sheet、面板）一出来就放到桌面图片下面一层（`DebugHiddenWindows`，交换了 `NSWindow.order(_:relativeTo:)`），用户看不见窗口开开关关，`screencapture -l` 和 ScreenCaptureKit 照样截得到。要看得见就 `OT_VISIBLE=1`。放到所有屏幕之外不行：窗口能挪出去，但两种截图方法都截不到（“could not create image from window”、SCStream -3811）。`OT_MAC_METHOD=app` 现在逐个窗口截（`desktopIndependentWindow`）再按位置叠起来；弹出框这样截，顶上的玻璃底会画成整个窗口的缩略图，要看弹出框用 `OT_VISIBLE=1`。
-- 经 ssh 登进来的会话（比如 herdr 远程连回本机）没有“屏幕录制”权限，`screencapture -l` 报 “could not create image from window”，脚本退回自绘；登录钥匙串在那种会话里也可能锁着，codesign 报 errSecInternalComponent，这时用 `OT_UNSIGNED=1 ./scripts/build.sh macos` 编不签名的调试版（没有沙盒和 App Group，带 `-OTDatabasePath` 的截图和自检够用）。真窗口截图要在本机终端（有屏幕录制权限的那个应用）里跑。
+- 经 ssh 登进来的会话（比如 herdr 远程连回本机）没有“屏幕录制”权限，`screencapture -l` 报 “could not create image from window”，脚本改让应用截自己的窗口（`self`）；登录钥匙串在那种会话里也可能锁着，codesign 报 errSecInternalComponent，这时用 `OT_UNSIGNED=1 ./scripts/build.sh macos` 编不签名的调试版（没有沙盒和 App Group，带 `-OTDatabasePath` 的截图和自检够用）。
 - 脚本启动的窗口会排到别的窗口后面（`-OTWindowSize` 时，`DebugWindowSizer`），不挡用户正在用的窗口；用户在全屏应用里时它开在桌面那个空间，`screencapture -l` 照样截得到（`windowid` 也找别的空间里的窗口），但 `OT_MAC_METHOD=app`（ScreenCaptureKit）截不到，popover 和设置窗口要等用户回到桌面再截。屏幕锁着时什么都截不到（“could not create image from window”），要等解锁；判断锁屏看 `CGSessionCopyCurrentDictionary()` 的 `CGSSessionScreenIsLocked`。
 
 - Flutter 版的每个单元测试都要有对应的 Swift 测试（测试名和用例照搬），这是“行为一样”的凭据。
@@ -733,7 +733,7 @@ index.guess("买橙子")                                          // .list?.key 
 调试路由 `-OTOpen assistant:<状态>`（`AssistantDebug.swift`）：`idle`、`listening`、`thinking`、`result`、`single`（只在收集箱建了一个任务，卡片很短；接着打字再建一个）、`confirm`、`question`、`error`，iOS 另有 `bar`（只看输入条）、`hold`（按住说话时的输入条），以及 `settings`（iOS：设置页铺满屏幕；Mac：打开真正的 设置 窗口、停在“AI 助手”这一页，和 `settings:assistant` 一样，截图要加 `OT_SHOT_WINDOW=settings OT_MAC_METHOD=app`）、`plan`（“今天”和今日计划卡片）、`planned`（点了“帮我排一下”的建议卡片，和应用里一样本机排的）。另有 `review`（回顾）、`review:log`（回顾上打开工作记录的编辑器）、`review:ai`（“让 AI 看看”回来的最多三行“问题：怎么做”和建议卡片）、`quickadd:guess`（收集箱里打了“买牛奶”，行尾“→ 购物”；手机上打开添加任务的弹窗）。这几个先往演示数据里加五周的完成记录、两件过期很久的、一件在收集箱放了 41 天的、五条工作记录（`DemoData.seedHistory`），剧本的话从屏幕上同一份数字拼出来。用 `ScriptedLLMClient`（按剧本回答，不连网）在窗口自己的演示数据上真跑一遍，卡片里是真的任务；在听用假的识别器。截图：
 
 ```sh
-OT_TIME=10:30 apple/scripts/shot.sh macos assistant:result apple/.shots/mac-result.png      # 要屏幕录制权限，屏幕不能锁
+OT_TIME=10:30 apple/scripts/shot.sh macos assistant:result apple/.shots/mac-result.png
 OT_TIME=10:30 apple/scripts/shot.sh ios OT-ai-ui assistant:confirm apple/.shots/ios-confirm.png
 ```
 
@@ -816,16 +816,15 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 - 模拟器默认接着硬件键盘，屏幕键盘缩成一条在屏幕外面，键盘相关的问题看不出来。界面测试要屏幕键盘时：`xcrun simctl spawn <模拟器> defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO`，再关机开机；用完改回 `YES`。（这台 Xcode 里没有 Simulator.app，改 `com.apple.iphonesimulator` 的 `ConnectHardwareKeyboard` 没用。）`AssistantSheetUITests` 里要键盘的两条没有屏幕键盘时跳过。
 
 **截图**
-- `-OTSnapshot` 的自绘（AppKit `cacheDisplay`）画不出 Liquid Glass 等材质，也画不出系统 `List`（底下是 `NSTableView`）和 `Form` 的内容：侧栏、任务列表、详情都是空白，只剩标题栏、工具栏和自己画的视图（日历、看板、时间线能画出来）。拿它只能确认路由打开了、数据到了（标题旁的“N 个任务”），不能拿来看列表的样子。
+- `-OTSnapshot` 以前是自绘（AppKit `cacheDisplay`），画不出 Liquid Glass 等材质，也画不出系统 `List`（底下是 `NSTableView`）、`Form`、`NavigationStack` 里的竖向 `ScrollView` 和 `.inspector`，侧栏、任务列表、详情都是空白。2026-12-29 起改成截自己的窗口（应用截自己的窗口从来不要“屏幕录制”权限），这些都截得到；自绘只在截不到窗口时兜底，那时 stderr 有一行 `OTSnapshot: the window can't be captured`。
 - 屏幕锁着或休眠时 `screencapture -l<窗口号>` 失败或截出黑图，权限检查照样说“有”。夜里自动跑截图时退回 `OT_MAC_METHOD=self`，或者先只看 iOS 模拟器的（`simctl io` 不受锁屏影响）。
-- 演示数据经 `TaskRepo` 一条条写，机器忙的时候要几秒；路由要等第一份数据才执行，截早了是空的默认页。自绘截图现在等 `model.loaded` 再拍。
-- 自绘截图里，放在 `NavigationStack` 里的竖向 `ScrollView` 也是空白，`.inspector` 的内容也画不出来（嵌在横向 `ScrollView` 里的看板列能画出来）。
+- 演示数据经 `TaskRepo` 一条条写，机器忙的时候要几秒；路由要等第一份数据才执行，截早了是空的默认页。`-OTSnapshot` 等 `model.loaded` 再拍，拍到连续两张一样为止。
 - 锁屏时 `caffeinate -u` 叫不醒屏幕，报 “Failed to create UserIsActive assertion”。
 - `windowid <pid>` 取的是最大的那个普通窗口（主窗口），不是最前面的：带 `-OTQuickAdd` 时应用还有一个 500×500、普通层级、从来不画的窗口，排在藏到桌面后面的主窗口前面，`screencapture -l` 截它报 “could not create image from window”。
 - `SystemSyncTests.outsideWritesReachEveryRegisteredModel` 偶尔在整个 `swift test` 里失败（单跑总是过）：它要另一个连接写的任务在发信号之前看不见，而 `ChangeSignal` 是全系统的 Darwin 通知，这 200 毫秒里别的测试进程（或者开着的 OpenTodo）发一个信号，窗口就提前读到了。重跑一次；不是改动引起的。
 - 截图看不了的布局，可以直接跑 `OpenTodo.app/Contents/MacOS/OpenTodo -OTOpen …`，在视图里临时用 `onGeometryChange` / `onScrollGeometryChange` 往 stderr 打坐标和滚动位置来核对，看完删掉。
 - 同时开的模拟器多了（几个 agent 各开一个、外加别人的）机器负载上到几百，CoreSimulator 卡死，连 `simctl list` 都不返回。所以并行时最多一个人开模拟器。
-- Mac 上的 popover 是单独的窗口，按窗口截图（`screencapture -l`）和 `-OTSnapshot` 都截不到它。要看 popover 里的内容，做一个调试路由把那块内容直接摆在窗口里（日历的 `calendar-demo:panels`）。
+- Mac 上的 popover 是单独的窗口，按窗口截图（`screencapture -l`）截不到它。`-OTSnapshot` 连它一起截，但伸出主窗口的那一截玻璃底是灰的（后面没有东西可透）。要看清 popover 里的内容，做一个调试路由把那块内容直接摆在窗口里（日历的 `calendar-demo:panels`）。
 - 在单元测试里用 `ImageRenderer` 把视图画成 PNG 可以在 macOS 上看自己画的组件（环、卡片、格子），深浅色都行；但 `Button`、`TextField` 画成黄底禁止符号，`ScrollView` / `List` 的内容是空的，只适合看不带控件的部分。
 
 **SwiftUI**
@@ -914,7 +913,7 @@ apple/scripts/ai-eval.sh create-meeting,batch-move        # 只跑这几条
 - macOS 上打开自己的 `opentodo://` 链接，`WindowGroup` 默认新开一个窗口；根视图加 `.handlesExternalEvents(preferring: ["*"], allowing: ["*"])` 才交给已有的窗口。
 - 小组件扩展里领域层的类型会挡住 WidgetKit 的同名类型：`Timeline` 要写成 `WidgetKit.Timeline`；扩展里自己起的名字也别和 `OpenTodoSystem` 的撞（`HabitsWidget`）。
 - WidgetKit 在 macOS 上没有 `accessory…` 尺寸，`supportedFamilies` 和判断尺寸的代码要 `#if os(iOS)`。`containerBackground` 的闭包要返回 View：渐变写成 `Rectangle().fill(color.gradient)`。
-- `-OTSnapshot` 只画主窗口：popover、`MenuBarExtra`、`NSPanel` 都是单独的窗口，截不到。要看它们，用调试路由把同一个视图摆进主窗口（`system:`、`schedule:` 路由就是这么做的）。`Form` / `List` 关掉滚动（`.scrollDisabled(true)`）后自绘能画出内容。
+- `-OTSnapshot` 只截主窗口和挂在它上面的 sheet、popover：`MenuBarExtra`、`NSPanel` 是单独的窗口，截不到。要看它们，用调试路由把同一个视图摆进主窗口（`system:`、`schedule:` 路由就是这么做的）。
 - 脚本启动的调试版（带 `-OTDatabasePath`）不注册全局快捷键，否则截图时会抢走用户正在用的 ⌃⇧A。
 - macOS 的 popover 里再弹 popover 会伸到窗口外面，也不像 Mac 应用；面板里的下一级改成在同一个面板里推入（带返回）。
 - Swift Testing 的 `#expect(x.mutatingCall())` 编不过（宏里不能改值），先赋给变量再 `#expect`。

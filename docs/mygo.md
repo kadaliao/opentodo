@@ -129,7 +129,7 @@ mygo/
 - **回到前台**：桌面看 `WindowActive`（和同步一样），调 `AppDidBecomeActive`，再在工作协程上 `Check()`；电脑醒来是 `Power.OnResume` → `go reminders.Check()`。Android 用 `App.OnDidBecomeActive`。设置改了（`LocalSettings.Subscribe`）调 `SettingsChanged`，Android 还把稍后提醒的分钟数再交给 Kotlin。
 - **闹钟和提醒**（Android 12 起，`reminders_exact.go`）：有提醒排着（后端的 `Pending` 不空）而系统不许精确闹钟（插件的 `exact`）时，系统通知下面多一行红字“未允许，提醒可能晚几分钟才弹出”和“去开启”，按钮经插件的 `openExactSettings` 打开 `ACTION_REQUEST_SCHEDULE_EXACT_ALARM`（这个应用的“闹钟和提醒”页）；回到前台时和系统通知一起重读。Swift 没有这一行（iOS 没有这个权限）。
 - **设置 › 通知**：系统通知一行照 Swift 版的 `NotificationStatus`（提醒到点时由系统弹出通知 / 已关闭，提醒不会弹出 / 第一次有提醒要排时会请你允许通知）；按钮“系统设置”/“去开启”只在能打开系统设置的平台有（Windows 的 `ms-settings:notifications`，Android 的应用通知设置；Linux 没有统一的地方，不画按钮）。计时器后端的通知没有按钮，所以 Windows、Linux 不显示“稍后提醒”，改说“OpenTodo 开着时（包括留在托盘里）才会弹出提醒……”。Swift 版没有“发一条测试通知”，这里也没有。
-- **托盘**（`desktop.go`，只在桌面）：“设置 › 通用 › 后台运行”的“关闭窗口后留在托盘”（默认开）打开时有托盘图标，菜单是“打开 OpenTodo”“快速添加”“退出”；关窗口变成隐藏窗口（`OnClose` 里 `PreventDefault`，`OnBeforeQuit` 之后的关闭照常关）。“开机时启动”就是 `App.SetOpenAtLogin`，状态读系统的；开机启动时如果留在托盘就不显示窗口。单实例：`RequestSingleInstanceLock`，第二次启动把第一个的窗口叫出来。
+- **托盘**（`desktop.go`，只在桌面）：“设置 › 通用 › 后台运行”的“关闭窗口后留在托盘”（默认开）打开时有托盘图标，左键点它打开窗口（`openOnClick`），右键菜单是“打开 OpenTodo”“快速添加”“退出”；关窗口变成隐藏窗口（`OnClose` 里 `PreventDefault`，`OnBeforeQuit` 之后的关闭照常关）。“开机时启动”就是 `App.SetOpenAtLogin`，状态读系统的；开机启动时如果留在托盘就不显示窗口。单实例：`RequestSingleInstanceLock`，第二次启动把第一个的窗口叫出来。MyGo 的 `Tray.OnClick` 注释说图标没有菜单时才触发，那是 Mac：Windows 上设了菜单，左键抬起照样触发（双击就是两次，重复显示窗口没有影响），没有单独的双击事件；Linux 上是面板的 `Activate`，KDE 和多数面板单击就来，GNOME 的 AppIndicator 扩展双击才来、单击等过了双击的时间再弹菜单（issue #22）。
 - **全局快捷键**：“设置 › 通用 › 快速添加”，默认关（Windows、Linux 上全局快捷键会从所有应用手里拿走这组键），默认键 Ctrl+Shift+A（Swift 版的 ⌃⇧A）。按下时窗口回到最前、光标停在添加任务的输入框（当前视图不能添加时去收集箱）；没有 Mac 那样的浮动输入条（第二个窗口要自己的 Live 和库协程，不值得）。录新键时先注销（不然系统先吃掉按键）。注册失败、Wayland 桌面拒绝或改了键，都在下面用 Swift 版 `HotKeyProblem` 的样子说出来。
 - 选项存在 `key_values`：`desktop.closeToTray`（关时是 "0"）、`desktop.quickAddShortcutOn`、`desktop.quickAddShortcut`；和外观一样，退出登录时随 `key_values` 清掉。
 - Linux：托盘要有 StatusNotifierWatcher（KDE、大部分面板有；GNOME 要装 AppIndicator 扩展）。MyGo 没有 watcher 时照样“建好”托盘，所以关窗口前经 GIO（`trayhost_linux.go`，purego 载入 `libgio-2.0.so.0`，GTK 本来就要它）问一次会话总线的 `NameHasOwner`；没有 watcher、没有会话总线时关窗口就退出，设置里开关变灰并说明。以前用 `gdbus`、`dbus-send` 命令，干净的系统上两个都可能没有，于是总当“问不出来、有托盘”，关窗口后窗口就找不回来了。Wayland 的全局快捷键走桌面门户（GNOME 48、KDE Plasma 6 以上，要装好应用）；没有门户时 `Register` 报 `ErrUnsupported`，设置里说明。
@@ -140,7 +140,9 @@ mygo/
 
 - 侧栏的“日历”和手机的“日历”标签（日历模块总是开着）。七种视图：日、3天、周、多周、月、年、日程；手机上没有周和多周（存的是周就显示 3 天，多周显示月），月是小月历加选中那天的任务。
 - `app/calendar.go` 持有看的那天（`anchor`）和存起来的选项（`domain.CalendarPrefs`：起头从 `Live` 的 `LocalSettings` 读，改了经 `settingsState.change` 在工作协程上写进 `calendar.prefs`），算出每种视图要画的东西（`ui.CalendarModel` 上的 `Board`、`Grid`、`Agenda`、`Year`、`PhoneMonth`、`Tray`）。memo 分层：范围跟着视图和那天，条目跟着范围、快照、过滤的那几项选项和今天，各视图的页跟着条目（不是当前视图时给零值），`reflect.DeepEqual` 比较；界面按周、按天的列用 `For` 排，勾一个任务只重做它那一周（2,000 个任务的月份，约 300 个节点）。
-- `ui/calendar.go` 是工具栏、更多菜单、新建任务面板、“安排任务”和打开的任务（宽屏够放就在日历旁边，不够就占日历的位置，手机推一页）；`calendar_board.go` 月和多周；`calendar_grid.go` 日、3 天、周；`calendar_lists.go` 日程、年、手机的月。
+- `ui/calendar.go` 是工具栏、更多菜单、新建任务面板、“安排任务”和打开的任务；`calendar_board.go` 月和多周；`calendar_grid.go` 日、3 天、周；`calendar_lists.go` 日程、年、手机的月。
+- 打开的任务放哪看窗口宽度（`calendarPane`）：日历还能留 560 就并排（窗口 1195 起）；放不下就从右侧盖一个抽屉，日历留在原处、蒙一层遮罩（866 起，抽屉左边至少露出 240）；再窄占日历的位置，带“返回”；手机推一页。遮罩、关闭按钮、Esc 走同一个函数：先提交输入法没上屏的字，再让输入框失焦（`leaving`，标题和描述就在这时保存），“添加子任务”里没回车的字也加上（`DetailProps.KeepDraft`），所以关闭时不用问要不要保存。
+- 鼠标停在任务条、时间块上显示 `domain.EntryTip`：完整标题、这一次的日期时间、重复、清单和优先级、描述开头几行；用 MyGo 自带的 `Tooltip`，会换行，不接指针，拖动开始时自己收起。手机上没有。
 - 拖动只在电脑上有（鼠标）：任务条、时间块、“安排任务”里的任务能拖到别的日子、别的时间（15 分钟一格）、全天一栏；时间块底边拖动改结束时间。手机上手指在日历上移动是滚动，“安排任务”改成点一下排到选中的那天；手机上点任务不再高亮（推一页打开它，回来时也不留着）。
 - 滚轮翻月（`ui/calendar_wheel.go`，电脑上的月视图，Swift 版没有）：滚轮一格翻一个月，向下是下个月；触控板滑过 50 才翻，一次滑动只翻一个月，停 0.2 秒以上或往回滑才再翻。Windows、Linux 上 MyGo 不标惯性（`ScrollEvent.Momentum` 只有 Mac 有），所以靠停顿分开两次滑动。高精度滚轮把一格拆成几份发来，也标 `Precise`，和触控板分不开，连着转只翻一个月。横着滚、按着 Ctrl 或 Shift 等键、正在拖任务时不翻。多周和别的视图不翻。
 - 日期面板（`ui/month_calendar.go`）的月历照 Swift 的 `MonthCalendar`：周一开头，有农历、节日和休 / 班（`domain.DayNoteOn`，经 `app/day_notes.go` 交给 `ui.DayNotes`），日期编辑器里的日期框也是这个；别处的日期框（过滤器、补记专注）周起始照系统，和 Swift 的 `DatePicker` 一样。MyGo 的 `Calendar` / `DateInput` 周起始只照系统、弹出的月历离屏幕边只留 4，所以都换成了自己画的，弹出的离屏幕边留 12。
@@ -655,7 +657,7 @@ MyGo 版不在 Mac 上发布，但在 Mac 上开发和看截图，所以 Mac 上
 
   Windows、Linux 还是在侧栏里输入，结果占列表的位置。这样两边都不用改布局骨架，那边的测试也照旧（`TestSearch`、`TestRecentSearches` 在 Mac 上用 `ui.SetMacLook(false)` 测那一种）。
 
-**和 Swift 版对照**：`mygo/scripts/mac/shot.sh` 编一个带 `otdebug` 标签的应用，叫 `OpenTodo MyGo Shots.app`，包名是 `com.liaoxingyi.opentodo.mygo.shots`，不会和正式版、预览版搞混。它用 `open -g` 在后台启动，不抢前台，用临时库、Swift 版的演示数据（`internal/app/demo_seed.go`，同一个“今天”和时间），打开一页，用 `screencapture -l<窗口号>` 截图，然后退出。窗口放在桌面后面（`debug_hide_darwin.go`：窗口层级放到桌面以下，`occlusionState` 一直报“可见”，不然 AppKit 会停掉画面），屏幕上看不到。
+**和 Swift 版对照**：`mygo/scripts/mac/shot.sh` 编一个带 `otdebug` 标签的应用，叫 `OpenTodo MyGo Shots.app`，包名是 `com.liaoxingyi.opentodo.mygo.shots`，不会和正式版、预览版搞混。它用 `open -g` 在后台启动，不抢前台，用临时库、Swift 版的演示数据（`internal/app/demo_seed.go`，同一个“今天”和时间），打开一页，用 `screencapture -l<窗口号>` 截图，然后退出；终端没有“屏幕录制”权限时，改由应用自己截自己的窗口（`-OTSnapshot`，`debug_snapshot_darwin.go`），样子一样。选项也可以写在命令最后（`mygo/scripts/mac/shot.sh today out.png OT_APPEARANCE=dark`；自动维护的命令白名单只认这种写法）。窗口放在桌面后面（`debug_hide_darwin.go`：窗口层级放到桌面以下，`occlusionState` 一直报“可见”，不然 AppKit 会停掉画面），屏幕上看不到。
 
 ```sh
 mygo/scripts/mac/shot.sh today out.png                    # 一张
@@ -670,7 +672,7 @@ OT_COMPOSITE=1 OT_BACKDROP=1 mygo/scripts/mac/shot.sh today out.png
 ```
 
 - `-OTBackdrop` 在同一个进程里开一个无边框窗口，画八种已知颜色的竖条（`debug_backdrop.go`）。它放在主窗口下面一层，也在桌面以下，不拿焦点。
-- `wincap.swift` 用 ScreenCaptureKit 把这个进程的窗口按屏幕上的叠放顺序合成，再裁成主窗口那块。
+- `wincap.swift` 用 ScreenCaptureKit 把这个进程的窗口按屏幕上的叠放顺序合成，再裁成主窗口那块。它要“屏幕录制”权限。
 
 Swift 版不能这样截：要它透出同一张背景，就得同时开两个应用，或者把窗口拿到前面，截图的规矩不允许。所以 Swift 版只有“窗口本身”的图可比。
 

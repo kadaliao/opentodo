@@ -40,6 +40,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // CalendarMode is how many days the calendar shows at once. The values are
@@ -717,6 +718,43 @@ func DayNoteOn(date Day) DayNote {
 		Special: festival.OK,
 		Off:     MapOpt(HolidayOn(date), func(h HolidayDay) bool { return h.Off }),
 	}
+}
+
+// EntryTip returns what pointing at an entry says, a line each: the whole
+// title, which its bar cuts short; when this occurrence is; how it
+// repeats; its list, and its priority if it has one; then the start of its
+// notes.
+func EntryTip(e CalendarEntry, listName string, today Day) string {
+	t := e.Task
+	title := t.Title
+	if title == "" {
+		title = "无标题"
+	}
+	lines := []string{title, FullDueLabel(e.Occurrence, t.DueTime, today, t.Duration)}
+	if rule, ok := TryParseRepeatRule(t.RepeatRule).Get(); ok {
+		lines = append(lines, DescribeRepeat(rule, t.DueDate.Or(e.Occurrence), t.RepeatFrom))
+	}
+	list := "清单：" + listName
+	if t.Priority != PriorityNone {
+		list += " · " + PriorityName(t.Priority)
+	}
+	lines = append(lines, list)
+	if notes := tipNotes(t.Content); notes != "" {
+		lines = append(lines, "", notes)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// tipNotes returns the first lines of the notes, "…" after them when there
+// is more: at most 4 lines and 120 characters.
+func tipNotes(content string) string {
+	lines := slices.DeleteFunc(textLines(foundationTrimmed(content)), func(l string) bool { return l == "" })
+	all := strings.Join(lines, "\n")
+	short := characterPrefix(strings.Join(lines[:min(len(lines), 4)], "\n"), 120)
+	if short != all {
+		short += "…"
+	}
+	return short
 }
 
 // SnapMinutes rounds minutes down to a whole step that still fits in the

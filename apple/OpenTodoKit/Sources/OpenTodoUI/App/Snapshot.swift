@@ -1,10 +1,9 @@
 // `-OTSnapshot <file.png>` (debug builds, macOS): once the window has
-// settled, draw it — title bar and toolbar included — into a PNG and quit.
-// It needs no screen recording permission, unlike `screencapture`, but the
-// drawing is AppKit's own (`cacheDisplay`): Liquid Glass and other
-// materials — the whole sidebar column of a NavigationSplitView, for one —
-// come out empty. Prefer `screencapture` where the permission is there. On iOS `xcrun simctl io … screenshot` is
-// used instead and this does nothing.
+// settled, the app captures it — title bar, toolbar, its sheets and popovers
+// included — into a PNG and quits. `-OTSnapshotWindow settings` captures the
+// Settings window instead of the main one. Unlike `screencapture` it needs no
+// screen recording permission: an app may always capture its own windows. On
+// iOS `xcrun simctl io … screenshot` is used instead and this does nothing.
 
 import OpenTodoDomain
 import SwiftUI
@@ -24,8 +23,8 @@ struct SnapshotOnAppear: ViewModifier {
             // wait for the data, so the picture does too (20 s at most).
             for _ in 0..<200 where !model.loaded { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .seconds(1.5))
-            Snapshot.writeKeyWindow(to: url)
-            NSApplication.shared.terminate(nil)
+            await Snapshot.write(to: url)
+            exit(0) // `terminate` does nothing while a sheet is open
         }
         #else
         content
@@ -34,23 +33,82 @@ struct SnapshotOnAppear: ViewModifier {
 }
 
 #if os(macOS)
+@MainActor
 enum Snapshot {
-    static func writeKeyWindow(to url: URL) {
-        let app = NSApplication.shared
-        // A sheet open on the window (an editor) is drawn instead of the
-        // window under it.
-        let base = app.keyWindow ?? app.mainWindow ?? app.windows.first(where: \.isVisible)
-        guard let window = base?.attachedSheet ?? base,
-              let frameView = window.contentView?.superview
-        else {
-            FileHandle.standardError.write(Data("OTSnapshot: no window\n".utf8))
-            return
+    /// Captures until two pictures in a row are the same (15 at most), so
+    /// that loading and animations have finished, as shot.sh does.
+    static func write(to url: URL) async {
+        guard let window = target() else { return complain("no window") }
+        var last: Data?
+        for _ in 0..<15 {
+            guard let png = png(of: window) else { return complain("no picture") }
+            if png == last { break }
+            last = png
+            try? await Task.sleep(for: .seconds(1))
         }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try last?.write(to: url)
+        } catch {
+            complain("\(error)")
+        }
+    }
+
+    private static func complain(_ message: String) {
+        FileHandle.standardError.write(Data("OTSnapshot: \(message)\n".utf8))
+    }
+
+    /// The main window is the largest titled one, the Settings window the
+    /// smallest (as in scripts/windowid.swift).
+    private static func target() -> NSWindow? {
+        let bySize = NSApplication.shared.windows
+            .filter { $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil && $0.frame.height > 100 }
+            .sorted { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        return UserDefaults.standard.string(forKey: "OTSnapshotWindow") == "settings" ? bySize.first : bySize.last
+    }
+
+    private static func png(of window: NSWindow) -> Data? {
+        if let image = capture(window) {
+            return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        }
+        complain("the window can't be captured; drew it instead (lists and materials come out empty)")
+        return redraw(window.attachedSheet ?? window)
+    }
+
+    /// The window with its sheets and popovers over it, put together by the
+    /// window server, so that their glass shows what is under it.
+    ///
+    /// Looked up at run time: the SDK marks `CGWindowListCreateImageFromArray`
+    /// unavailable, and its replacement, ScreenCaptureKit, wants the
+    /// permission even for the app's own windows.
+    private static func capture(_ base: NSWindow) -> CGImage? {
+        typealias Create = @convention(c) (CGRect, CFArray, CGWindowImageOption) -> Unmanaged<CGImage>?
+        let anyImage = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        guard let symbol = dlsym(anyImage, "CGWindowListCreateImageFromArray") else { return nil }
+        // Front to back; an array of the numbers themselves, not of objects.
+        var numbers = ([base] + attached(to: base)).reversed().map { UnsafeRawPointer(bitPattern: $0.windowNumber) }
+        guard let windows = CFArrayCreate(nil, &numbers, numbers.count, nil) else { return nil }
+        let create = unsafeBitCast(symbol, to: Create.self)
+        return create(.null, windows, .boundsIgnoreFraming)?.takeRetainedValue()
+    }
+
+    private static func attached(to window: NSWindow) -> [NSWindow] {
+        var found: [NSWindow] = []
+        for child in (window.childWindows ?? []) + window.sheets where child.isVisible && !found.contains(child) {
+            found += [child] + attached(to: child)
+        }
+        return found
+    }
+
+    /// AppKit's own drawing of the window, when it can't be captured: Liquid
+    /// Glass and other materials, lists and forms come out empty.
+    private static func redraw(_ window: NSWindow) -> Data? {
+        guard let frameView = window.contentView?.superview else { return nil }
         let bounds = frameView.bounds
         guard let drawn = frameView.bitmapImageRepForCachingDisplay(in: bounds),
               let rep = frameView.bitmapImageRepForCachingDisplay(in: bounds),
               let context = NSGraphicsContext(bitmapImageRep: rep)
-        else { return }
+        else { return nil }
         frameView.cacheDisplay(in: bounds, to: drawn)
         // Glass and other materials draw nothing here: put the window's
         // background under the drawing so they come out as a plain surface.
@@ -62,13 +120,7 @@ enum Snapshot {
         }
         drawn.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
         NSGraphicsContext.restoreGraphicsState()
-        guard let png = rep.representation(using: .png, properties: [:]) else { return }
-        do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try png.write(to: url)
-        } catch {
-            FileHandle.standardError.write(Data("OTSnapshot: \(error)\n".utf8))
-        }
+        return rep.representation(using: .png, properties: [:])
     }
 }
 #endif
