@@ -220,7 +220,7 @@ func (d *Dialogs) make() {
 		if m.TagSuggestions != nil {
 			suggest = func(typed string) []string { return m.TagSuggestions(id, typed) }
 		}
-		textPrompt(panel, d.tag, "添加标签", "标签名称，多个用空格隔开", "确定", suggest, func(text string) { m.AddTag(id, text) })
+		textPrompt(panel, d.tag, "添加标签", tagPlaceholder, "确定", suggest, func(text string) { m.AddTag(id, text) })
 	})
 
 	// 添加分组.
@@ -379,14 +379,7 @@ func textPrompt(panel mui.Element, item *mui.Signal[string], title, placeholder,
 		if suggest == nil {
 			return
 		}
-		// At most eight show: typing narrows them.
-		matches := mui.NewMemoFunc(func() []string {
-			out := suggest(text.Get())
-			if len(out) > 8 {
-				out = out[:8]
-			}
-			return out
-		}, func(a, b []string) bool { return strings.Join(a, "\x00") == strings.Join(b, "\x00") })
+		matches := tagMatches(suggest, text)
 		mui.Show(func() bool { return len(suggest("")) > 0 }, func() {
 			mui.Text(func() string {
 				if strings.TrimSpace(text.Get()) == "" {
@@ -420,6 +413,21 @@ func textPrompt(panel mui.Element, item *mui.Signal[string], title, placeholder,
 		b.OnClick(committing(b, func() { submit(text.Peek()) })).
 			Disabled(func() bool { return strings.TrimSpace(text.Get()) == "" && !in.Composing() })
 	})
+}
+
+// tagPlaceholder is in the fields tags are typed in, and names them.
+const tagPlaceholder = "标签名称，多个用空格隔开"
+
+// tagMatches are what suggest gives for text as it is typed: at most eight
+// show, as typing narrows them.
+func tagMatches(suggest func(typed string) []string, text *mui.Signal[string]) *mui.Memo[[]string] {
+	return mui.NewMemoFunc(func() []string {
+		out := suggest(text.Get())
+		if len(out) > 8 {
+			out = out[:8]
+		}
+		return out
+	}, func(a, b []string) bool { return strings.Join(a, "\x00") == strings.Join(b, "\x00") })
 }
 
 // listEditor is 添加清单 / 编辑清单 (ListEditor.swift): the name, the icon

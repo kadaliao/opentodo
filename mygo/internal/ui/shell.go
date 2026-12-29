@@ -82,6 +82,9 @@ type shellState struct {
 	// keepDraft adds the subtask being typed in the detail showing
 	// (DetailProps.KeepDraft).
 	keepDraft func()
+	// putAway: the press being made puts away the detail's date panel
+	// (DetailProps.OnPutAway); the calendar's scrim leaves it at that.
+	putAway bool
 	// chrome is the Mac window's (mac_window.go), nil elsewhere.
 	chrome *chrome
 }
@@ -325,6 +328,7 @@ func (st *shellState) detail(m *Metrics, phone bool, onBack func()) mui.Element 
 		Model:           st.m,
 		Dialogs:         st.d,
 		KeepDraft:       &st.keepDraft,
+		OnPutAway:       func() { st.putAway = true },
 	})
 }
 

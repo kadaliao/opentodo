@@ -607,7 +607,8 @@ var calScrim = s.LightDark(s.RGBA(0, 0, 0, 0.2), s.RGBA(0, 0, 0, 0.45))
 // from the right, over the calendar, which stays where it was under a
 // scrim; and in its place, with a back button, where the drawer would leave
 // too little of it to see. A click on the scrim and Escape close the drawer
-// as its close button does.
+// as its close button does, but for the click that puts away the date panel
+// open over it (issue #28).
 func (st *shellState) calendarPane(l layout) {
 	m := st.m
 	size := mui.Current().Size()
@@ -652,7 +653,19 @@ func (st *shellState) calendarPane(l layout) {
 		mui.Show(open(calDrawer), func() {
 			var closes func()
 			mui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0), s.Background(calScrim)).
-				KeepFocus().AccessHidden(true).OnClick(func() { closes() })
+				KeepFocus().AccessHidden(true).
+				// The press comes here first, then to the date panel it puts
+				// away: that click closes the panel alone.
+				OnPointer(func(ev mui.PointerEvent) {
+					if ev.Kind == mui.PointerPress {
+						st.putAway = false
+					}
+				}).
+				OnClick(func() {
+					if !st.putAway {
+						closes()
+					}
+				})
 			drawer := mui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Width(DetailWidth),
 				s.Shadow(s.BoxShadow{Blur: 32, Color: s.RGBA(0, 0, 0, 0.22)}))
 			drawer.Children(func() { closes = detail() })

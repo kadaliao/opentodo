@@ -42,14 +42,17 @@ type DetailProps struct {
 	Metrics *Metrics
 	Phone   bool
 	// Model, when given, gives the form the rest: 更多, the date popover,
-	// 添加标签 (through Dialogs), renaming and deleting subtasks, 恢复 and
-	// 永久删除.
+	// 添加标签, renaming and deleting subtasks, 恢复 and 永久删除.
 	Model   *Model
 	Dialogs *Dialogs
 	// KeepDraft, when given, is set to what adds the subtask typed but not
 	// entered yet, for closing the detail; it does nothing once the field
 	// is gone.
 	KeepDraft *func()
+	// OnPutAway, when given, runs as a press outside the date panel puts it
+	// away, once the press went to what is under the pointer: MyGo's popovers
+	// don't take that press.
+	OnPutAway func()
 }
 
 // saveDelay is how long the title and the notes wait after a key before
@@ -74,6 +77,7 @@ func TaskDetailView(p DetailProps) mui.Element {
 	}
 	d := mui.NewMemoFunc(p.Detail, func(a, b *TaskDetail) bool { return reflect.DeepEqual(a, b) })
 	col := mui.Column().Style(detailColumn, s.When(p.Phone, s.Background(PhoneBackground))).Label("任务详情")
+	later := afterPress(col)
 	col.Children(func() {
 		top := float32(HeaderHeight)
 		if p.OnBack != nil {
@@ -107,15 +111,16 @@ func TaskDetailView(p DetailProps) mui.Element {
 						}))
 					return
 				}
-				detailBody(id, d, p, m)
+				detailBody(id, d, p, m, later)
 			})
 		})
 	})
 	return col
 }
 
-// detailBody is the form of the task with the ID.
-func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) {
+// detailBody is the form of the task with the ID; later is the detail's
+// afterPress.
+func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics, later func(fn func())) {
 	get := func() TaskDetail {
 		if t := d.Get(); t != nil {
 			return *t
@@ -220,9 +225,14 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 					Menu(func(menu *mui.Menu) { ownTaskMenu(menu, mui.Untrack(get).MenuOf(), model, p.Dialogs) })
 			}
 		})
-		// Tags: a chip each (a click takes it off), and # 添加; in the
-		// trash, only the tags there are.
-		askTag := p.Dialogs.AskTag()
+		// Tags: a chip each (a click takes it off), and # 添加, which turns
+		// into a field (detail_tags.go); in the trash, only the tags there
+		// are.
+		var entry *tagEntry
+		if model.AddTag != nil {
+			entry = newTagEntry(func(typed string) { model.AddTag(id, typed) }, later, m)
+		}
+		tagging := func() bool { return entry != nil && !trashed() && entry.open.Get() }
 		mui.Show(func() bool { return !trashed() || len(get().Tags) > 0 }, func() {
 			Hairline()
 			mui.Row().Style(cardRow, s.MinHeight(39), s.Gap(6), s.Wrap(true), s.Padding(6, 0)).Children(func() {
@@ -238,14 +248,15 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 						})
 					})
 				})
-				if askTag != nil {
-					mui.Show(func() bool { return !trashed() }, func() {
+				if entry != nil {
+					mui.Show(tagging, entry.field)
+					mui.Show(func() bool { return !trashed() && !entry.open.Get() }, func() {
 						mui.ButtonBase().Label(func() string {
 							if len(get().Tags) == 0 {
 								return "添加标签"
 							}
 							return "添加"
-						}).OnClick(func() { askTag(id) }).
+						}).OnClick(func() { entry.open.Set(true) }).
 							Style(s.Gap(6), s.Margin(0, 0, 0, 4), s.TextColor(TextSecondary), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(TextPrimary))).
 							Children(func() {
 								Icon("hash", 15, s.Color{})
@@ -259,6 +270,14 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 					})
 				}
 			})
+			if entry != nil && model.TagSuggestions != nil {
+				mui.Show(tagging, func() {
+					entry.suggestions(func(typed string) []string {
+						get() // again as the task's tags change
+						return model.TagSuggestions(id, typed)
+					})
+				})
+			}
 		})
 		Hairline()
 		notes := mui.NewSignal(start.Notes)
@@ -332,7 +351,7 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 			dateRow.Style(s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(0.7))).Disabled(trashed).DimDisabled(false).
 				OnClick(func() { editing.Set(!editing.Peek()) })
 			mui.Popover(dateRow, editing, func(panel mui.Element) {
-				panel.Style(s.Padding(0))
+				panel.Style(s.Padding(0)).OnPressOutside(func() { call0(p.OnPutAway) })
 				ScheduleEditor(ScheduleEditorProps{
 					Start: mui.Untrack(get).Schedule,
 					Edit:  model.EditSchedule,

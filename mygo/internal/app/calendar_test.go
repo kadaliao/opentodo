@@ -634,6 +634,76 @@ func TestCalendarDrawer(t *testing.T) {
 	}
 }
 
+// Only the scrim, × and Esc close the drawer (issue #28): changing the task
+// in it doesn't, and neither does the click on the scrim that puts away the
+// date panel.
+func TestCalendarDrawerStaysOpen(t *testing.T) {
+	f := newFixture(t, 1086, 713, false, seedScreens)
+	f.openCalendar()
+	f.clickAt(mui.RoleButton, "订周末去杭州的高铁票")
+	stays := func(after string) {
+		t.Helper()
+		if id := f.live.selected.Peek(); id != "t10" {
+			t.Fatalf("%s: %q is open", after, id)
+		}
+		if _, ok := f.tt.AccessByRole(mui.RoleButton, "关闭"); !ok {
+			t.Fatalf("%s closed the drawer", after)
+		}
+	}
+	// Each of the settings.
+	f.clickAt(mui.RoleButton, "日期")
+	f.clickControl("明天")
+	f.click("确定")
+	if got := f.task("t10").DueDate; got != domain.Some(today.AddDays(1)) {
+		t.Fatalf("the date is %v", got)
+	}
+	stays("a date")
+	f.clickAt(mui.RoleButton, "日期")
+	f.click("清除")
+	if f.task("t10").DueDate.OK {
+		t.Fatal("清除 left a date")
+	}
+	stays("清除")
+	f.clickControl("清单")
+	f.choose("📚 读书")
+	if got := f.task("t10").ListID; got != "read" {
+		t.Fatalf("the list is %q", got)
+	}
+	stays("a list")
+	f.clickControl("优先级")
+	f.choose("高优先级")
+	if got := f.task("t10").Priority; got != domain.PriorityHigh {
+		t.Fatalf("the priority is %v", got)
+	}
+	stays("a priority")
+	f.clickControl("置顶")
+	if !f.task("t10").PinnedAt.OK {
+		t.Fatal("not pinned")
+	}
+	stays("置顶")
+
+	// The date panel, put away by a click on the scrim.
+	scrim := mui.Point{X: 300, Y: 600}
+	f.clickAt(mui.RoleButton, "日期")
+	f.has("清除")
+	f.tt.ClickAt(scrim)
+	f.settle()
+	f.hasNot("清除")
+	stays("a click away from the date panel")
+	// Put away by a click in the drawer, which is no click on the scrim: the
+	// next one there closes the drawer.
+	f.clickAt(mui.RoleButton, "日期")
+	f.clickAt(mui.RoleTextField, "标题")
+	f.hasNot("清除")
+	stays("a click on the title")
+	f.tt.ClickAt(scrim)
+	f.settle()
+	if id := f.live.selected.Peek(); id != "" {
+		t.Errorf("the scrim left %q open", id)
+	}
+	f.clean()
+}
+
 // Closing the drawer keeps what was typed, at once: the title and the notes
 // (with what an input method still composes), and a subtask not entered.
 func TestCalendarDrawerKeepsWhatIsTyped(t *testing.T) {
