@@ -74,7 +74,7 @@ mygo/
     habits*.go           习惯：一周的条和当天的习惯、习惯的页（月历、热力图）、编辑、全部习惯
     countdowns*.go       倒数日：卡片、详情页、编辑
     drag*.go             列表里的拖动（_list：行、≡、插入线、分组收放）、手机上按住拖（_phone）、侧栏收任务（_sidebar）
-    month_calendar.go    日期面板的月历（周一开头、农历和节日、休 / 班）、选日期的面板、日期框（周起始照系统，弹出的月历离屏幕边留 12）
+    month_calendar.go    日期面板的月历（周一开头、农历和节日、休 / 班，点标题选年月）、选日期的面板、日期框（周起始照系统，弹出的月历离屏幕边留 12）
     taskmenu_picked.go   选中多个时的右键菜单（手机长按）：对所选的全部生效，“选择日期…”和“新标签…”的对话框
     today_countdowns.go  “今天”顶上那一行倒数日，点开它的页
     filter_*.go          过滤器编辑器（filter_editor.go）和它的接口（filter_model.go）
@@ -147,7 +147,7 @@ mygo/
 - 鼠标停在任务条、时间块上显示 `domain.EntryTip`：完整标题、这一次的日期时间、重复、清单和优先级、描述开头几行；用 MyGo 自带的 `Tooltip`，会换行，不接指针，拖动开始时自己收起。手机上没有。
 - 拖动只在电脑上有（鼠标）：任务条、时间块、“安排任务”里的任务能拖到别的日子、别的时间（15 分钟一格）、全天一栏；时间块底边拖动改结束时间。手机上手指在日历上移动是滚动，“安排任务”改成点一下排到选中的那天；手机上点任务不再高亮（推一页打开它，回来时也不留着）。
 - 滚轮翻月（`ui/calendar_wheel.go`，电脑上的月视图，Swift 版没有）：滚轮一格翻一个月，向下是下个月；触控板滑过 50 才翻，一次滑动只翻一个月，停 0.2 秒以上或往回滑才再翻。Windows、Linux 上 MyGo 不标惯性（`ScrollEvent.Momentum` 只有 Mac 有），所以靠停顿分开两次滑动。高精度滚轮把一格拆成几份发来，也标 `Precise`，和触控板分不开，连着转只翻一个月。横着滚、按着 Ctrl 或 Shift 等键、正在拖任务时不翻。多周和别的视图不翻。
-- 日期面板（`ui/month_calendar.go`）的月历照 Swift 的 `MonthCalendar`：周一开头，有农历、节日和休 / 班（`domain.DayNoteOn`，经 `app/day_notes.go` 交给 `ui.DayNotes`），日期编辑器里的日期框也是这个；别处的日期框（过滤器、补记专注）周起始照系统，和 Swift 的 `DatePicker` 一样。MyGo 的 `Calendar` / `DateInput` 周起始只照系统、弹出的月历离屏幕边只留 4，所以都换成了自己画的，弹出的离屏幕边留 12。
+- 日期面板（`ui/month_calendar.go`）的月历照 Swift 的 `MonthCalendar`：周一开头，有农历、节日和休 / 班（`domain.DayNoteOn`，经 `app/day_notes.go` 交给 `ui.DayNotes`），日期编辑器里的日期框也是这个；别处的日期框（过滤器、补记专注）周起始照系统，和 Swift 的 `DatePicker` 一样。MyGo 的 `Calendar` / `DateInput` 周起始只照系统、弹出的月历离屏幕边只留 4，所以都换成了自己画的，弹出的离屏幕边留 12。点顶上的“2026年12月”选月份，再点“2026年”选年份（一页 20 年），箭头跟着翻一年、一页，生日这种很多年前的日期不用一个月一个月翻（issue #37；Swift 的 `MonthCalendar` 还没有）；选年、选月只翻页，点了某一天才算选中（`picked`），这两层和五周的月一样高，切换时面板不跳。
 
 ### 效率模块（`internal/app/efficiency*.go`、`internal/ui/{efficiency,matrix,focus*,habits*,countdowns*}.go`）
 

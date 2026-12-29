@@ -110,6 +110,156 @@ func TestCountdownDayIsPickedInItsField(t *testing.T) {
 	f.clean()
 }
 
+// turnTo turns the open month, showing title, to year and month as a user
+// does: its title, the year above the months, pages of years back.
+func (f *fixture) turnTo(title string, year, month int) {
+	f.t.Helper()
+	f.clickAt(mui.RoleButton, title+"，选择月份")
+	shown, _, _ := strings.Cut(title, "年")
+	f.clickAt(mui.RoleButton, shown+"年，选择年份")
+	name := fmt.Sprintf("%d年", year)
+	for range 10 {
+		if _, ok := f.tt.AccessByRole(mui.RoleButton, name); ok {
+			break
+		}
+		f.clickAt(mui.RoleButton, "前20年")
+	}
+	f.clickAt(mui.RoleButton, name)
+	f.clickAt(mui.RoleButton, fmt.Sprintf("%d年%d月", year, month))
+	if !f.monthShows(fmt.Sprintf("%d年%d月", year, month)) {
+		f.t.Fatalf("it didn't turn to %d年%d月", year, month)
+	}
+}
+
+// A birthday is decades back: its year and month are picked, not turned to
+// month by month (issue #37).
+func TestABirthdaysYearAndMonthArePicked(t *testing.T) {
+	for _, size := range [][2]float32{{1100, 720}, {390, 844}} {
+		t.Run(fmt.Sprintf("%gx%g", size[0], size[1]), func(t *testing.T) {
+			f := newFixture(t, size[0], size[1], false, nil)
+			f.setModules(domain.FeatureModuleCountdowns)
+			f.openModule("倒数日")
+			f.clickControl("新建")
+			f.choose("生日")
+			f.tt.Type("妈妈的生日")
+			f.openField("日期", "2026年12月")
+			f.turnTo("2026年12月", 1990, 5)
+			// Only a day chooses: till then the date is what it was.
+			if got := f.fieldReads("日期"); got != "2026年12月7日" {
+				t.Errorf("turning the month changed the date to %q", got)
+			}
+			f.clickDay("5月12日 ")
+			if f.monthShows("1990年5月") {
+				t.Error("the month stays open")
+			}
+			if got := f.fieldReads("日期"); got != "1990年5月12日" {
+				t.Errorf("reads %q", got)
+			}
+			// It opens on the month chosen.
+			f.openField("日期", "1990年5月")
+			f.key(mui.KeyEscape)
+			f.click("完成")
+			if cs := f.effData().Countdowns; len(cs) != 1 || cs[0].Date != domain.NewDay(1990, 5, 12) {
+				t.Errorf("countdowns %+v", cs)
+			}
+			f.clean()
+		})
+	}
+}
+
+// The arrows go by what shows: months, years, pages of years; 本月 comes
+// back to today's days, and so does a quick date of the date dialog, whose
+// 确定 stays where it is meanwhile.
+func TestTheMonthsArrowsGoByWhatShows(t *testing.T) {
+	// High enough for all of the dialog: its height is what's in it.
+	f := newFixture(t, 1100, 960, false, oneTask(today))
+	f.click("收集箱")
+	f.click("买菜")
+	f.clickAt(mui.RoleButton, "日期")
+	shows := func(title string) {
+		t.Helper()
+		if !f.monthShows(title) {
+			t.Errorf("%s isn't showing", title)
+		}
+	}
+	ok := f.at(mui.RoleButton, "确定")
+	f.clickControl("下个月") // the arrow, after the quick date of that name
+	shows("2027年1月")
+	f.clickAt(mui.RoleButton, "上个月")
+	f.clickAt(mui.RoleButton, "2026年12月，选择月份")
+	shows("2026年")
+	if now := f.at(mui.RoleButton, "确定"); now != ok {
+		t.Errorf("确定 moved with the months: %v → %v", ok, now)
+	}
+	f.clickAt(mui.RoleButton, "下一年")
+	shows("2027年")
+	f.clickAt(mui.RoleButton, "上一年")
+	f.clickAt(mui.RoleButton, "上一年")
+	f.clickAt(mui.RoleButton, "2025年，选择年份")
+	shows("2020年–2039年")
+	if now := f.at(mui.RoleButton, "确定"); now != ok {
+		t.Errorf("确定 moved with the years: %v → %v", ok, now)
+	}
+	f.clickAt(mui.RoleButton, "后20年")
+	shows("2040年–2059年")
+	f.clickAt(mui.RoleButton, "前20年")
+	f.clickAt(mui.RoleButton, "本月")
+	shows("2026年12月")
+
+	f.clickAt(mui.RoleButton, "2026年12月，选择月份")
+	f.clickAt(mui.RoleButton, "2026年3月")
+	shows("2026年3月")
+	f.clickAt(mui.RoleButton, "2026年3月，选择月份")
+	f.clickControl("明天")
+	shows("2026年12月")
+	f.clickAt(mui.RoleButton, "确定")
+	if got := f.task("a").DueDate; got != domain.Some(today.AddDays(1)) {
+		t.Errorf("due %v", got)
+	}
+	f.clean()
+}
+
+// Turning the batch actions' month moves no task, and Escape closes only
+// the month, with a year just picked too.
+func TestTurningTheMonthPicksNoDay(t *testing.T) {
+	f := newFixture(t, 1280, 800, false, seedScreens)
+	f.clickWith(mui.Cmd, "部门周会")
+	f.clickWith(mui.Cmd, "官网改版上线")
+	was := f.task("t05").DueDate
+	f.clickControl("日期")
+	f.choose("选择日期…")
+	f.turnTo("2026年12月", 2019, 2)
+	if got := f.task("t05").DueDate; got != was {
+		t.Errorf("turning the month moved the task: %v → %v", was, got)
+	}
+	f.clickDay("2月28日 ")
+	for _, id := range []string{"t05", "t07"} {
+		if got := f.task(id).DueDate; got != domain.Some(domain.NewDay(2019, 2, 28)) {
+			t.Errorf("%s: %v", id, got)
+		}
+	}
+	f.clean()
+
+	g := newFixture(t, 1100, 720, false, nil)
+	g.setModules(domain.FeatureModuleCountdowns)
+	g.openModule("倒数日")
+	g.clickControl("新建")
+	g.choose("生日")
+	g.openField("日期", "2026年12月")
+	g.clickAt(mui.RoleButton, "2026年12月，选择月份")
+	g.clickAt(mui.RoleButton, "2026年，选择年份")
+	g.clickAt(mui.RoleButton, "2024年")
+	g.key(mui.KeyEscape)
+	if g.monthShows("2024年") {
+		t.Error("Escape leaves the month open")
+	}
+	g.has("新建生日")
+	if got := g.fieldReads("日期"); got != "2026年12月7日" {
+		t.Errorf("reads %q", got)
+	}
+	g.clean()
+}
+
 func TestHabitStartIsPickedInItsField(t *testing.T) {
 	f := newFixture(t, 1100, 720, false, nil)
 	f.setModules(domain.FeatureModuleHabits)
