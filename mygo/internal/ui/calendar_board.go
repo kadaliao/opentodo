@@ -363,6 +363,7 @@ func (cv *calView) entryBar(it CalendarItem, openStart, openEnd bool, showTime f
 		el.OnClick(func() { cv.open(it.TaskID) })
 	}
 	cv.itemMenu(el, it)
+	cv.itemTip(el, it)
 	cv.dragSource(el, it, origin)
 }
 

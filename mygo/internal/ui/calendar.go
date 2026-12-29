@@ -5,7 +5,8 @@ package ui
 // 今天 / 下一页, 添加任务, 更多), the view of the mode (calendar_board.go,
 // calendar_grid.go, calendar_lists.go), the new task's panel, the 安排任务
 // panel, and the open task: beside the calendar when there is room for
-// both, else in its place with a back button; on a phone pushed over it.
+// both, else in a drawer over its right side, in a narrow window in its
+// place with a back button; on a phone pushed over it.
 //
 // A click on a task opens it, its checkbox ticks it, its right click is
 // the task's menu, and with a mouse it drags to
@@ -36,6 +37,9 @@ const (
 	// calMinWidth is the least room the calendar keeps beside the detail
 	// (CalendarLogic.minCalendarWidth).
 	calMinWidth = 560
+	// calDrawerLeft is the least of the calendar the detail's drawer leaves
+	// in sight.
+	calDrawerLeft = 240
 )
 
 // calNew is a new task being started: on Day at Minute (-1 all day);
@@ -152,6 +156,14 @@ func (cv *calView) itemMenu(el mui.Element, it CalendarItem) {
 	}
 	t := *it.Menu
 	el.ContextMenu(func(menu *mui.Menu) { taskMenu(menu, t, cv.m, cv.d) })
+}
+
+// itemTip has pointing at a bar or block say what it cuts short; a finger
+// doesn't point.
+func (cv *calView) itemTip(el mui.Element, it CalendarItem) {
+	if !cv.phone {
+		el.Tooltip(it.Tip)
+	}
 }
 
 // CalendarProps are the calendar's.
@@ -580,33 +592,73 @@ func (st *shellState) moduleView(l layout) {
 	})
 }
 
+// Where the calendar's open task shows.
+const (
+	calBeside = iota
+	calDrawer
+	calInstead
+)
+
+// calScrim dims the calendar under the open task's drawer.
+var calScrim = s.LightDark(s.RGBA(0, 0, 0, 0.2), s.RGBA(0, 0, 0, 0.45))
+
 // calendarPane is the calendar and the open task: beside it in three
-// columns when the calendar keeps 560 DIPs (CalendarPane), else in its
-// place with a back button.
+// columns when the calendar keeps 560 DIPs (CalendarPane); else in a drawer
+// from the right, over the calendar, which stays where it was under a
+// scrim; and in its place, with a back button, where the drawer would leave
+// too little of it to see. A click on the scrim and Escape close the drawer
+// as its close button does.
 func (st *shellState) calendarPane(l layout) {
 	m := st.m
 	size := mui.Current().Size()
-	beside := mui.NewMemo(func() bool {
-		return l == layoutWide && size.Get().Width-(SidebarWidth+2*SidebarMargin) >= calMinWidth+DetailWidth+HandleWidth
+	place := mui.NewMemo(func() int {
+		switch room := size.Get().Width - (SidebarWidth + 2*SidebarMargin); {
+		case l == layoutWide && room >= calMinWidth+DetailWidth+HandleWidth:
+			return calBeside
+		case room >= calDrawerLeft+DetailWidth:
+			return calDrawer
+		}
+		return calInstead
 	})
-	open := func() bool { return m.Selected.Get() != "" && m.Detail != nil && m.Detail() != nil }
+	open := func(at int) func() bool {
+		return func() bool {
+			return place.Get() == at && m.Selected.Get() != "" && m.Detail != nil && m.Detail() != nil
+		}
+	}
+	// What was typed is kept without asking: the title and the notes as
+	// their field loses the focus (leaving), a subtask not entered yet here.
+	shut := func() {
+		call0(st.keepDraft)
+		m.Selected.Set("")
+	}
+	// detail is the detail with a close button in the band atop it; it
+	// returns what the button does.
+	detail := func() func() {
+		st.detail(Desktop, false, nil).Style(s.Width(s.Fill))
+		x := RoundButton("关闭", nil, func() { Icon("x", 16, s.Color{}) })
+		closes := leaving(x, shut) // ime.go
+		x.OnClick(closes).Style(s.Position(s.Absolute), s.Top(8), s.Right(10), s.Width(36), s.Padding(0))
+		return closes
+	}
 	mui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 		CalendarView(CalendarProps{Model: m, Dialogs: st.d, OnOpen: func(id string) { m.Selected.Set(id) }}).
-			Hidden(func() bool { return !beside.Get() && open() })
-		mui.Show(func() bool { return beside.Get() && open() }, func() {
+			Hidden(open(calInstead)).IgnoreInput(open(calDrawer))
+		mui.Show(open(calBeside), func() {
 			mui.Box().Style(s.Width(HandleWidth), s.NoShrink(true), s.Align(s.Center)).Children(func() {
 				mui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(ColumnDivider))
 			})
-			mui.Box().Style(s.Width(DetailWidth), s.NoShrink(true), s.Height(s.Fill)).Children(func() {
-				st.detail(Desktop, false, nil).Style(s.Width(s.Fill))
-				// The close button in the band atop the detail.
-				RoundButton("关闭", func() { m.Selected.Set("") }, func() { Icon("x", 16, s.Color{}) }).
-					Style(s.Position(s.Absolute), s.Top(8), s.Right(10), s.Width(36), s.Padding(0))
-			})
+			mui.Box().Style(s.Width(DetailWidth), s.NoShrink(true), s.Height(s.Fill)).Children(func() { detail() })
 		})
-		mui.Show(func() bool { return !beside.Get() && open() }, func() {
-			st.detail(Desktop, false, func() { m.Selected.Set("") })
+		mui.Show(open(calDrawer), func() {
+			var closes func()
+			mui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0), s.Background(calScrim)).
+				KeepFocus().AccessHidden(true).OnClick(func() { closes() })
+			drawer := mui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Width(DetailWidth),
+				s.Shadow(s.BoxShadow{Blur: 32, Color: s.RGBA(0, 0, 0, 0.22)}))
+			drawer.Children(func() { closes = detail() })
+			takesBack(drawer, closes)
 		})
+		mui.Show(open(calInstead), func() { st.detail(Desktop, false, shut) })
 	})
 }
 

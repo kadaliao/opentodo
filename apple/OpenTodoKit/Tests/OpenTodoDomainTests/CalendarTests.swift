@@ -405,6 +405,36 @@ struct CalendarTests {
         #expect(dayNote(Day(2026, 11, 9)) == DayNote(label: "十月", special: false, off: nil))
         #expect(dayNote(sunday) == DayNote(label: "初七", special: false, off: nil))
     }
+
+    @Test("what pointing at an entry says") func entryTips() {
+        // The whole title, however long; its time; its list and priority.
+        let title = String(repeating: "很长的标题", count: 20)
+        let long = calendarTask(title, due: "2026-11-16", time: 15 * 60, duration: 120, priority: .high)
+        #expect(entryTip(CalendarEntry(long, long.dueDate!), listName: "工作", today: sunday)
+            == title + "\n明天, 下午3:00-5:00\n清单：工作 · 高优先级")
+        // No title, no time, no priority.
+        let bare = calendarTask("", due: "2026-11-15")
+        #expect(entryTip(CalendarEntry(bare, sunday), listName: "收集箱", today: sunday) == "无标题\n今天\n清单：收集箱")
+        // A span says both its ends, on each of its days.
+        let trip = calendarTask("出差", due: "2026-11-15", duration: 3 * 1440)
+        for day in 0..<3 {
+            let entry = CalendarEntry(trip, sunday + day, occurrence: sunday)
+            #expect(entryTip(entry, listName: "工作", today: sunday) == "出差\n今天 - 后天\n清单：工作")
+        }
+        // A later date of a repeating task says that date.
+        let weekly = calendarTask("周会", due: "2026-11-16", time: 600, repeat: "FREQ=WEEKLY")
+        let next = CalendarEntry(weekly, Day(2026, 11, 23), projected: true)
+        #expect(entryTip(next, listName: "工作", today: sunday) == "周会\n11月23日, 上午10:00\n每周一\n清单：工作")
+        // The start of the notes.
+        var noted = calendarTask("买菜", due: "2026-11-15")
+        func tip() -> String { entryTip(CalendarEntry(noted, sunday), listName: "生活", today: sunday) }
+        noted.content = "\n一\n\n二\n三\n"
+        #expect(tip() == "买菜\n今天\n清单：生活\n\n一\n二\n三")
+        noted.content = "一\n二\n三\n四\n五"
+        #expect(tip() == "买菜\n今天\n清单：生活\n\n一\n二\n三\n四…")
+        noted.content = String(repeating: "长", count: 121)
+        #expect(tip() == "买菜\n今天\n清单：生活\n\n" + String(repeating: "长", count: 120) + "…")
+    }
 }
 
 // From app/test/calendar_selection_test.dart: the logic behind its widget

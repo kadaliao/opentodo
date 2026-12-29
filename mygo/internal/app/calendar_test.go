@@ -456,8 +456,9 @@ func TestCalendarOpenAndTick(t *testing.T) {
 	if !f.task("t10").TrashedAt.OK {
 		t.Error("删除 didn't trash it")
 	}
-	// Narrower: the detail takes the calendar's place, with 返回.
-	g := newFixture(t, 1100, 800, false, seedScreens)
+	// Too narrow for the drawer too: the detail takes the calendar's
+	// place, with 返回.
+	g := newFixture(t, 860, 800, false, seedScreens)
 	g.openCalendar()
 	g.clickAt(mui.RoleButton, "读完《置身事内》")
 	g.has("子任务")
@@ -466,6 +467,179 @@ func TestCalendarOpenAndTick(t *testing.T) {
 	g.has("2026年12月")
 	f.clean()
 	g.clean()
+}
+
+// calScrimAt is on the calendar beside the drawer: on 官网改版上线's bar,
+// which the scrim covers.
+func (f *fixture) calScrimAt() mui.Point {
+	f.t.Helper()
+	c := f.at(mui.RoleCell, "12月7日 周一")
+	return mui.Point{X: c.X + c.W/2, Y: c.Y + 36}
+}
+
+// No room for three columns: the task's detail in a drawer over the
+// calendar, which stays where it was; the scrim, × and Esc close it.
+func TestCalendarDrawer(t *testing.T) {
+	for _, w := range []float32{1100, 870} {
+		f := newFixture(t, w, 800, false, seedScreens)
+		f.openCalendar()
+		cell := f.at(mui.RoleCell, "12月7日 周一")
+		open := func() {
+			t.Helper()
+			f.clickAt(mui.RoleButton, "读完《置身事内》")
+			f.has("子任务", "2026年12月")
+			if now := f.at(mui.RoleCell, "12月7日 周一"); now != cell {
+				t.Fatalf("%v wide: the calendar moved from %v to %v", w, cell, now)
+			}
+			if d := f.at(mui.RoleButton, "关闭"); d.X < w-60 {
+				t.Errorf("%v wide: 关闭 is at %v", w, d)
+			}
+		}
+		closed := func(by string) {
+			t.Helper()
+			f.hasNot("子任务")
+			f.has("2026年12月")
+			if id := f.live.selected.Peek(); id != "" {
+				t.Errorf("%v wide: %s left %q open", w, by, id)
+			}
+		}
+		open()
+		// The scrim takes the click: what is under it doesn't open.
+		f.tt.ClickAt(f.calScrimAt())
+		f.settle()
+		closed("the scrim")
+		open()
+		f.click("关闭")
+		closed("关闭")
+		open()
+		f.key(mui.KeyEscape)
+		closed("Esc")
+		// Esc from the title too.
+		open()
+		f.clickAt(mui.RoleTextField, "标题")
+		f.key(mui.KeyEscape)
+		closed("Esc in the title")
+		// What is open over the drawer closes first.
+		open()
+		f.clickAt(mui.RoleButton, "日期")
+		f.has("清除")
+		f.key(mui.KeyEscape)
+		f.hasNot("清除")
+		f.has("子任务")
+		f.key(mui.KeyEscape)
+		closed("a second Esc")
+		f.clean()
+	}
+}
+
+// Closing the drawer keeps what was typed, at once: the title and the notes
+// (with what an input method still composes), and a subtask not entered.
+func TestCalendarDrawerKeepsWhatIsTyped(t *testing.T) {
+	compose := composeIn(t)
+	for name, shut := range map[string]func(f *fixture){
+		"the scrim": func(f *fixture) { f.tt.ClickAt(f.calScrimAt()) },
+		"关闭":        func(f *fixture) { f.tt.ClickAt(mid(f.at(mui.RoleButton, "关闭"))) },
+		"Esc":       func(f *fixture) { f.tt.Key(0, mui.KeyEscape) },
+	} {
+		f := newFixture(t, 1100, 800, false, seedScreens)
+		f.openCalendar()
+		open := func() { f.clickAt(mui.RoleButton, "订周末去杭州的高铁票") }
+		open()
+		f.clickAt(mui.RoleTextField, "标题")
+		f.tt.Key(0, mui.KeyEnd)
+		f.tt.Type("两张")
+		shut(f)
+		f.settle()
+		if got := f.task("t10").Title; got != "订周末去杭州的高铁票两张" {
+			t.Errorf("%s: the title is %q", name, got)
+		}
+		f.hasNot("子任务")
+
+		f.clickAt(mui.RoleButton, "订周末去杭州的高铁票两张")
+		f.clickAt(mui.RoleTextField, "描述")
+		f.tt.Type("靠窗")
+		shut(f)
+		f.settle()
+		if got := f.task("t10").Content; got != "靠窗" {
+			t.Errorf("%s: the notes are %q", name, got)
+		}
+
+		f.clickAt(mui.RoleButton, "订周末去杭州的高铁票两张")
+		f.clickAt(mui.RoleTextField, "添加子任务")
+		f.tt.Type("查车次")
+		shut(f)
+		f.settle()
+		if got := f.checklist("t10"); len(got) != 1 || got[0].Title != "查车次" {
+			t.Errorf("%s: the subtasks are %v", name, got)
+		}
+		f.clean()
+	}
+	// Beside the calendar too, on the task opened after another.
+	f := newFixture(t, 1280, 800, false, seedScreens)
+	f.openCalendar()
+	f.clickAt(mui.RoleButton, "读完《置身事内》")
+	f.clickAt(mui.RoleButton, "订周末去杭州的高铁票")
+	f.clickAt(mui.RoleTextField, "添加子任务")
+	f.tt.Type("查车次")
+	f.click("关闭")
+	if got := f.checklist("t10"); len(got) != 1 || got[0].Title != "查车次" {
+		t.Errorf("beside: the subtasks are %v", got)
+	}
+	// Still composing. (Esc is the input method's then.)
+	for name, shut := range map[string]func(f *fixture){
+		"the scrim": func(f *fixture) { f.tt.ClickAt(f.calScrimAt()) },
+		"关闭":        func(f *fixture) { f.tt.ClickAt(mid(f.at(mui.RoleButton, "关闭"))) },
+	} {
+		f := newFixture(t, 1100, 800, false, seedScreens)
+		f.openCalendar()
+		f.clickAt(mui.RoleButton, "订周末去杭州的高铁票")
+		compose(f, "描述", "靠窗，", "两张")
+		shut(f)
+		f.settle()
+		if got := f.task("t10").Content; got != "靠窗，两张" {
+			t.Errorf("%s: the notes are %q", name, got)
+		}
+	}
+}
+
+// Pointing at a bar or a block says the whole of the task; not on a phone.
+func TestCalendarTips(t *testing.T) {
+	f := newFixture(t, 1280, 800, false, seedScreens)
+	f.openCalendar()
+	point := func(label string) {
+		t.Helper()
+		r := f.at(mui.RoleButton, label)
+		f.tt.MoveTo(mui.Point{X: r.X + r.W/2, Y: r.Y + 10})
+		f.tt.Advance(time.Second)
+		f.settle()
+	}
+	work := "写第四季度工作总结\n今天, 下午3:00\n清单：工作 · 高优先级\n\n重点写两个上线的项目和明年的计划，周五前发给主管。"
+	f.hasNot(work)
+	point("写第四季度工作总结，下午3:00")
+	f.has(work)
+	// A span says its ends, in both weeks.
+	for i, b := range f.bars("t05") {
+		if want := "官网改版上线\n12月5日 - 后天\n清单：工作 · 中优先级"; b.Tip != want {
+			t.Errorf("bar %d of the span says %q", i, b.Tip)
+		}
+	}
+	// A later date of a repeating task says its own date.
+	if b := f.bars("t07"); b[1].Tip != "部门周会\n下周一, 上午10:00-11:00\n每周一\n清单：工作 · 中优先级" {
+		t.Errorf("the next 部门周会 says %q", b[1].Tip)
+	}
+	// The hour grid's blocks.
+	f.setMode("日")
+	f.hasNot(work)
+	point("写第四季度工作总结，下午3:00")
+	f.has(work)
+	f.clean()
+
+	p := newFixture(t, 390, 844, false, seedScreens)
+	p.openCalendar()
+	p.setMode("日")
+	if it, ok := p.tt.AccessByRole(mui.RoleButton, "写第四季度工作总结，下午3:00"); !ok || it.Description != "" {
+		t.Errorf("on a phone: %v %q", ok, it.Description)
+	}
 }
 
 func TestCalendarMove(t *testing.T) {

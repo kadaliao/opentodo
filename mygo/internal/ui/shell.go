@@ -79,6 +79,9 @@ type shellState struct {
 	// focusAdd puts the cursor in the quick-add field of the list showing
 	// (TaskListProps.FocusAdd).
 	focusAdd func()
+	// keepDraft adds the subtask being typed in the detail showing
+	// (DetailProps.KeepDraft).
+	keepDraft func()
 	// chrome is the Mac window's (mac_window.go), nil elsewhere.
 	chrome *chrome
 }
@@ -321,6 +324,7 @@ func (st *shellState) detail(m *Metrics, phone bool, onBack func()) mui.Element 
 		Phone:           phone,
 		Model:           st.m,
 		Dialogs:         st.d,
+		KeepDraft:       &st.keepDraft,
 	})
 }
 

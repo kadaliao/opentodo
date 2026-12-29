@@ -436,6 +436,7 @@ func (cv *calView) block(b CalendarBlock) {
 			el.OnClick(func() { cv.open(it.TaskID) })
 		}
 		cv.itemMenu(el, it)
+		cv.itemTip(el, it)
 		cv.dragSource(el, it, "grid")
 	})
 }

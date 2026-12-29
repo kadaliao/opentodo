@@ -46,6 +46,10 @@ type DetailProps struct {
 	// 永久删除.
 	Model   *Model
 	Dialogs *Dialogs
+	// KeepDraft, when given, is set to what adds the subtask typed but not
+	// entered yet, for closing the detail; it does nothing once the field
+	// is gone.
+	KeepDraft *func()
 }
 
 // saveDelay is how long the title and the notes wait after a key before
@@ -461,14 +465,27 @@ func detailBody(id string, d *mui.Memo[*TaskDetail], p DetailProps, m *Metrics) 
 			mui.Show(func() bool { return !trashed() && p.OnAddSubtask != nil }, func() {
 				mui.Show(func() bool { return len(get().Subtasks) > 0 }, func() { Hairline().Style(s.Margin(10, 0, 0, 0)) })
 				draft := mui.NewSignal("")
+				add := func() {
+					if t := strings.TrimSpace(draft.Peek()); t != "" {
+						p.OnAddSubtask(id, t)
+						draft.Set("")
+					}
+				}
+				if p.KeepDraft != nil {
+					// Not cleared on cleanup: the next task's form is made,
+					// and has set its own, before this one is cleaned up.
+					gone := false
+					mui.OnCleanup(func() { gone = true })
+					*p.KeepDraft = func() {
+						if !gone {
+							add()
+						}
+					}
+				}
 				mui.Row().Style(cardRow, s.Height(rowH+1), s.Gap(8)).Children(func() {
 					mui.Box().Style(s.Width(m.Check), s.Align(s.Center), s.NoShrink(true)).Children(func() { Icon("plus", 16, Accent) })
-					submitOn(mui.TextInputBase(draft).Placeholder(macBlank("添加子任务")), func() {
-						if t := strings.TrimSpace(draft.Peek()); t != "" {
-							p.OnAddSubtask(id, t)
-							draft.Set("")
-						}
-					}).Label("添加子任务").Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Body), s.TextColor(TextPrimary), s.PlaceholderColor(TextTertiary))
+					submitOn(mui.TextInputBase(draft).Placeholder(macBlank("添加子任务")), add).
+						Label("添加子任务").Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Body), s.TextColor(TextPrimary), s.PlaceholderColor(TextTertiary))
 				})
 			}, func() {
 				mui.Box().Style(s.Height(9), s.NoShrink(true))

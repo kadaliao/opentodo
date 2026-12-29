@@ -9,6 +9,7 @@ package domain
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -540,6 +541,33 @@ func TestCalendarDayNotes(t *testing.T) {
 	expectEqual(t, DayNoteOn(NewDay(2026, 10, 1)), DayNote{Label: "国庆节", Special: true, Off: Some(true)})
 	expectEqual(t, DayNoteOn(NewDay(2026, 11, 9)), DayNote{Label: "十月", Special: false, Off: None[bool]()})
 	expectEqual(t, DayNoteOn(calSunday), DayNote{Label: "初七", Special: false, Off: None[bool]()})
+}
+
+// calendar.entryTips: what pointing at an entry says
+func TestCalendarEntryTips(t *testing.T) {
+	// The whole title, however long; its time; its list and priority.
+	title := strings.Repeat("很长的标题", 20)
+	long := calendarTask(title, calendarTaskOpts{due: "2026-11-16", time: Some(15 * 60), duration: Some(120), priority: PriorityHigh})
+	expectEqual(t, EntryTip(calEntryOf(long), "工作", calSunday), title+"\n明天, 下午3:00-5:00\n清单：工作 · 高优先级")
+	// No title, no time, no priority.
+	expectEqual(t, EntryTip(calEntryOf(calendarTask("", calendarTaskOpts{due: "2026-11-15"})), "收集箱", calSunday), "无标题\n今天\n清单：收集箱")
+	// A span says both its ends, on each of its days.
+	trip := calendarTask("出差", calendarTaskOpts{due: "2026-11-15", duration: Some(3 * 1440)})
+	for _, e := range calEntries([]Task{trip}, calWeek, calSunday) {
+		expectEqual(t, EntryTip(e, "工作", calSunday), "出差\n今天 - 后天\n清单：工作")
+	}
+	// A later date of a repeating task says that date.
+	weekly := calendarTask("周会", calendarTaskOpts{due: "2026-11-16", time: Some(600), repeat: "FREQ=WEEKLY"})
+	next := NewCalendarEntry(weekly, NewDay(2026, 11, 23), true, None[Day]())
+	expectEqual(t, EntryTip(next, "工作", calSunday), "周会\n11月23日, 上午10:00\n每周一\n清单：工作")
+	// The start of the notes.
+	noted := calendarTask("买菜", calendarTaskOpts{due: "2026-11-15"})
+	noted.Content = "\n一\n\n二\n三\n"
+	expectEqual(t, EntryTip(calEntryOf(noted), "生活", calSunday), "买菜\n今天\n清单：生活\n\n一\n二\n三")
+	noted.Content = "一\n二\n三\n四\n五"
+	expectEqual(t, EntryTip(calEntryOf(noted), "生活", calSunday), "买菜\n今天\n清单：生活\n\n一\n二\n三\n四…")
+	noted.Content = strings.Repeat("长", 121)
+	expectEqual(t, EntryTip(calEntryOf(noted), "生活", calSunday), "买菜\n今天\n清单：生活\n\n"+strings.Repeat("长", 120)+"…")
 }
 
 // From app/test/calendar_selection_test.dart: the logic behind its widget
