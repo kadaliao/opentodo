@@ -7,6 +7,7 @@
 ### 新增
 
 - 同步服务可以用 Docker 自己部署：带好了 Compose 示例和自动 HTTPS，[自建教程](https://github.com/kadaliao/opentodo/blob/main/docs/self-hosting.md)写了安装、登录、备份和升级（#39）
+- 手机上的日历可以左右划着换日期：日、3天、月视图都行，划一下翻一页，上下划照旧是滚动（Android；iPhone 的日和 3天视图也补上了）（#39）
 
 ## [0.16.0] - 2026-12-30
 

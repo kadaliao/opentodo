@@ -245,7 +245,9 @@ func (cv *calView) phoneMonth() {
 	m := cv.met
 	pm := func() CalendarPhoneMonth { return cal.PhoneMonth() }
 	mui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		mui.Box().Style(s.Padding(0, 8, 6, 8), s.NoShrink(true)).Children(func() {
+		month := mui.Box().Style(s.Padding(0, 8, 6, 8), s.NoShrink(true))
+		cv.swipes(month)
+		month.Children(func() {
 			// The days change with the month; the picked one is bound.
 			mui.DynamicOn(func() string { return pm().Month.Title + pm().Picked.Key[:min(7, len(pm().Picked.Key))] }, func(string) {
 				var pick func(string)

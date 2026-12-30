@@ -216,6 +216,20 @@ struct NewTaskPanel: View {
 }
 
 extension View {
+    /// A finger moving sideways here turns the calendar's page (on a phone:
+    /// the small month, the hours of 日 and 3天). Up and down still scrolls,
+    /// and what it began on isn't tapped.
+    @ViewBuilder func calendarSwipe(_ ctx: CalendarContext) -> some View {
+        if ctx.compact {
+            gesture(DragGesture(minimumDistance: 30).onEnded { g in
+                guard let page = CalendarLogic.swipeTurn(g.translation) else { return }
+                withAnimation(.snappy) { ctx.model.perform(.page(page), today: ctx.today) }
+            })
+        } else {
+            self
+        }
+    }
+
     /// The popover of a new task started at `place` (not on a phone, which
     /// uses a sheet), pointing at `anchor` within this view.
     func calendarNewTaskPopover(_ ctx: CalendarContext, place: CalendarNewTask.Place, anchor: CGRect? = nil) -> some View {

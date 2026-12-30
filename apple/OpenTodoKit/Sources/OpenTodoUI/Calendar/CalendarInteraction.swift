@@ -105,6 +105,18 @@ extension CalendarLogic {
     }
 }
 
+// MARK: - Swipes
+
+extension CalendarLogic {
+    /// The page a finger that moved by `translation` turns to: 1 the next (to
+    /// the left), -1 the one before, nil none — too short, or more up or down
+    /// than sideways. One page, however far.
+    public static func swipeTurn(_ translation: CGSize) -> Int? {
+        guard abs(translation.width) > abs(translation.height), abs(translation.width) > 50 else { return nil }
+        return translation.width < 0 ? 1 : -1
+    }
+}
+
 // MARK: - Hour grid geometry
 
 /// The sizes at 标准: all but the hour's height grow with 界面大小.

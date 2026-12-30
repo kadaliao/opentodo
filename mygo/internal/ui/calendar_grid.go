@@ -69,7 +69,9 @@ func (cv *calView) grid() {
 	days := func() []CalendarDay { return cal.Grid().Days }
 	// The number of days is the mode's: the grid is made anew for another.
 	n := max(len(mui.Untrack(days)), 1)
-	mui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+	view := mui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+	cv.swipes(view)
+	view.Children(func() {
 		cv.gridHeadings(days, n)
 		cv.allDayRow(n)
 		Hairline()
@@ -328,13 +330,19 @@ func (cv *calView) dayColumn(c calColumn) {
 		s.When(c.Day.Today, s.Background(Accent.Alpha(0.04)))).Label(calDayLabel(c.Day))
 	if cal.AddTask != nil && cal.Snap != nil {
 		var pressY float32
-		// The press tells where; a finger moving up or down scrolls.
+		// The press tells where; a finger moving up or down scrolls, one
+		// moving sideways turns the page.
 		col.OnPointer(func(ev mui.PointerEvent) {
 			if ev.Kind == mui.PointerPress {
 				pressY = ev.Y
 			}
+			cv.swiped(ev)
 		}).DragAxis(s.Horizontal)
-		col.OnClick(func() { cv.startTask(c.Day.Key, cal.Snap(float64(pressY/calHour*60), 30)) })
+		col.OnClick(func() {
+			if !cv.finger.moved {
+				cv.startTask(c.Day.Key, cal.Snap(float64(pressY/calHour*60), 30))
+			}
+		})
 	}
 	col.Children(func() {
 		for _, b := range c.Blocks {

@@ -83,6 +83,7 @@ struct TimeGrid: View {
             }
             }
         }
+        .calendarSwipe(ctx)
     }
 
     /// How much of a dragged entry shows where it would land: a span's

@@ -12,7 +12,8 @@ package ui
 // the task's menu, and with a mouse it drags to
 // another day or time (its bottom edge on the hour grid sets when it
 // ends). A click on an empty day or hour starts a task there. On a phone
-// nothing drags: a finger moving on the calendar scrolls it.
+// no task drags: a finger moving up or down on the calendar scrolls it, one
+// moving sideways turns its page (calendar_swipe.go).
 
 import (
 	"fmt"
@@ -90,6 +91,8 @@ type calView struct {
 	resizing  *mui.Signal[calResize]
 	// press is where the task dragged was pressed.
 	press calPress
+	// finger is the finger on the calendar, which turns its page.
+	finger calFinger
 }
 
 // calPress is where a task was pressed: in the window, and how far down
@@ -170,7 +173,7 @@ func (cv *calView) itemTip(el mui.Element, it CalendarItem) {
 type CalendarProps struct {
 	Model   *Model
 	Dialogs *Dialogs
-	// Phone: the phone's layout (the small month, no week views, nothing
+	// Phone: the phone's layout (the small month, no week views, no task
 	// drags).
 	Phone bool
 	// OnOpen opens a task.

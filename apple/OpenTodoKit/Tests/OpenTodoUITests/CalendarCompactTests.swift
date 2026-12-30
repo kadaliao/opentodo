@@ -3,6 +3,7 @@
 // a stored week or multi-week shows as 3 days or the month there, and the
 // wide window keeps the choice.
 
+import CoreGraphics
 import OpenTodoDomain
 import Testing
 @testable import OpenTodoUI
@@ -18,6 +19,14 @@ struct CalendarCompactTests {
             #expect(CalendarLogic.shownMode(m, compact: true) == m)
         }
         for m in CalendarMode.allCases { #expect(CalendarLogic.shownMode(m, compact: false) == m) }
+    }
+
+    @Test func aSwipeTurnsOnePageAndScrollingNone() {
+        #expect(CalendarLogic.swipeTurn(CGSize(width: -60, height: 20)) == 1)
+        #expect(CalendarLogic.swipeTurn(CGSize(width: 60, height: -20)) == -1)
+        #expect(CalendarLogic.swipeTurn(CGSize(width: -900, height: 0)) == 1) // however far
+        #expect(CalendarLogic.swipeTurn(CGSize(width: 50, height: 0)) == nil) // too short
+        #expect(CalendarLogic.swipeTurn(CGSize(width: 60, height: 70)) == nil) // up and down scrolls
     }
 
     @Test func aStoredWeekShowsAsThreeDaysOnAPhoneAndStaysForTheWideWindow() {
