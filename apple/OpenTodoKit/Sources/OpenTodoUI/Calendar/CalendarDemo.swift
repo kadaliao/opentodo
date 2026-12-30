@@ -16,6 +16,9 @@ public enum CalendarDemoState: String, CaseIterable, Sendable {
     case card
     /// The month with a new task started on a day.
     case new
+    /// The week (3 days on a phone) with a stretch of the hours dragged out
+    /// for a new task; `slotDrag` while it is being dragged.
+    case slot, slotDrag
     /// The month with the 安排任务 panel open.
     case arrange
     /// The card and the new-task panel laid out in the window (a Mac
@@ -91,7 +94,7 @@ public struct CalendarDemoHost: View {
         let tasks = CalendarDemoData.tasks()
         switch state {
         case .month, .picking, .new, .arrange, .panels: model.mode = .month
-        case .week, .card: model.mode = .week
+        case .week, .card, .slot, .slotDrag: model.mode = .week
         case .day: model.mode = .day
         case .threeDays: model.mode = .threeDays
         case .multiWeek: model.mode = .multiWeek
@@ -101,6 +104,11 @@ public struct CalendarDemoHost: View {
         if state == .picking { model.selection.selectAll(["demo-1", "demo-8"]) }
         if state == .card { model.openCard("demo-1", at: "demo-1@2026-11-18") }
         if state == .new { model.newTask = CalendarNewTask(date: Day(2026, 11, 27), time: nil, place: .cell(Day(2026, 11, 27))) }
+        if state == .slot {
+            model.newTask = CalendarNewTask(date: CalendarDemoData.today, time: 10 * 60 + 45, duration: 60,
+                                            place: .grid(CalendarDemoData.today, 10 * 60 + 45))
+        }
+        if state == .slotDrag { model.slot = CalendarSlot(day: CalendarDemoData.today, minutes: (13 * 60 + 30) ..< (14 * 60 + 45)) }
         if state == .arrange { model.showsArrangePanel = true }
         _model = State(initialValue: model)
         _tasks = State(initialValue: tasks)
@@ -171,7 +179,8 @@ public struct CalendarDemoHost: View {
         guard !parsed.title.isEmpty else { return }
         tasks.append(TodoTask(
             id: "new-\(tasks.count)", title: parsed.title, dueDate: parsed.date ?? request.date,
-            dueTime: parsed.time ?? (parsed.date == nil ? request.time : nil), duration: parsed.duration,
+            dueTime: parsed.time ?? (parsed.date == nil ? request.time : nil),
+            duration: parsed.duration ?? (parsed.date == nil && parsed.time == nil ? request.duration : nil),
             tags: parsed.tags, createdAt: 1000 + tasks.count
         ))
     }

@@ -92,6 +92,8 @@ struct CalendarKeyTests {
     @Test("a new task's heading says when") func heading() {
         #expect(CalendarLogic.newTaskHeading(date: today, time: nil, today: today) == "今天, 周三")
         #expect(CalendarLogic.newTaskHeading(date: today + 1, time: 14 * 60, today: today) == "明天, 周四 下午2:00")
+        #expect(CalendarLogic.newTaskHeading(date: today, time: 14 * 60, duration: 90, today: today) == "今天, 周三 下午2:00-3:30")
+        #expect(CalendarLogic.newTaskHeading(date: today, time: 11 * 60, duration: 90, today: today) == "今天, 周三 上午11:00-下午12:30")
         #expect(CalendarLogic.cellDayLabel(Day(2026, 12, 1)) == "12月1日")
         #expect(CalendarLogic.cellDayLabel(Day(2026, 12, 2)) == "2")
     }
@@ -137,6 +139,20 @@ struct CalendarGridTests {
         let night = CalendarEntry(task("夜班", due: today, time: 22 * 60, duration: 600), today + 1, occurrence: today)
         #expect(CalendarLogic.durationForEnd(night, end: 9 * 60) == 11 * 60)
         #expect(CalendarLogic.durationForEnd(CalendarEntry(task("全天", due: today), today), end: 60) == nil)
+    }
+
+    @Test("a stretch dragged out: the quarter pressed and on to the nearest one, up or down, within the day") func slot() {
+        func y(_ h: Int, _ m: Int) -> CGFloat { CalendarLogic.gridY(h * 60 + m) }
+        func slot(_ from: CGFloat, _ to: CGFloat) -> Range<Int> { CalendarLogic.draggedSlot(y: from, to: to) }
+        #expect(slot(y(14, 0) + 1, y(15, 30)) == 14 * 60 ..< 15 * 60 + 30)
+        #expect(slot(y(14, 5), y(15, 20)) == 14 * 60 ..< 15 * 60 + 15)
+        #expect(slot(y(14, 5), y(13, 0)) == 13 * 60 ..< 14 * 60 + 15) // up
+        #expect(slot(y(14, 20), y(13, 10)) == 13 * 60 + 15 ..< 14 * 60 + 30)
+        #expect(slot(y(14, 20), y(14, 25)) == 14 * 60 + 15 ..< 14 * 60 + 30) // at least 15 minutes
+        #expect(slot(y(9, 0), y(9, 0)) == 9 * 60 ..< 9 * 60 + 15)
+        #expect(slot(y(22, 0) + 1, y(24, 0) + 300) == 22 * 60 ..< 24 * 60) // midnight at most
+        #expect(slot(y(1, 0) + 1, -80) == 0 ..< 75)
+        #expect(slot(y(24, 0), y(24, 0)) == 23 * 60 + 45 ..< 24 * 60)
     }
 
     @Test("projected, finished and trashed entries don't move") func canMove() {

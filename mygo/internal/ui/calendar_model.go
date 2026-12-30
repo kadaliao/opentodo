@@ -53,11 +53,13 @@ type CalendarModel struct {
 	// Snap rounds minutes down to a whole step that fits in the day.
 	Snap func(minutes float64, step int) int
 	// NewTaskHeading is what the new task's panel says it is for: 今天,
-	// 周一 / 12月8日, 周二 下午2:00 (minute -1: all day).
-	NewTaskHeading func(day string, minute int) string
+	// 周一 / 12月8日, 周二 下午2:00 (minute -1: all day) / 12月8日, 周二
+	// 下午2:00-3:30 (length minutes; 0: none).
+	NewTaskHeading func(day string, minute, length int) string
 	// AddTask adds a task from the quick-add text on day, at minute (-1:
-	// all day) unless the text names a date, in the list.
-	AddTask func(text, day string, minute int, listID string)
+	// all day) unless the text names a date, for length minutes (0: none)
+	// unless it names a date or a time, in the list.
+	AddTask func(text, day string, minute, length int, listID string)
 	// Move puts what was dragged on day: at minute on the hour grid, in
 	// the all-day row (allDay), or on a month cell (minute -1, keeping its
 	// time).

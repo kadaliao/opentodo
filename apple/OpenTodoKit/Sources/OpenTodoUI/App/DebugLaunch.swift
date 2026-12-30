@@ -53,7 +53,7 @@
 //     calendar-demo[:<state>]  the calendar on in-memory demo data, opened on
 //                              a `CalendarDemoState` (month, week, day,
 //                              threeDays, multiWeek, year, agenda, picking,
-//                              card, new, arrange)
+//                              card, new, slot, slotDrag, arrange)
 //     timeline
 //     timeline:<scene>         the timeline on demo data: day, week, month,
 //                              tray, today, inbox, picked, done

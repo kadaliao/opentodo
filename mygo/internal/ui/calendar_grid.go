@@ -9,7 +9,8 @@ package ui
 // cut at each day's end; today has the red line of now. With a mouse a
 // task drags to another day or time (snapping to 15 minutes) or into the
 // all-day row, and its bottom edge drags to set when it ends. A click on
-// an empty hour starts a task at that half hour.
+// an empty hour starts a task at that half hour, a drag over the empty
+// hours one from when to when it went (calendar_slot.go).
 
 import (
 	"fmt"
@@ -272,6 +273,7 @@ func (cv *calView) dayColumns(n int) {
 			})
 		})
 	})
+	area.OnPointer(func(ev mui.PointerEvent) { cv.onHours("", mui.Element{}, ev) }).DragAxis(s.Horizontal)
 	if cv.drags() {
 		cv.gridDrops(area, n)
 	}
@@ -330,13 +332,14 @@ func (cv *calView) dayColumn(c calColumn) {
 		s.When(c.Day.Today, s.Background(Accent.Alpha(0.04)))).Label(calDayLabel(c.Day))
 	if cal.AddTask != nil && cal.Snap != nil {
 		var pressY float32
-		// The press tells where; a finger moving up or down scrolls, one
-		// moving sideways turns the page.
+		// The press tells where; dragged, it takes a stretch of the day; a
+		// finger moving up or down scrolls, one moving sideways turns the
+		// page (calendar_slot.go).
 		col.OnPointer(func(ev mui.PointerEvent) {
 			if ev.Kind == mui.PointerPress {
 				pressY = ev.Y
 			}
-			cv.swiped(ev)
+			cv.onHours(c.Day.Key, col, ev)
 		}).DragAxis(s.Horizontal)
 		col.OnClick(func() {
 			if !cv.finger.moved {
@@ -348,6 +351,7 @@ func (cv *calView) dayColumn(c calColumn) {
 		for _, b := range c.Blocks {
 			cv.block(b)
 		}
+		cv.slotBox(c.Day.Key)
 		// Where the task dragged would land, and when.
 		mui.Show(func() bool { h := cv.gridHover.Get(); return h.On && h.Day == c.Index }, func() {
 			h := func() calHover { return cv.gridHover.Get() }

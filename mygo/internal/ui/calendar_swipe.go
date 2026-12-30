@@ -3,9 +3,9 @@ package ui
 // A finger moving sideways on the calendar turns its page, one page for a
 // swipe however long or quick: on the hours (the day, 3-day and week
 // views), their headings and all-day row, and on the phone's small month
-// (PhoneMonth's drag in CalendarMonths.swift, compactSwipe in
-// TimeGrid.swift). Moving up or down still scrolls the hours, and a swipe
-// clicks nothing: neither the task nor the empty hour it began on.
+// (calendarSwipe in CalendarParts.swift). Moving up or down still scrolls
+// the hours, and a swipe clicks nothing: neither the task nor the empty
+// hour it began on.
 //
 // MyGo gives a finger moving sideways to the innermost element that takes
 // it (DragAxis), ending the press of what is inside that: a task's, a

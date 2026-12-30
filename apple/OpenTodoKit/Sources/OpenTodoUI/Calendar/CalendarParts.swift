@@ -173,16 +173,17 @@ var calendarIsTouch: Bool {
 // MARK: - Starting a task
 
 extension CalendarContext {
-    /// A click on an empty part of a day: stops picking while tasks are
-    /// picked, otherwise starts a task there.
-    func tapEmpty(_ day: Day, time: Int?, place: CalendarNewTask.Place) {
+    /// A click on an empty part of a day (or, with a `duration`, a stretch
+    /// dragged out on it): stops picking while tasks are picked, otherwise
+    /// starts a task there.
+    func tapEmpty(_ day: Day, time: Int?, duration: Int? = nil, place: CalendarNewTask.Place) {
         // While picking, a click on an empty day stops picking rather than
         // starting a task.
         if model.selection.isActive || model.selection.isPicking {
             model.selection.clear()
             return
         }
-        startNewTask(CalendarNewTask(date: day, time: time, place: place))
+        startNewTask(CalendarNewTask(date: day, time: time, duration: duration, place: place))
     }
 
     /// Shows the quick-add slot for `request`, or hands it to the app.
@@ -203,7 +204,8 @@ struct NewTaskPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12 * s) {
-            Label(CalendarLogic.newTaskHeading(date: request.date, time: request.time, today: ctx.today), systemImage: "calendar.badge.plus")
+            Label(CalendarLogic.newTaskHeading(date: request.date, time: request.time, duration: request.duration, today: ctx.today),
+                  systemImage: "calendar.badge.plus")
                 .uiFont(.headline)
                 .foregroundStyle(Palette.accent)
             if let field = ctx.options.quickAdd {
@@ -216,20 +218,6 @@ struct NewTaskPanel: View {
 }
 
 extension View {
-    /// A finger moving sideways here turns the calendar's page (on a phone:
-    /// the small month, the hours of 日 and 3天). Up and down still scrolls,
-    /// and what it began on isn't tapped.
-    @ViewBuilder func calendarSwipe(_ ctx: CalendarContext) -> some View {
-        if ctx.compact {
-            gesture(DragGesture(minimumDistance: 30).onEnded { g in
-                guard let page = CalendarLogic.swipeTurn(g.translation) else { return }
-                withAnimation(.snappy) { ctx.model.perform(.page(page), today: ctx.today) }
-            })
-        } else {
-            self
-        }
-    }
-
     /// The popover of a new task started at `place` (not on a phone, which
     /// uses a sheet), pointing at `anchor` within this view.
     func calendarNewTaskPopover(_ ctx: CalendarContext, place: CalendarNewTask.Place, anchor: CGRect? = nil) -> some View {

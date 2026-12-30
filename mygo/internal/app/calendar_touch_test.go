@@ -108,6 +108,146 @@ func TestCalendarPhoneSwipes(t *testing.T) {
 	f.clean()
 }
 
+// A drag over the empty hours with a mouse starts a task as long as that.
+func TestCalendarDragOutASlot(t *testing.T) {
+	f := newFixture(t, 1280, 800, false, seedScreens)
+	f.openCalendar()
+	f.setMode("日")
+	cell := f.at(mui.RoleButton, "12月7日 周一 全天")
+	x := cell.X + cell.W/2
+	drag := func(from, to mui.Point) {
+		t.Helper()
+		f.tt.Press(from, 0)
+		f.tt.MoveTo(mui.Point{X: (from.X + to.X) / 2, Y: (from.Y + to.Y) / 2})
+		f.tt.MoveTo(to)
+		f.tt.Frame()
+	}
+	release := func(at mui.Point) {
+		f.tt.Release(at)
+		f.settle()
+	}
+	// Down: from when to when shows as it goes.
+	to := f.hours(x+30, 15*60+28)
+	drag(f.hours(x, 14*60+3), to)
+	f.has("14:00-15:30")
+	f.hasNot(newTaskField)
+	release(to)
+	f.has("今天, 周一 下午2:00-3:30", newTaskField)
+	f.typeIn("添加任务", "写周报")
+	if got, _ := f.titled("写周报"); got.DueDate != domain.Some(day(0)) || got.DueTime != domain.Some(14*60) || got.Duration != domain.Some(90) {
+		t.Errorf("写周报: %v %v %v", got.DueDate, got.DueTime, got.Duration)
+	}
+	// Up.
+	to = f.hours(x, 12*60)
+	drag(f.hours(x, 13*60+5), to)
+	release(to)
+	f.has("今天, 周一 下午12:00-1:15")
+	// What is typed wins: a time has its own length or none, another day no
+	// time at all.
+	f.typeIn("添加任务", "下午4点 开会")
+	if got, _ := f.titled("开会"); got.DueTime != domain.Some(16*60) || got.Duration.OK {
+		t.Errorf("开会: %v %v", got.DueTime, got.Duration)
+	}
+	to = f.hours(x, 13*60)
+	drag(f.hours(x, 12*60+5), to)
+	release(to)
+	f.typeIn("添加任务", "明天 取快递")
+	if got, _ := f.titled("取快递"); got.DueDate != domain.Some(day(1)) || got.DueTime.OK || got.Duration.OK {
+		t.Errorf("取快递: %v %v %v", got.DueDate, got.DueTime, got.Duration)
+	}
+	// Taken away: nothing starts.
+	drag(f.hours(x, 12*60+5), to)
+	f.has("12:00-13:00")
+	f.tt.CancelPress()
+	f.settle()
+	f.hasNot("12:00-13:00", newTaskField)
+	// A click, and a hand that shakes a little: the half hour, no length.
+	drag(f.hours(x, 12*60+35), f.hours(x+3, 12*60+40))
+	release(f.hours(x+3, 12*60+40))
+	f.has("今天, 周一 下午12:30")
+	f.typeIn("添加任务", "午休")
+	if got, _ := f.titled("午休"); got.DueTime != domain.Some(12*60+30) || got.Duration.OK {
+		t.Errorf("午休: %v %v", got.DueTime, got.Duration)
+	}
+	f.clean()
+}
+
+// A finger held on the empty hours drags a stretch out, up and down as well
+// as sideways, and neither scrolls nor turns the page.
+func TestCalendarPhoneHoldAndDrag(t *testing.T) {
+	f := newFixture(t, 390, 844, false, seedScreens)
+	f.openCalendar()
+	f.setMode("日")
+	hold := func(at mui.Point) {
+		f.tt.FingerDown(at)
+		f.tt.Advance(350 * time.Millisecond)
+		f.tt.Frame()
+	}
+	move := func(from, to mui.Point) {
+		const steps = 8
+		for i := 1; i <= steps; i++ {
+			f.tt.FingerMove(mui.Point{X: from.X + (to.X-from.X)*float32(i)/steps, Y: from.Y + (to.Y-from.Y)*float32(i)/steps})
+			f.tt.Frame()
+		}
+	}
+	const meeting = "部门周会，上午10:00"
+	was := f.at(mui.RoleButton, meeting).Y
+	from, to := f.hours(220, 12*60+3), f.hours(225, 13*60+45)
+	hold(from)
+	move(from, to)
+	f.has("12:00-13:45")
+	f.tt.FingerUp(to)
+	f.settle()
+	f.has("今天, 周一 下午12:00-1:45", "12:00-13:45", newTaskField)
+	f.click(newTaskField)
+	f.hasNot("12:00-13:45")
+	if now := f.at(mui.RoleButton, meeting).Y; now != was {
+		t.Errorf("the hours scrolled: 部门周会 from y %v to %v", was, now)
+	}
+
+	// Further sideways than down, then further down again: still the drag.
+	aside := off(from, -120, 40)
+	hold(from)
+	move(from, aside)
+	f.has("12:00-13:00")
+	move(aside, to)
+	f.has("12:00-13:45")
+	move(to, aside)
+	f.tt.FingerUp(aside)
+	f.settle()
+	f.has("今天, 周一 下午12:00-1:00", newTaskField)
+	f.click(newTaskField)
+	if r := f.calRange(); r.Start != day(0) {
+		t.Errorf("the page turned to %s", r.Start.Key())
+	}
+
+	// The system takes the finger: nothing starts.
+	hold(from)
+	move(from, to)
+	f.tt.FingerCancel()
+	f.settle()
+	f.hasNot("12:00-13:45", newTaskField)
+
+	// Held and let go where it was: a tap.
+	hold(from)
+	f.tt.FingerUp(from)
+	f.settle()
+	f.has("今天, 周一 下午12:00", newTaskField)
+	f.click(newTaskField)
+
+	// Afterwards the hours scroll and the page turns as before.
+	f.finger(from, off(from, 0, -120))
+	if now := f.at(mui.RoleButton, meeting).Y; now >= was {
+		t.Errorf("the hours don't scroll any more: 部门周会 from y %v to %v", was, now)
+	}
+	f.finger(from, off(from, -120, 0))
+	if r := f.calRange(); r.Start != day(1) {
+		t.Errorf("the page doesn't turn any more: %s", r.Start.Key())
+	}
+	f.hasNot(newTaskField)
+	f.clean()
+}
+
 // A tap on an empty hour still starts a task at its half hour.
 func TestCalendarPhoneTapToAdd(t *testing.T) {
 	f := newFixture(t, 390, 844, false, seedScreens)

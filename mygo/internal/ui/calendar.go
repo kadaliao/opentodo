@@ -11,9 +11,11 @@ package ui
 // A click on a task opens it, its checkbox ticks it, its right click is
 // the task's menu, and with a mouse it drags to
 // another day or time (its bottom edge on the hour grid sets when it
-// ends). A click on an empty day or hour starts a task there. On a phone
-// no task drags: a finger moving up or down on the calendar scrolls it, one
-// moving sideways turns its page (calendar_swipe.go).
+// ends). A click on an empty day or hour starts a task there, a drag over
+// the empty hours one as long as that (calendar_slot.go). On a phone no
+// task drags: a finger moving up or down on the calendar scrolls it, one
+// moving sideways turns its page (calendar_swipe.go), and one held on the
+// empty hours first drags as the mouse does.
 
 import (
 	"fmt"
@@ -43,11 +45,12 @@ const (
 	calDrawerLeft = 240
 )
 
-// calNew is a new task being started: on Day at Minute (-1 all day);
-// the zero value while none is.
+// calNew is a new task being started: on Day at Minute (-1 all day), for
+// Length minutes (0: no length of its own); the zero value while none is.
 type calNew struct {
 	Day    string
 	Minute int
+	Length int
 }
 
 // calDragged is what a task dragged on the calendar carries, and which
@@ -91,8 +94,12 @@ type calView struct {
 	resizing  *mui.Signal[calResize]
 	// press is where the task dragged was pressed.
 	press calPress
-	// finger is the finger on the calendar, which turns its page.
+	// finger is the finger on the calendar, which turns its page; hours the
+	// press on the empty hours, slot the stretch of a day it dragged.
 	finger calFinger
+	hours  calHours
+	slot   *mui.Signal[calSlot]
+	c      *mui.Context
 }
 
 // calPress is where a task was pressed: in the window, and how far down
@@ -190,6 +197,8 @@ func CalendarView(p CalendarProps) mui.Element {
 		hoverDay:  mui.NewSignal(""),
 		gridHover: mui.NewSignal(calHover{}),
 		resizing:  mui.NewSignal(calResize{}),
+		slot:      mui.NewSignal(calSlot{}),
+		c:         mui.Current(),
 		met:       Desktop,
 	}
 	if p.Phone {
@@ -452,7 +461,7 @@ func (cv *calView) newTaskPanel() {
 		list := mui.NewSignal("inbox")
 		heading := n.Day
 		if cal.NewTaskHeading != nil {
-			heading = cal.NewTaskHeading(n.Day, n.Minute)
+			heading = cal.NewTaskHeading(n.Day, n.Minute, n.Length)
 		}
 		mui.Row().Style(s.Gap(6), s.Align(s.Center), s.TextColor(Accent)).Children(func() {
 			Icon("calendar-plus", 16, Accent)
@@ -462,7 +471,7 @@ func (cv *calView) newTaskPanel() {
 		mui.Box().Style(s.Padding(0, 10), s.Radius(8), s.Background(FieldFill)).Children(func() {
 			quickAdd(func() string { return "准备做什么？回车创建" }, func(text string) {
 				cv.newTask.Set(calNew{})
-				cal.AddTask(text, n.Day, n.Minute, list.Peek())
+				cal.AddTask(text, n.Day, n.Minute, n.Length, list.Peek())
 			}, cv.m.Preview, Desktop, &focus)
 		})
 		mui.Current().Post(func() { focus() })

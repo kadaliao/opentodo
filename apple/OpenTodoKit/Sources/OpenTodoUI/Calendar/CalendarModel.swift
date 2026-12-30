@@ -48,6 +48,14 @@ public final class CalendarModel {
     var drag: CalendarDragSession?
     var hover: CalendarHover?
     var resize: (key: String, end: Int)?
+    /// The stretch of a day being dragged out on the empty hours.
+    var slot: CalendarSlot?
+    /// The stretch to show: that one, or the one a task is being started for.
+    var slotShown: CalendarSlot? {
+        if let slot { return slot }
+        guard let n = newTask, let time = n.time, let duration = n.duration else { return nil }
+        return CalendarSlot(day: n.date, minutes: time ..< time + duration)
+    }
 
     public init(prefs: CalendarPrefs = .standard, anchor: Day) {
         self.prefs = prefs
@@ -105,6 +113,8 @@ public struct CalendarNewTask: Identifiable, Hashable, Sendable {
     public let date: Day
     /// Minutes after midnight; nil for all day.
     public let time: Int?
+    /// Minutes, when a stretch of the hours was dragged out for it.
+    public let duration: Int?
     /// Where it was started, to point the popover at.
     let place: Place
 
@@ -117,12 +127,14 @@ public struct CalendarNewTask: Identifiable, Hashable, Sendable {
     public init(date: Day, time: Int?) {
         self.date = date
         self.time = time
+        duration = nil
         place = .toolbar
     }
 
-    init(date: Day, time: Int?, place: Place) {
+    init(date: Day, time: Int?, duration: Int? = nil, place: Place) {
         self.date = date
         self.time = time
+        self.duration = duration
         self.place = place
     }
 
@@ -242,6 +254,13 @@ struct CalendarDragSession {
     /// The drag text: identifies a calendar drag to the drop targets (the
     /// real data stays in the model).
     static let marker = "opentodo-calendar-drag"
+}
+
+/// A stretch of a day on the hour grid.
+struct CalendarSlot: Equatable {
+    let day: Day
+    /// Minutes after midnight, up to 24:00.
+    let minutes: Range<Int>
 }
 
 /// Where a drag hovers: a day of the month, the all-day row, or a minute on
