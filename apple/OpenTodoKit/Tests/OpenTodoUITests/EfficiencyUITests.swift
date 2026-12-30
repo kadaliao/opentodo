@@ -3,6 +3,7 @@
 
 import Foundation
 import OpenTodoDomain
+import SwiftUI
 import Testing
 @testable import OpenTodoUI
 
@@ -32,6 +33,17 @@ struct EfficiencyTextTests {
     @Test func colours() {
         #expect(EfficiencyPalette.colors.count == 12)
         #expect(Set(EfficiencyPalette.colors).count == 12)
+    }
+
+    @Test("a colour of one's own is kept as sRGB, opaque") func ownColours() {
+        for argb in EfficiencyPalette.colors + [0xFF000000, 0xFFFFFFFF, 0xFF010203, 0xFF8A2BE2, 0xFFFE0001] {
+            #expect(Color(argb: argb).opaqueARGB == argb)
+        }
+        #expect(Color(argb: 0x808A2BE2).opaqueARGB == 0xFF8A2BE2)
+        // Redder than sRGB goes: the nearest it has.
+        #expect(Color(.displayP3, red: 1, green: 0, blue: 0).opaqueARGB == 0xFFFF0000)
+        #expect(!EfficiencyPalette.isOwn(nil) && !EfficiencyPalette.isOwn(EfficiencyPalette.colors[3]))
+        #expect(EfficiencyPalette.isOwn(0xFF8A2BE2))
     }
 
     @Test(arguments: ["habits", "habits:detail", "focus:stats", "countdowns:edit", "matrix"])

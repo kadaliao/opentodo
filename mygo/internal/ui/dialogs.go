@@ -550,30 +550,8 @@ func listEditor(panel mui.Element, list *ListChoice, m *Model, close func()) {
 				})
 			})
 		})
-		// The twelve colours fit one row of the narrowest dialog.
-		mui.Row().Style(s.Gap(4), s.Wrap(true), s.NoShrink(true)).Children(func() {
-			for _, c := range ListColors {
-				on := func() bool {
-					cur := color.Get()
-					if cur == 0 {
-						cur = ListColors[0]
-					}
-					return cur == c
-				}
-				mui.ButtonBase().Label("颜色").Checked(on).OnClick(func() { color.Set(c) }).
-					Style(s.Width(28), s.Height(28), s.Radius(14), s.Padding(3), s.Cursor(s.CursorPointer),
-						s.BorderWidth(2), s.BorderColor(func() s.Color {
-							if on() {
-								return TextPrimary.Alpha(0.6)
-							}
-							return s.Transparent
-						})).
-					Children(func() {
-						mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(11), s.Background(ARGB(c)))
-					})
-			}
-		})
-		mui.Text("符号图标和没有图标时的默认图标用这个颜色。").Style(s.FontSize(12), s.TextColor(TextSecondary), s.Margin(8, 0, 0, 0))
+		colorDots(color, 28, 3) // one row of the dialog
+		mui.Text("符号图标和没有图标时的默认图标用这个颜色，日历里的任务也用这个颜色。").Style(s.FontSize(12), s.TextColor(TextSecondary), s.Margin(8, 0, 0, 0))
 	})
 	mui.Row().Style(dialogFoot).Children(func() {
 		mui.Button("取消").OnClick(close)

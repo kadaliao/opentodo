@@ -25,6 +25,14 @@ extension Color {
             opacity: Double((v >> 24) & 0xFF) / 255
         )
     }
+
+    /// The colour as stored: sRGB (a colour out of its range, as the picker
+    /// gives on a wide screen, at the nearest it has), opaque.
+    var opaqueARGB: Int {
+        let c = resolve(in: EnvironmentValues())
+        func part(_ x: Float) -> Int { Int((min(max(x, 0), 1) * 255).rounded()) }
+        return 0xFF << 24 | part(c.red) << 16 | part(c.green) << 8 | part(c.blue)
+    }
 }
 
 /// The colours a habit or a countdown can take: the system palette.
@@ -36,12 +44,28 @@ enum EfficiencyPalette {
     ]
 
     static func color(_ argb: Int?) -> Color { argb.map(Color.init(argb:)) ?? .accentColor }
+
+    /// Whether a colour is one of one's own: none of the twelve.
+    static func isOwn(_ argb: Int?) -> Bool { argb.map { !colors.contains($0) } ?? false }
 }
 
-/// A row of colour dots; the chosen one has a ring.
+/// A row of colour dots, and the system's picker for a colour of one's own;
+/// the chosen one has a ring.
 struct ColorDotsPicker: View {
     @Environment(\.uiScale) private var s
     @Binding var color: Int?
+
+    /// What the system's picker shows: the colour, opaque as it is kept.
+    private var own: Binding<Color> {
+        Binding(
+            get: { Color(argb: color ?? EfficiencyPalette.colors[0]) },
+            set: { picked in
+                // Opening it changes nothing: 默认 stays 默认.
+                let argb = picked.opaqueARGB
+                if argb != color ?? EfficiencyPalette.colors[0] { color = argb }
+            }
+        )
+    }
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 28 * s), spacing: 10 * s)], spacing: 10 * s) {
@@ -65,6 +89,24 @@ struct ColorDotsPicker: View {
             }
         }
         .padding(.vertical, 4 * s)
+        LabeledContent {
+            ColorPicker("自定义颜色", selection: own, supportsOpacity: false)
+                .labelsHidden()
+                .padding(3 * s)
+                .overlay {
+                    if EfficiencyPalette.isOwn(color) {
+                        #if os(macOS)
+                        RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.6), lineWidth: 2)
+                        #else
+                        Circle().strokeBorder(Color.primary.opacity(0.6), lineWidth: 2)
+                        #endif
+                    }
+                }
+                .accessibilityAddTraits(EfficiencyPalette.isOwn(color) ? .isSelected : [])
+        } label: {
+            Text("自定义颜色")
+        }
     }
 }
 
