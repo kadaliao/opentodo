@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+## [0.17.0] - 2026-12-30
+
+日历可以左右划着翻页、拖出一段时间直接建任务，清单、习惯和倒数日的颜色可以自己调；同步服务能用 Docker 自己部署；“帮我排一下”不登录也能用。
+
 ### 新增
 
 - 同步服务可以用 Docker 自己部署：带好了 Compose 示例和自动 HTTPS，[自建教程](https://github.com/kadaliao/opentodo/blob/main/docs/self-hosting.md)写了安装、登录、备份和升级（#39）
