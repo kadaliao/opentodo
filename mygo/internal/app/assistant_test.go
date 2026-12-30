@@ -299,6 +299,15 @@ func TestAssistantErrorAndRetry(t *testing.T) {
 	f.has("已添加。")
 }
 
+func TestAssistantQuotaUsedUp(t *testing.T) {
+	f, _ := aiFixture(t, 1280, 800, false, newFakeModel(fakeFail(assistant.ErrQuota)), seedScreens, nil)
+	f.say("交电费")
+	f.has("今天的 AI 次数用完了。本服务器的 AI 额度仅供此开源软件演示使用。请填写自己的 key 或者部署自己的服务端程序",
+		"原话已经存进收集箱，没有丢。", "打开 AI 设置")
+	f.submit("打开 AI 设置")
+	f.has("使用 AI 助手", "OpenTodo 服务器")
+}
+
 func TestAssistantSignedOut(t *testing.T) {
 	// The app's own client maker, no account: no request goes anywhere.
 	f, _ := aiFixture(t, 1280, 800, false, nil, seedScreens, nil)

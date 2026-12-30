@@ -255,6 +255,31 @@ private typealias C = ScriptedLLMClient
         #expect(m.notices.current?.text == "已存进收集箱")
     }
 
+    @Test("no AI service: 帮我排一下 still works on the device; what is said next says it isn't set up")
+    func planWithoutAService() async throws {
+        let (m, client) = try await makeAssistantModel(failing: .notConfigured)
+        let a = m.assistant
+        a.plan(.today, shown: "帮我排一下")
+        try await assistantWait("planned") { a.phase == .result && !a.isRunning }
+        #expect(a.current?.error == nil && a.consentRequest == nil && client.requests.isEmpty)
+        a.send("下午 3:00 给王老师回电话")
+        try await assistantWait("failed") { a.phase == .failed }
+        #expect(a.current?.error == .notConfigured)
+        try await assistantWait("saved") { a.current?.savedTaskId != nil }
+    }
+
+    @Test("a button's request that can't be sent leaves nothing in 收集箱")
+    func failedButtonIsNoTask() async throws {
+        let (m, _) = try await makeAssistantModel(failing: .notConfigured)
+        let a = m.assistant
+        let before = m.data.tasks.count
+        a.ask("把“写周报”拆成子任务", shown: "拆成子任务")
+        try await assistantWait("failed") { a.phase == .failed }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(a.current?.error == .notConfigured && a.current?.savedTaskId == nil)
+        #expect(m.data.tasks.count == before && !m.data.tasks.contains { $0.title.contains("拆成子任务") })
+    }
+
     @Test("before the person agrees, a command waits for consent: nothing is sent; 暂不使用 gives the words back")
     func consentDeclined() async throws {
         let (m, client) = try await makeAssistantModel([C.say("好。")])

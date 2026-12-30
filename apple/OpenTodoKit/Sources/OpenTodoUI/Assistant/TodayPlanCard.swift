@@ -68,7 +68,6 @@ struct TodayPlanCard: View {
     @Environment(\.uiScale) private var s
     @Environment(AppModel.self) private var model
     @AppStorage(AIPrefs.enabled) private var assistantOn = true
-    @AppStorage(AIPrefs.provider) private var provider = AIConfig.Provider.server.rawValue
     // No onAppear here: in a List a row that draws nothing never appears.
     var body: some View {
         if shown {
@@ -78,14 +77,6 @@ struct TodayPlanCard: View {
 
     private var shown: Bool {
         assistantOn && model.settings.settings.planCard && model.settings.planCardClosed != model.today
-    }
-
-    /// Whether a request can go anywhere: signed in for the server, or a
-    /// service of one's own filled in.
-    private var canAsk: Bool {
-        if model.assistant.isScripted { return true }
-        if provider == AIConfig.Provider.custom.rawValue { return model.assistant.loadConfig().isCustomComplete }
-        return model.services?.sync.account != nil || model.services == nil
     }
 
     private func card(_ summary: TodayPlanSummary) -> some View {
@@ -111,41 +102,32 @@ struct TodayPlanCard: View {
                 .uiFont(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if canAsk {
-                HStack(spacing: 8 * s) {
-                    Button {
-                        model.assistant.plan(.today, shown: PlanRequests.plan)
-                    } label: {
-                        // Icon and title laid out by hand: a Label in iOS's
-                        // prominent button left the icon out (an empty gap).
-                        HStack(spacing: 5 * s) {
-                            Image(systemName: "wand.and.stars")
-                            Text("帮我排一下")
-                        }
-                    }
-                    .modifier(PrimaryButton())
-                    .controlSize(.small)
-                    if summary.overdue >= TodayPlanSummary.tidyFrom {
-                        Button {
-                            model.assistant.plan(.overdue, shown: PlanRequests.tidy(summary.overdue))
-                        } label: {
-                            Text("\(summary.overdue) 个过期 · 整理")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .tint(.red)
-                    }
-                }
-                .disabled(model.assistant.isRunning)
-            } else {
+            // Worked out on the device: no sign-in or AI service needed.
+            HStack(spacing: 8 * s) {
                 Button {
-                    model.openAccountSettings()
+                    model.assistant.plan(.today, shown: PlanRequests.plan)
                 } label: {
-                    Label("登录后可以让 AI 帮你排", systemImage: "person.crop.circle")
+                    // Icon and title laid out by hand: a Label in iOS's
+                    // prominent button left the icon out (an empty gap).
+                    HStack(spacing: 5 * s) {
+                        Image(systemName: "wand.and.stars")
+                        Text("帮我排一下")
+                    }
                 }
-                .buttonStyle(.borderless)
-                .uiFont(.callout)
+                .modifier(PrimaryButton())
+                .controlSize(.small)
+                if summary.overdue >= TodayPlanSummary.tidyFrom {
+                    Button {
+                        model.assistant.plan(.overdue, shown: PlanRequests.tidy(summary.overdue))
+                    } label: {
+                        Text("\(summary.overdue) 个过期 · 整理")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(.red)
+                }
             }
+            .disabled(model.assistant.isRunning)
         }
         .padding(.horizontal, 12 * s)
         .padding(.vertical, 10 * s)
@@ -156,15 +138,5 @@ struct TodayPlanCard: View {
         .transition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("今日计划")
-    }
-}
-
-extension AppModel {
-    /// 设置 → 账号: the Mac's Settings window on that tab, the iOS settings.
-    func openAccountSettings() {
-        #if os(macOS)
-        SettingsNavigation.shared.request(.account)
-        #endif
-        present.settings = true
     }
 }

@@ -332,7 +332,7 @@ func (e AssistantError) Message() string {
 	case errSignedOut:
 		return "登录后可以用 AI"
 	case errQuota:
-		return "今天的 AI 次数用完了，明天再来"
+		return "今天的 AI 次数用完了。本服务器的 AI 额度仅供此开源软件演示使用。请填写自己的 key 或者部署自己的服务端程序"
 	case errBusy:
 		return "AI 现在太忙，请稍后再试"
 	case errDisabled:

@@ -183,7 +183,7 @@ func customSection(a *AssistantSettingsModel, v *mui.Memo[AssistantSettingsValue
 	formCard(m, func() {
 		field("url", "地址", "https://api.deepseek.com/v1", func(x AssistantSettingsValues) string { return x.URL }, true)
 		formSep(m)
-		field("fast", "快模型", "deepseek-chat", func(x AssistantSettingsValues) string { return x.Fast }, false)
+		field("fast", "快模型", "deepseek-flash", func(x AssistantSettingsValues) string { return x.Fast }, false)
 		formSep(m)
 		field("smart", "强模型", "可不填，用快模型", func(x AssistantSettingsValues) string { return x.Smart }, false)
 		formSep(m)

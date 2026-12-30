@@ -257,7 +257,7 @@ func (a *assistantState) turnView(t turn, remaining int) ui.TurnView {
 			switch {
 			case e == assistant.ErrSignedOut:
 				ev.Settings = "去登录或设置 AI 服务"
-			case e == assistant.ErrNotConfigured, e.IsUpstream():
+			case e == assistant.ErrNotConfigured, e == assistant.ErrQuota, e.IsUpstream():
 				ev.Settings = "打开 AI 设置"
 			}
 			ev.Retry = t.finished && e != assistant.ErrSignedOut && e != assistant.ErrNotConfigured

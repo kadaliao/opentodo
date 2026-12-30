@@ -490,7 +490,7 @@ struct ErrorCard: View {
                 Image(systemName: symbol).foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 3 * s) {
                     Text(error.message).uiFont(.body)
-                    if turn.unavailable {
+                    if turn.unavailable, turn.sent == nil {
                         Text(turn.savedTaskId == nil ? "正在把原话存进收集箱…" : "原话已经存进收集箱，没有丢。")
                             .uiFont(.callout)
                             .foregroundStyle(.secondary)
@@ -520,7 +520,7 @@ struct ErrorCard: View {
 
     private var needsSettings: Bool {
         switch error {
-        case .notConfigured, .signedOut, .upstream: true
+        case .notConfigured, .signedOut, .quota, .upstream: true
         default: false
         }
     }

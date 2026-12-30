@@ -134,7 +134,6 @@ extension AssistantModel {
         // it gets “好的。”.
         let client = ScriptedLLMClient([], latency: ScriptedLLMClient.launchLatency)
         makeClient = { _, _ in client }
-        isScripted = true
         app.switchTo(.tasks)
         app.select(.smart(.today))
         if let detail { app.revealTask(detail) }

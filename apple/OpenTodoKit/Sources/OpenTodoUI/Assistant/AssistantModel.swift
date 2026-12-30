@@ -119,9 +119,6 @@ public final class AssistantModel: UIBridge {
     /// The Mac's global panel: no window behind it, so no context chip, no
     /// toast or ⌘Z, and opening things goes through `opentodo://` links.
     @ObservationIgnored public var isAccessory = false
-    /// A debug route's scripted model answers: 今日计划 can ask while
-    /// signed out.
-    public var isScripted = false
     /// Makes the model client for a command (tests and debug routes put a
     /// scripted one here).
     @ObservationIgnored public var makeClient: (AIConfig, Account?) throws -> any LLMClient = { config, account in
@@ -353,7 +350,7 @@ public final class AssistantModel: UIBridge {
         let config = loadConfig()
         let session: AssistantSession
         do {
-            session = try self.session(for: config)
+            session = try self.session(for: config, onDevice: start != nil)
         } catch AssistantError.needsConsent {
             // Nothing is sent until the person agrees; the panel asks.
             consentRequest = ConsentRequest(turn: turn, tier: tier, context: context, start: start, fromInput: fromInput)
@@ -442,7 +439,8 @@ public final class AssistantModel: UIBridge {
     }
 
     private func saveToInbox(_ turn: AssistantTurn) async {
-        guard let app else { return }
+        // A button's request (拆成子任务) isn't a task: nothing to keep.
+        guard let app, turn.sent == nil else { return }
         let id = await app.quickAdd(turn.command, target: QuickAddTarget(listId: inboxListId))
         update(turn.id) { $0.savedTaskId = id }
         guard let id, !isAccessory else { return }
@@ -453,15 +451,23 @@ public final class AssistantModel: UIBridge {
     }
 
     /// The conversation's session, made anew when the service settings or
-    /// the account changed.
-    private func session(for config: AIConfig) throws -> AssistantSession {
+    /// the account changed. `onDevice`: for a plan, which asks no model, so
+    /// one is made even when no client can be; it isn't kept, and what is
+    /// said next is told why (or asked to agree) as usual.
+    private func session(for config: AIConfig, onDevice: Bool = false) throws -> AssistantSession {
         var keyConfig = config
         keyConfig.confirmThreshold = 0
         let account = app?.services?.sync.account
         let key = SessionKey(config: keyConfig, account: account, consented: AIConsent.isGranted())
         if let session, key == sessionKey { return session }
         guard let app else { throw AssistantError.notConfigured }
-        let client = try makeClient(config, account)
+        let client: any LLMClient
+        do {
+            client = try makeClient(config, account)
+        } catch {
+            guard onDevice else { throw error }
+            return AssistantSession(client: UnavailableLLMClient(error: AssistantError(error)), repo: app.repo, config: config, bridge: self)
+        }
         let session = AssistantSession(client: client, repo: app.repo, config: config, bridge: self)
         self.session = session
         sessionKey = key
@@ -780,5 +786,15 @@ enum ChangeSetSummary {
         let set = ChangeSet(turn: turn, changes: changes)
         let s = set.summary
         return s.isEmpty ? "改了 \(changes.count) 项" : s
+    }
+}
+
+/// The model when none can be made: every request ends with why (not set
+/// up, signed out).
+private struct UnavailableLLMClient: LLMClient {
+    let error: AssistantError
+
+    func stream(_ request: LLMRequest) -> AsyncThrowingStream<LLMEvent, Error> {
+        AsyncThrowingStream { $0.finish(throwing: error) }
     }
 }

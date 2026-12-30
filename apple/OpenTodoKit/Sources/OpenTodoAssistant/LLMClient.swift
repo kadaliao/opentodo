@@ -171,7 +171,7 @@ public enum AssistantError: Error, Sendable, Hashable, LocalizedError, CustomStr
         switch self {
         case .notConfigured: "还没设置 AI 服务：在设置里选择 OpenTodo 服务器，或者填写自己的地址和密钥"
         case .signedOut: "登录后可以用 AI"
-        case .quota: "今天的 AI 次数用完了，明天再来"
+        case .quota: "今天的 AI 次数用完了。本服务器的 AI 额度仅供此开源软件演示使用。请填写自己的 key 或者部署自己的服务端程序"
         case .busy: "AI 现在太忙，请稍后再试"
         case .disabled: "服务器暂时没有开放 AI"
         case .upstream(let code):

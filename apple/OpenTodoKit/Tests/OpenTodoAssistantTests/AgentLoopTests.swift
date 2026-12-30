@@ -301,6 +301,7 @@ import OpenTodoDomain
         let client = OpenAICompatibleClient(endpoint: .server(url: "https://\(host)", token: "t"), session: urlSession)
         let events = await run(f.session(client), "明天开会", try await f.context())
         #expect(events.errors == [.quota])
+        #expect(AssistantError.quota.message == "今天的 AI 次数用完了。本服务器的 AI 额度仅供此开源软件演示使用。请填写自己的 key 或者部署自己的服务端程序")
         #expect(events.result?.error == .quota)
     }
 

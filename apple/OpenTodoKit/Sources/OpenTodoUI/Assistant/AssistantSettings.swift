@@ -212,7 +212,7 @@ struct AssistantSettingsSections: View {
     private var customSection: some View {
         Section {
             field("地址", text: $config.customBaseURL, prompt: "https://api.deepseek.com/v1", url: true)
-            field("快模型", text: $config.customFastModel, prompt: "deepseek-chat")
+            field("快模型", text: $config.customFastModel, prompt: "deepseek-flash")
             field("强模型", text: $config.customSmartModel, prompt: "可不填，用快模型")
             secureKey
             DisclosureGroup("高级：额外参数", isExpanded: $showsAdvanced) {
