@@ -89,23 +89,18 @@ struct ColorDotsPicker: View {
             }
         }
         .padding(.vertical, 4 * s)
-        LabeledContent {
+        HStack {
+            Text("自定义颜色").accessibilityHidden(true) // the picker's own label
+            Spacer()
             ColorPicker("自定义颜色", selection: own, supportsOpacity: false)
                 .labelsHidden()
                 .padding(3 * s)
                 .overlay {
                     if EfficiencyPalette.isOwn(color) {
-                        #if os(macOS)
-                        RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.6), lineWidth: 2)
-                        #else
-                        Circle().strokeBorder(Color.primary.opacity(0.6), lineWidth: 2)
-                        #endif
+                        Capsule().strokeBorder(Color.primary.opacity(0.6), lineWidth: 2)
                     }
                 }
                 .accessibilityAddTraits(EfficiencyPalette.isOwn(color) ? .isSelected : [])
-        } label: {
-            Text("自定义颜色")
         }
     }
 }
