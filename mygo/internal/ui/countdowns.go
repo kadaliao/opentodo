@@ -453,7 +453,7 @@ func (cv *countdownsView) editor(p mui.Element, id, newKind string) {
 					return "比如：考试"
 				}), save).AutoFocus().Label("标题").Style(dialogField, s.Grow(1), s.Height(36), s.FontSize(17))
 			})
-			colorDots(color)
+			colorDots(color, 30, 6).Style(s.Padding(6, 0))
 		})
 		sheetSection("", "", func() {
 			mui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinHeight(40), s.NoShrink(true)).Children(func() {

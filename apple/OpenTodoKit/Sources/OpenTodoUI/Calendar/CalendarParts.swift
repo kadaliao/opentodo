@@ -173,16 +173,17 @@ var calendarIsTouch: Bool {
 // MARK: - Starting a task
 
 extension CalendarContext {
-    /// A click on an empty part of a day: stops picking while tasks are
-    /// picked, otherwise starts a task there.
-    func tapEmpty(_ day: Day, time: Int?, place: CalendarNewTask.Place) {
+    /// A click on an empty part of a day (or, with a `duration`, a stretch
+    /// dragged out on it): stops picking while tasks are picked, otherwise
+    /// starts a task there.
+    func tapEmpty(_ day: Day, time: Int?, duration: Int? = nil, place: CalendarNewTask.Place) {
         // While picking, a click on an empty day stops picking rather than
         // starting a task.
         if model.selection.isActive || model.selection.isPicking {
             model.selection.clear()
             return
         }
-        startNewTask(CalendarNewTask(date: day, time: time, place: place))
+        startNewTask(CalendarNewTask(date: day, time: time, duration: duration, place: place))
     }
 
     /// Shows the quick-add slot for `request`, or hands it to the app.
@@ -203,7 +204,8 @@ struct NewTaskPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12 * s) {
-            Label(CalendarLogic.newTaskHeading(date: request.date, time: request.time, today: ctx.today), systemImage: "calendar.badge.plus")
+            Label(CalendarLogic.newTaskHeading(date: request.date, time: request.time, duration: request.duration, today: ctx.today),
+                  systemImage: "calendar.badge.plus")
                 .uiFont(.headline)
                 .foregroundStyle(Palette.accent)
             if let field = ctx.options.quickAdd {

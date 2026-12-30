@@ -2,7 +2,7 @@
 
 [![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/opentodo)
 
-开源的多端待办清单，Go 写的同步服务可以自己部署。客户端连同一个账号、用同一种数据：
+开源的多端待办清单，Go 写的同步服务可以[自己部署](docs/self-hosting.md)。客户端连同一个账号、用同一种数据：
 
 - **苹果平台（macOS、iOS / iPadOS）用 Swift 原生客户端**（`apple/`），界面用系统自带的组件，像系统的提醒事项和日历。
 - **Windows、Linux、Android 用 MyGo 客户端**（`mygo/`），Go 写的，行为照 Swift 版。
@@ -41,7 +41,7 @@ Windows、Linux、Android 版从 0.8.0 起在[发布页](https://github.com/kada
 - 提醒：准时、提前几分钟到几天，可以设多个；到点由系统弹出通知，应用没开着也会提醒；通知上可以直接“完成”或“稍后提醒”
 - 时间段：任务可以有开始和结束（“下午3点到5点”），也可以跨几天；日历里按时长显示，拖下边缘改结束时间
 - 重复任务：每天、每周几、每月几号或第几个周几、每年、工作日、自定义间隔和结束条件；可以按到期日期或完成日期算下一次；法定工作日（跳过节假日、调休上班照常）和农历每年 / 每月
-- 日历：月、周、3 天、日、日程；拖动任务改日期和时间，点空白处新建；重复任务会显示以后的日期；标农历、节日和法定节假日的休 / 班
+- 日历：月、周、3 天、日、日程；拖动任务改日期和时间，点空白处新建，按住拖（手机上长按再拖）拖出一段时间来新建；手机上左右划换日期；重复任务会显示以后的日期；标农历、节日和法定节假日的休 / 班
 - 多选：电脑上 ⌘ / Shift 点选、⌘A 全选，手机上长按菜单里进“多选”；一起改日期、优先级、清单、标签，一起完成或删除（可撤销），也可以一起拖到别的分组或别的日子
 - 搜索：在任务标题、描述、子任务和标签里找，也能找清单、标签和过滤器，命中的词标黄；标题和名字可以用拼音或首字母找（“zhoubao”“zb”都能找到“周报”）；电脑上 ⌘F / Ctrl+F，方向键选、回车打开
 - 过滤器：按清单、标签、日期、优先级、内容把任务筛到一起，比如“本周的高优先级工作”；高级模式可以“不包含”、可以“满足任一”；跟着账号同步
@@ -65,7 +65,7 @@ Windows、Linux、Android 版从 0.8.0 起在[发布页](https://github.com/kada
 | `app/` | Flutter 客户端（最早的一版，只留着当参考），drift（SQLite）+ Riverpod |
 | `server/` | Go 同步服务和 AI 转发，SQLite，单个可执行文件 |
 | `site/` | 产品网站，纯静态页面；截图用 `site/scripts/images.sh` 从演示数据生成 |
-| `docs/` | [开发文档](docs/development.md)、[Swift 版](docs/apple.md)、[架构](docs/architecture.md)、[外部 agent（MCP）](docs/mcp.md)、[路线图](docs/roadmap.md) |
+| `docs/` | [开发文档](docs/development.md)、[Swift 版](docs/apple.md)、[架构](docs/architecture.md)、[自己部署同步服务](docs/self-hosting.md)、[外部 agent（MCP）](docs/mcp.md)、[路线图](docs/roadmap.md) |
 
 ## 开发
 
@@ -93,7 +93,7 @@ go run ./cmd/opentodo-server     # 监听 127.0.0.1:8686，数据在 data/opento
 
 客户端默认连官方同步服务 `https://todo.liaoxingyi.com`。用自己的服务时，在登录框的“服务器”里填地址，比如本地的 `http://127.0.0.1:8686`。
 
-自己部署同步服务的步骤见[开发文档](docs/development.md#6-部署和运维)。AI 助手经服务器用时，要在服务器上配好模型的密钥（OpenAI 兼容的接口，默认 DeepSeek，见[架构](docs/architecture.md#ai-转发swift-版的-ai-助手用)）；不配的话 AI 转发是关着的，客户端仍然可以在设置里填自己的服务。
+自己部署同步服务（Docker 或直接运行）的步骤见[自己部署同步服务](docs/self-hosting.md)。AI 助手经服务器用时，要在服务器上配好模型的密钥（OpenAI 兼容的接口，默认 DeepSeek，见[架构](docs/architecture.md#ai-转发swift-版的-ai-助手用)）；不配的话 AI 转发是关着的，客户端仍然可以在设置里填自己的服务。
 
 ## 许可证
 

@@ -468,32 +468,6 @@ var TintYellow = s.LightDark(s.Hex("#FFCC00"), s.Hex("#FFD60A"))
 // (EfficiencyPalette.colors): the list editor's twelve.
 var EfficiencyColors = ListColors
 
-// colorDots is a row of colour dots; the chosen one has a ring.
-func colorDots(color *mui.Signal[int64]) {
-	mui.Row().Style(s.Gap(6), s.Wrap(true), s.NoShrink(true), s.Padding(6, 0)).Children(func() {
-		for _, c := range EfficiencyColors {
-			on := func() bool {
-				cur := color.Get()
-				if cur == 0 {
-					cur = EfficiencyColors[0]
-				}
-				return cur == c
-			}
-			mui.ButtonBase().Label("颜色").Checked(on).OnClick(func() { color.Set(c) }).
-				Style(s.Width(30), s.Height(30), s.Radius(15), s.Padding(3), s.Cursor(s.CursorPointer), s.NoShrink(true),
-					s.BorderWidth(2), s.BorderColor(func() s.Color {
-						if on() {
-							return TextPrimary.Alpha(0.6)
-						}
-						return s.Transparent
-					})).
-				Children(func() {
-					mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(12), s.Background(ARGB(c)))
-				})
-		}
-	})
-}
-
 // emojiChoices are what the emoji picker offers (EmojiPickerButton.choices).
 var emojiChoices = []string{
 	"💧", "🏃", "📖", "🧘", "💪", "🍎", "🥗", "😴", "🦷", "💊", "✍️", "🎹",

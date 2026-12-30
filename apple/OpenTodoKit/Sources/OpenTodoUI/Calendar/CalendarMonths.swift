@@ -116,11 +116,7 @@ struct PhoneMonth: View {
             ) { model.anchor = $0 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 6)
-                .gesture(DragGesture(minimumDistance: 30).onEnded { g in
-                    if abs(g.translation.width) > abs(g.translation.height), abs(g.translation.width) > 50 {
-                        withAnimation(.snappy) { model.perform(.page(g.translation.width < 0 ? 1 : -1), today: ctx.today) }
-                    }
-                })
+                .calendarSwipe(ctx)
             Divider()
             DayTaskList(ctx: ctx, day: anchor, entries: byDay[anchor] ?? [])
         }

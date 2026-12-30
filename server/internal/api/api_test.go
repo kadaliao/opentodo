@@ -407,6 +407,86 @@ func TestForwardedForIsTrustedOnlyFromLoopback(t *testing.T) {
 	}
 }
 
+// signIns makes n sign-in attempts from peer, each with the
+// X-Forwarded-For lines forwarded gives, and counts those limited.
+func signIns(t *testing.T, trusted, peer string, n int, forwarded func(i int) []string) (limited int) {
+	t.Helper()
+	api.BcryptCost = 4
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	proxies, err := api.ParseTrustedProxies(trusted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := api.NewWithOptions(st, slog.New(slog.NewTextHandler(io.Discard, nil)), api.Options{TrustedProxies: proxies})
+	for i := range n {
+		req := httptest.NewRequest("POST", "/v1/auth/login",
+			bytes.NewReader([]byte(`{"email":"x@example.com","password":"wrong password"}`)))
+		req.RemoteAddr = peer
+		for _, line := range forwarded(i) {
+			req.Header.Add("X-Forwarded-For", line)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code == http.StatusTooManyRequests {
+			limited++
+		}
+	}
+	return limited
+}
+
+func TestForwardedForFromOtherPeers(t *testing.T) {
+	n := api.AuthPerMinute + 3
+	// A client per request, and one client claiming to be another each time.
+	clients := func(i int) []string { return []string{fmt.Sprintf("203.0.113.%d", i)} }
+	forged := func(i int) []string { return []string{fmt.Sprintf("198.51.100.%d, 203.0.113.7", i)} }
+	forgedLine := func(i int) []string { return []string{fmt.Sprintf("198.51.100.%d", i), "203.0.113.7"} }
+	for _, tc := range []struct {
+		name, trusted, peer string
+		forwarded           func(int) []string
+		limited             int
+	}{
+		{"nobody is trusted by default", "", "172.30.86.2:4000", clients, 3},
+		{"a trusted proxy", "172.30.86.2", "172.30.86.2:4000", clients, 0},
+		{"a trusted network", "10.0.0.0/8, 172.30.86.0/28", "172.30.86.9:4000", clients, 0},
+		{"a trusted IPv4 proxy on an IPv6 socket", "172.30.86.2", "[::ffff:172.30.86.2]:4000", clients, 0},
+		{"a trusted IPv6 proxy", "fd00:86::/64", "[fd00:86::2]:4000", clients, 0},
+		{"beside the trusted proxy", "172.30.86.2", "172.30.86.3:4000", clients, 3},
+		{"outside the trusted network", "172.30.86.0/28", "203.0.113.9:4000", clients, 3},
+		{"loopback still counts", "172.30.86.2", "127.0.0.1:4000", clients, 0},
+		{"forged ahead of what the proxy appended", "172.30.86.2", "172.30.86.2:4000", forged, 3},
+		{"forged in a line of its own", "172.30.86.2", "172.30.86.2:4000", forgedLine, 3},
+		{"a trusted proxy that names nobody", "172.30.86.2", "172.30.86.2:4000", func(int) []string { return nil }, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := signIns(t, tc.trusted, tc.peer, n, tc.forwarded); got != tc.limited {
+				t.Errorf("%d of %d attempts limited, want %d", got, n, tc.limited)
+			}
+		})
+	}
+}
+
+func TestTrustedProxiesSetting(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                               "[]",
+		" 172.30.86.2 ":                  "[172.30.86.2/32]",
+		"172.30.86.9/28,fd00::1 ::1/128": "[172.30.86.0/28 fd00::1/128 ::1/128]",
+	} {
+		got, err := api.ParseTrustedProxies(raw)
+		if err != nil || fmt.Sprint(got) != want {
+			t.Errorf("%q: %v, %v; want %s", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{"caddy", "172.30.86.2/33", "172.30.86", "0.0.0.0/0", "::/0"} {
+		if got, err := api.ParseTrustedProxies(raw); err == nil {
+			t.Errorf("%q: %v, want an error", raw, got)
+		}
+	}
+}
+
 func TestRootExplainsItself(t *testing.T) {
 	srv := newServer(t)
 	resp, err := http.Get(srv.URL + "/")

@@ -670,7 +670,7 @@ func TestListsAddRenameDelete(t *testing.T) {
 	f := newFixture(t, 1280, 800, false, nil)
 	f.has("用清单把任务分类，比如“工作”“购物”")
 	f.click("添加清单")
-	f.has("添加清单", "清单名称", "符号", "Emoji", "颜色", "符号图标和没有图标时的默认图标用这个颜色。")
+	f.has("添加清单", "清单名称", "符号", "Emoji", "颜色", "符号图标和没有图标时的默认图标用这个颜色，日历里的任务也用这个颜色。")
 	f.typeIn("清单名称", "旅行")
 	d, _ := f.db.ReadTaskData(context.Background())
 	if len(d.Lists) != 1 || d.Lists[0].Name != "旅行" || d.Lists[0].Emoji != domain.Some("📋") {
@@ -717,6 +717,36 @@ func TestListsAddRenameDelete(t *testing.T) {
 	}
 	if f.live.current.Peek() != "smart:inbox" {
 		t.Errorf("showing %q after deleting the list", f.live.current.Peek())
+	}
+	f.clean()
+}
+
+// A colour of one's own for a list: kept with it, opaque, and the list's
+// tasks take it on the calendar.
+func TestListTakesAColourOfOnesOwn(t *testing.T) {
+	f := newFixture(t, 1280, 800, false, seedScreens)
+	f.rightClickItem("工作")
+	f.choose("编辑清单")
+	f.clickControl("自定义颜色")
+	if err := f.tt.Focus("颜色代码"); err != nil {
+		t.Fatal(err)
+	}
+	f.tt.Key(mui.Cmd, mui.KeyA)
+	f.tt.Type("#8A2BE2")
+	f.settle()
+	f.tt.KeyPress(0, mui.KeyEnter) // puts the sliders away
+	f.settle()
+	f.hasNot("饱和度")
+	f.clickControl("完成")
+	d, _ := f.db.ReadTaskData(context.Background())
+	i := slices.IndexFunc(d.Lists, func(l domain.TaskList) bool { return l.Name == "工作" })
+	if i < 0 || d.Lists[i].Color != domain.Some[int64](0xFF8A2BE2) {
+		t.Fatalf("lists: %+v", d.Lists)
+	}
+	f.openCalendar()
+	bars := f.bars("t07") // 部门周会, in 工作
+	if len(bars) == 0 || bars[0].Tint != ui.ARGB(0xFF8A2BE2) {
+		t.Errorf("on the calendar: %+v", bars)
 	}
 	f.clean()
 }

@@ -119,6 +119,23 @@ struct CalendarScreenTests {
         #expect(m.task(added)?.reminders == [0])
     }
 
+    @Test("a stretch dragged out on the hours: the task is as long as that, unless the text names a date or a time")
+    func addOverAStretch() async throws {
+        let m = try await makeModel()
+        let slot = QuickAddTarget(date: today, time: 14 * 60, duration: 90)
+        let plain = try #require(await m.quickAdd("写周报", target: slot))
+        let timed = try #require(await m.quickAdd("下午4点 开会", target: slot))
+        let ranged = try #require(await m.quickAdd("下午4点到5点 评审", target: slot))
+        let dated = try #require(await m.quickAdd("明天 取快递", target: slot))
+        try await settle(m)
+        let a = try #require(m.task(plain)), b = try #require(m.task(timed))
+        let c = try #require(m.task(ranged)), d = try #require(m.task(dated))
+        #expect(a.dueDate == today && a.dueTime == 14 * 60 && a.duration == 90 && a.reminders == [0])
+        #expect(b.dueDate == today && b.dueTime == 16 * 60 && b.duration == nil)
+        #expect(c.dueTime == 16 * 60 && c.duration == 60)
+        #expect(d.dueDate == today + 1 && d.dueTime == nil && d.duration == nil)
+    }
+
     @Test("a span's bottom edge sets the end; a task without a span gets one; a drag moves the span whole") func bottomEdge() async throws {
         let m = try await makeModel()
         let review = try await add(m, "评审", due: today, time: 14 * 60, duration: 120)

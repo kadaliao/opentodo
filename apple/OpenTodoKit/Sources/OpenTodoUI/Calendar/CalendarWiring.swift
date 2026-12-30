@@ -138,7 +138,7 @@ struct CalendarQuickAdd: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             QuickAddField(
-                target: QuickAddTarget(listId: listId, date: request.date, time: request.time),
+                target: QuickAddTarget(listId: listId, date: request.date, time: request.time, duration: request.duration),
                 prompt: "准备做什么？回车创建", focusRequests: 1
             ) { _ in done() }
             Picker(selection: $listId) {

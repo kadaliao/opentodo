@@ -14,3 +14,7 @@ apple/.shots/
 
 # 发布产物（apple/scripts/release.sh）
 apple/build/
+
+# 自己部署的域名和密钥（docs/self-hosting.md）
+server/deploy/.env
+server/deploy/opentodo.env

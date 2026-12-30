@@ -82,7 +82,7 @@ struct ListEditorSheet: View {
                     }
                     .uiDefaultFont(.headline)
                 } footer: {
-                    Text("符号图标和没有图标时的默认图标用这个颜色。").uiFont(.caption).foregroundStyle(.secondary)
+                    Text("符号图标和没有图标时的默认图标用这个颜色，日历里的任务也用这个颜色。").uiFont(.caption).foregroundStyle(.secondary)
                 }
             }
             .formStyle(.grouped)

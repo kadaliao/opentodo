@@ -741,7 +741,7 @@ func (hv *habitsView) editor(p mui.Element, id string) {
 				submitOn(mui.TextInputBase(name).Placeholder("比如：每天喝水"), save).AutoFocus().Label("习惯名称").
 					Style(dialogField, s.Grow(1), s.Height(36), s.FontSize(17))
 			})
-			colorDots(color)
+			colorDots(color, 30, 6).Style(s.Padding(6, 0))
 		})
 		sheetSection("目标", "", func() {
 			sheetRow("", func() {

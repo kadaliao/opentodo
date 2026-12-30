@@ -218,14 +218,16 @@ extension AppModel {
             QuickAddDefaults(listId: $0.listId, date: $0.date, tags: $0.tags, priority: $0.priority)
         } ?? quickAddDefaults(view, today, filterRules)
         let dueDate = parsed.date ?? defaults.date
-        let dueTime = parsed.time ?? (parsed.date == nil ? target?.time : nil)
+        let targetTime = parsed.date == nil && parsed.time == nil ? target?.time : nil
+        let dueTime = parsed.time ?? targetTime
+        let duration = parsed.time != nil ? parsed.duration : targetTime == nil ? nil : target?.duration
         var tags = defaults.tags
         for t in parsed.tags where !tags.contains(t) { tags.append(t) }
         var id: String?
         await attempt {
             id = try await repo.addTask(
                 title: parsed.title, listId: defaults.listId, sectionId: target?.sectionId,
-                dueDate: dueDate, dueTime: dueTime, duration: parsed.time == nil ? nil : parsed.duration,
+                dueDate: dueDate, dueTime: dueTime, duration: duration,
                 tags: tags,
                 priority: parsed.priority ?? defaults.priority ?? .none,
                 // Out of the box, a task with a time gets a reminder at that time.
@@ -381,17 +383,21 @@ public struct QuickAddTarget: Sendable, Hashable {
     public var date: Day?
     /// Used only with `date`, and only when the text names no date.
     public var time: Int?
+    /// How long, in minutes. Used only with `time`, and only when the text
+    /// names neither a date nor a time.
+    public var duration: Int?
     /// Tags it starts with, besides those typed.
     public var tags: [String]
     /// Unless one is typed.
     public var priority: Priority?
 
     public init(listId: String = inboxListId, sectionId: String? = nil, date: Day? = nil, time: Int? = nil,
-                tags: [String] = [], priority: Priority? = nil) {
+                duration: Int? = nil, tags: [String] = [], priority: Priority? = nil) {
         self.listId = listId
         self.sectionId = sectionId
         self.date = date
         self.time = time
+        self.duration = duration
         self.tags = tags
         self.priority = priority
     }

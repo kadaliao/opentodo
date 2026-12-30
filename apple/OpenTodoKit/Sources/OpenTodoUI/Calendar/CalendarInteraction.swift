@@ -105,6 +105,18 @@ extension CalendarLogic {
     }
 }
 
+// MARK: - Swipes
+
+extension CalendarLogic {
+    /// The page a finger that moved by `translation` turns to: 1 the next (to
+    /// the left), -1 the one before, nil none — too short, or more up or down
+    /// than sideways. One page, however far.
+    public static func swipeTurn(_ translation: CGSize) -> Int? {
+        guard abs(translation.width) > abs(translation.height), abs(translation.width) > 50 else { return nil }
+        return translation.width < 0 ? 1 : -1
+    }
+}
+
 // MARK: - Hour grid geometry
 
 /// The sizes at 标准: all but the hour's height grow with 界面大小.
@@ -153,6 +165,16 @@ extension CalendarLogic {
     public static func resizedEnd(start: Int, end: Int, dy: CGFloat) -> Int {
         let steps = (Double(dy / CalendarMetrics.hourHeight) * 60 / 15).rounded()
         return min(max(end + Int(steps) * 15, start + 15), minutesPerDay)
+    }
+
+    /// The stretch of the day a press at `y` on the empty hours, dragged to
+    /// `to`, takes: the quarter of an hour pressed, and on to the one nearest
+    /// the pointer, down or up; at least 15 minutes, within the day.
+    public static func draggedSlot(y: CGFloat, to: CGFloat) -> Range<Int> {
+        let pressed = gridMinute(atY: y)
+        let quarters = (Double(to / CalendarMetrics.hourHeight) * 60 / 15).rounded()
+        let near = min(max(Int(quarters) * 15, 0), minutesPerDay)
+        return min(pressed, near) ..< max(pressed + 15, near)
     }
 
     /// The task's new duration when the bottom edge of its entry `e` ends at
@@ -227,10 +249,12 @@ extension CalendarLogic {
         visibleRange(prefs.mode, anchor, weeks: prefs.weeks)
     }
 
-    /// What a new task's sheet says it is for: 11月18日, 周三 / 今天, 周三 下午2:00.
-    public static func newTaskHeading(date: Day, time: Int?, today: Day) -> String {
+    /// What a new task's sheet says it is for: 11月18日, 周三 / 今天, 周三 下午2:00
+    /// / 今天, 周三 下午2:00-3:30.
+    public static func newTaskHeading(date: Day, time: Int?, duration: Int? = nil, today: Day) -> String {
         let day = daySectionTitle(date, today: today)
-        return time.map { "\(day) \(timeLabel($0))" } ?? day
+        guard let time else { return day }
+        return "\(day) \(duration.map { timeRangeLabel(time, time + $0) } ?? timeLabel(time))"
     }
 
     /// A day's number in a month cell: 11月1日 on the first, the number otherwise.

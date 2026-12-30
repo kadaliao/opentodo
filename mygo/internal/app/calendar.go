@@ -599,25 +599,29 @@ func (c *calendar) setFilter(id string) {
 	})
 }
 
-// newTaskHeading is 今天, 周一 or 12月8日, 周二 下午2:00
-// (CalendarLogic.newTaskHeading).
-func (c *calendar) newTaskHeading(key string, minute int) string {
+// newTaskHeading is 今天, 周一 or 12月8日, 周二 下午2:00, or 下午2:00-3:30
+// for a length (CalendarLogic.newTaskHeading).
+func (c *calendar) newTaskHeading(key string, minute, length int) string {
 	day, ok := domain.ParseDay(key).Get()
 	if !ok {
 		return ""
 	}
 	out := domain.DaySectionTitle(day, c.l.today())
-	if minute >= 0 {
+	switch {
+	case minute >= 0 && length > 0:
+		out += " " + domain.TimeRangeLabel(minute, minute+length)
+	case minute >= 0:
 		out += " " + domain.TimeLabel(minute)
 	}
 	return out
 }
 
 // addTask adds a task from the new task's panel (AppModel.quickAdd with a
-// target): on the day, at the minute unless the text names a date, in the
-// list; what the text says wins. Nothing opens: the task shows where it
-// was started.
-func (c *calendar) addTask(text, key string, minute int, listID string) {
+// target): on the day, at the minute unless the text names a date, for
+// length minutes (0: none) unless it names a date or a time, in the list;
+// what the text says wins. Nothing opens: the task shows where it was
+// started.
+func (c *calendar) addTask(text, key string, minute, length int, listID string) {
 	day, ok := domain.ParseDay(key).Get()
 	now := c.l.now.Peek()
 	parsed := domain.ParseQuickAdd(text, now)
@@ -631,21 +635,24 @@ func (c *calendar) addTask(text, key string, minute int, listID string) {
 	if !dueDate.OK {
 		dueDate = domain.Some(day)
 	}
-	dueTime := parsed.Time
-	if !dueTime.OK && !parsed.Date.OK && minute >= 0 {
+	dueTime, duration := parsed.Time, domain.None[int]()
+	if parsed.Time.OK {
+		duration = parsed.Duration
+	} else if !parsed.Date.OK && minute >= 0 {
 		dueTime = domain.Some(minute)
+		if length > 0 {
+			duration = domain.Some(length)
+		}
 	}
 	args := data.AddTaskArgs{
 		Title:     parsed.Title,
 		ListID:    listID,
 		DueDate:   dueDate,
 		DueTime:   dueTime,
+		Duration:  duration,
 		Tags:      parsed.Tags,
 		Priority:  parsed.Priority.Or(domain.PriorityNone),
 		Reminders: data.NewTaskReminders(dueDate, dueTime, c.l.opts.Defaults()),
-	}
-	if parsed.Time.OK {
-		args.Duration = parsed.Duration
 	}
 	if rule, ok := parsed.Repeat.Get(); ok {
 		args.RepeatRule = domain.Some(rule.String())

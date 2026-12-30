@@ -6,8 +6,9 @@
 // past midnight cut at each day's end. Today has the red line of now.
 // Tasks drag to another day or time (snapping to 15 minutes) or into the
 // all-day row, and their bottom edge drags to set when they end; a click
-// on an empty hour starts a task at that half hour. Port of
-// `time_grid.dart`.
+// on an empty hour starts a task at that half hour, a drag over the empty
+// hours (with a finger, after a long press) one from when to when it went.
+// Port of `time_grid.dart`.
 
 import OpenTodoDomain
 import SwiftUI
@@ -21,7 +22,7 @@ struct TimeGrid: View {
     /// The hours' column, at 标准 (it grows with 界面大小; the hour's height
     /// doesn't).
     static let gutter: CGFloat = 52
-    private static let gridSpace = "calendar-grid"
+    fileprivate static let gridSpace = "calendar-grid"
     private static let allDaySpace = "calendar-all-day"
 
     var body: some View {
@@ -83,6 +84,7 @@ struct TimeGrid: View {
             }
             }
         }
+        .calendarSwipe(ctx)
     }
 
     /// How much of a dragged entry shows where it would land: a span's
@@ -247,14 +249,33 @@ private struct DayColumn: View {
             }
             .background(isToday ? Palette.accent.opacity(0.04) : Color.clear)
             .contentShape(Rectangle())
-            .gesture(SpatialTapGesture().onEnded { tap in
-                let minute = CalendarLogic.gridMinute(atY: tap.location.y, step: 30)
-                ctx.tapEmpty(day, time: minute, place: .grid(day, minute))
-            })
+            .gesture(SpatialTapGesture().onEnded { tap(atY: $0.location.y) })
+            // The columns start at the grid's top, so its y are theirs.
+            .modifier(SlotDrag(ctx: ctx, day: day, space: TimeGrid.gridSpace, tap: tap(atY:)))
             .modifier(GridNewTaskAnchor(ctx: ctx, day: day, width: width))
 
             ForEach(placements, id: \.entry.key) { p in
                 block(p, fullHeight: fullHeight)
+            }
+
+            // The stretch dragged out, and from when to when it is.
+            if let slot = model.slotShown, slot.day == day {
+                let m = slot.minutes
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Palette.accent.opacity(0.2))
+                    .strokeBorder(Palette.accent, lineWidth: 1)
+                    .overlay(alignment: .topLeading) {
+                        Text(verbatim: "\(clockLabel(m.lowerBound))-\(clockLabel(m.upperBound))")
+                            .uiFont(size: 10, weight: .semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.accent)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.leading, 4 * s)
+                    }
+                    .frame(width: width - 3, height: CalendarLogic.gridY(m.count))
+                    .offset(x: 1, y: CalendarLogic.gridY(m.lowerBound))
+                    .allowsHitTesting(false)
             }
 
             if case .grid(let hoverDay, let minute, let length)? = model.hover?.target, hoverDay == day {
@@ -288,6 +309,12 @@ private struct DayColumn: View {
         .frame(width: width, height: fullHeight, alignment: .topLeading)
     }
 
+    /// A click on an empty hour: a task at that half hour.
+    private func tap(atY y: CGFloat) {
+        let minute = CalendarLogic.gridMinute(atY: y, step: 30)
+        ctx.tapEmpty(day, time: minute, place: .grid(day, minute))
+    }
+
     @ViewBuilder private func block(_ p: TimedPlacement, fullHeight: CGFloat) -> some View {
         let resizing = ctx.model.resize.flatMap { $0.key == p.entry.key ? $0.end : nil }
         let end = resizing ?? p.end
@@ -309,7 +336,8 @@ private struct DayColumn: View {
     }
 }
 
-/// Points a new task's popover at the half hour that was clicked.
+/// Points a new task's popover at the half hour that was clicked, or the
+/// stretch dragged out.
 private struct GridNewTaskAnchor: ViewModifier {
     let ctx: CalendarContext
     let day: Day
@@ -319,7 +347,8 @@ private struct GridNewTaskAnchor: ViewModifier {
         if case .grid(let d, let minute)? = ctx.model.newTask?.place, d == day {
             content.calendarNewTaskPopover(
                 ctx, place: .grid(d, minute),
-                anchor: CGRect(x: 0, y: CalendarLogic.gridY(minute), width: width, height: CalendarLogic.gridY(30))
+                anchor: CGRect(x: 0, y: CalendarLogic.gridY(minute), width: width,
+                               height: CalendarLogic.gridY(ctx.model.newTask?.duration ?? 30))
             )
         } else {
             content
