@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -48,6 +49,7 @@ type Server struct {
 	inflight       *inflight  // AI requests per user at once
 	uploadInflight *inflight  // attachment uploads per user at once
 	blobLocks      *keyLocker // per (user, sha256)
+	trusted        []netip.Prefix
 }
 
 // Options configures NewWithOptions. Zero values mean: AI off, attachments
@@ -59,6 +61,10 @@ type Options struct {
 	Blobs       store.BlobStore
 	HTTPClient  *http.Client
 	Now         func() time.Time
+	// TrustedProxies are the reverse proxies, besides one on this machine,
+	// whose X-Forwarded-For names the client (ParseTrustedProxies). None by
+	// default.
+	TrustedProxies []netip.Prefix
 }
 
 func New(st *store.Store, log *slog.Logger) http.Handler {
@@ -76,6 +82,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, opt Options) http.Handler
 		blobs:       opt.Blobs,
 		client:      opt.HTTPClient,
 		now:         opt.Now,
+		trusted:     opt.TrustedProxies,
 	}
 	if s.client == nil {
 		s.client = defaultAIClient()

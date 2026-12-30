@@ -1,0 +1,8 @@
+# Only the module and its code go into the image: not a local database
+# (data/), nor the settings and keys beside the compose file (deploy/).
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+**/*_test.go

@@ -1,11 +1,15 @@
 package api
 
 import (
+	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // limiter is a per-IP token bucket: up to burst requests at once, refilled
@@ -60,17 +64,57 @@ func (l *limiter) allow(key string) bool {
 	return true
 }
 
-// clientIP is the address the request came from. Behind the local reverse
-// proxy (a loopback peer) it's the last X-Forwarded-For entry, which the
-// proxy itself appended; a client can't forge that one.
-func clientIP(r *http.Request) string {
+// ParseTrustedProxies reads OPENTODO_TRUSTED_PROXIES: the addresses of the
+// reverse proxies in front of the server (172.30.86.2) or their networks
+// (172.30.86.0/28), with commas or spaces between them. Empty is none.
+func ParseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, f := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		var p netip.Prefix
+		if strings.Contains(f, "/") {
+			var err error
+			if p, err = netip.ParsePrefix(f); err != nil {
+				return nil, fmt.Errorf("OPENTODO_TRUSTED_PROXIES: %w", err)
+			}
+		} else {
+			a, err := netip.ParseAddr(f)
+			if err != nil {
+				return nil, fmt.Errorf("OPENTODO_TRUSTED_PROXIES: %w", err)
+			}
+			a = a.Unmap().WithZone("")
+			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		if p.Bits() == 0 {
+			return nil, fmt.Errorf("OPENTODO_TRUSTED_PROXIES: %s would let every client name its own address", f)
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
+}
+
+// fromProxy reports whether a peer is a reverse proxy whose X-Forwarded-For
+// counts: one on this machine (loopback), or one named in the settings.
+func (s *Server) fromProxy(host string) bool {
+	a, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap().WithZone("")
+	return a.IsLoopback() || slices.ContainsFunc(s.trusted, func(p netip.Prefix) bool { return p.Contains(a) })
+}
+
+// clientIP is the address the request came from. Behind a reverse proxy
+// (fromProxy) it's the last X-Forwarded-For entry, which the proxy itself
+// appended; a client can't forge that one. The last header line, too: some
+// proxies add a line of their own under the client's.
+func (s *Server) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
+	if s.fromProxy(host) {
+		if lines := r.Header.Values("X-Forwarded-For"); len(lines) > 0 && lines[len(lines)-1] != "" {
+			parts := strings.Split(lines[len(lines)-1], ",")
 			return strings.TrimSpace(parts[len(parts)-1])
 		}
 	}
@@ -79,7 +123,7 @@ func clientIP(r *http.Request) string {
 
 func (s *Server) limited(l *limiter, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !l.allow(clientIP(r)) {
+		if !l.allow(s.clientIP(r)) {
 			w.Header().Set("Retry-After", "60")
 			writeError(w, http.StatusTooManyRequests, "rate_limited", "too many attempts, try again in a minute")
 			return

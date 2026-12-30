@@ -1,0 +1,63 @@
+# An example of hosting the sync service yourself: the server and, in front
+# of it, Caddy, which gets the HTTPS certificate. docs/self-hosting.md has the
+# steps; in short, in this folder:
+#   echo 'OPENTODO_DOMAIN=todo.example.com' > .env
+#   docker compose up -d --build
+
+name: opentodo
+
+services:
+  server:
+    build:
+      context: ..
+    image: opentodo-server
+    restart: unless-stopped
+    # No ports: only Caddy reaches it. Publishing 8686 would let passwords
+    # travel without HTTPS.
+    environment:
+      # Caddy's address below, and no more: whoever is listed here is believed
+      # about where a request comes from, which the sign-in limit counts by.
+      OPENTODO_TRUSTED_PROXIES: 172.30.86.2
+    # Optional settings (OPENTODO_AI_KEY, OPENTODO_ATTACHMENTS_…), a line each.
+    env_file:
+      - path: opentodo.env
+        required: false
+    volumes:
+      - data:/data
+    networks:
+      opentodo:
+        ipv4_address: 172.30.86.3
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      OPENTODO_DOMAIN: ${OPENTODO_DOMAIN:?set OPENTODO_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile.compose:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      opentodo:
+        ipv4_address: 172.30.86.2
+
+networks:
+  opentodo:
+    ipam:
+      config:
+        # If something on the machine uses these addresses already, change
+        # them here, in the two ipv4_address and in OPENTODO_TRUSTED_PROXIES.
+        - subnet: 172.30.86.0/28
+
+volumes:
+  # The database and the attachments.
+  data:
+  # Caddy's certificates.
+  caddy-data:
+  caddy-config:

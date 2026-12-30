@@ -2,7 +2,7 @@
 
 [![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/opentodo)
 
-开源的多端待办清单，Go 写的同步服务可以自己部署。客户端连同一个账号、用同一种数据：
+开源的多端待办清单，Go 写的同步服务可以[自己部署](docs/self-hosting.md)。客户端连同一个账号、用同一种数据：
 
 - **苹果平台（macOS、iOS / iPadOS）用 Swift 原生客户端**（`apple/`），界面用系统自带的组件，像系统的提醒事项和日历。
 - **Windows、Linux、Android 用 MyGo 客户端**（`mygo/`），Go 写的，行为照 Swift 版。
@@ -65,7 +65,7 @@ Windows、Linux、Android 版从 0.8.0 起在[发布页](https://github.com/kada
 | `app/` | Flutter 客户端（最早的一版，只留着当参考），drift（SQLite）+ Riverpod |
 | `server/` | Go 同步服务和 AI 转发，SQLite，单个可执行文件 |
 | `site/` | 产品网站，纯静态页面；截图用 `site/scripts/images.sh` 从演示数据生成 |
-| `docs/` | [开发文档](docs/development.md)、[Swift 版](docs/apple.md)、[架构](docs/architecture.md)、[外部 agent（MCP）](docs/mcp.md)、[路线图](docs/roadmap.md) |
+| `docs/` | [开发文档](docs/development.md)、[Swift 版](docs/apple.md)、[架构](docs/architecture.md)、[自己部署同步服务](docs/self-hosting.md)、[外部 agent（MCP）](docs/mcp.md)、[路线图](docs/roadmap.md) |
 
 ## 开发
 
@@ -93,7 +93,7 @@ go run ./cmd/opentodo-server     # 监听 127.0.0.1:8686，数据在 data/opento
 
 客户端默认连官方同步服务 `https://todo.liaoxingyi.com`。用自己的服务时，在登录框的“服务器”里填地址，比如本地的 `http://127.0.0.1:8686`。
 
-自己部署同步服务的步骤见[开发文档](docs/development.md#6-部署和运维)。AI 助手经服务器用时，要在服务器上配好模型的密钥（OpenAI 兼容的接口，默认 DeepSeek，见[架构](docs/architecture.md#ai-转发swift-版的-ai-助手用)）；不配的话 AI 转发是关着的，客户端仍然可以在设置里填自己的服务。
+自己部署同步服务（Docker 或直接运行）的步骤见[自己部署同步服务](docs/self-hosting.md)。AI 助手经服务器用时，要在服务器上配好模型的密钥（OpenAI 兼容的接口，默认 DeepSeek，见[架构](docs/architecture.md#ai-转发swift-版的-ai-助手用)）；不配的话 AI 转发是关着的，客户端仍然可以在设置里填自己的服务。
 
 ## 许可证
 

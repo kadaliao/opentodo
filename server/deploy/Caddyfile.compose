@@ -1,0 +1,14 @@
+# The site of compose.yaml: Caddy gets the certificate for the domain itself.
+{$OPENTODO_DOMAIN} {
+	# Anyone who knows the address can register. Once your own accounts are
+	# made, take the # off these two lines to stop new ones, then run
+	# docker compose restart caddy
+	# @register path /v1/auth/register
+	# respond @register 403
+
+	# The AI relay streams server-sent events; compressing them would hold
+	# chunks back. Attachments are binary blobs streamed as-is.
+	@compress not path /v1/ai/* /v1/attachments/*
+	encode @compress zstd gzip
+	reverse_proxy server:8686
+}

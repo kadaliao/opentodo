@@ -205,6 +205,8 @@ Swift 版的数据库在 App Group 容器里（macOS：`~/Library/Group Containe
 
 ## 6. 部署和运维
 
+这一节说的是官方服务怎么跑。给别人看的自建教程（Docker 或直接运行、备份、升级）是 [self-hosting.md](self-hosting.md)，用到的文件是 `server/Dockerfile`、`server/deploy/compose.yaml`、`server/deploy/Caddyfile.compose`；部署方式变了，两边一起改。
+
 同步服务部署在一台带 systemd 的 Linux 服务器上，前面用 Caddy 反向代理并自动签 HTTPS 证书。官方服务的地址是 `https://todo.liaoxingyi.com`；服务器的具体信息在 `CLAUDE.local.md`（不进仓库）。
 
 | 项 | 内容 |
@@ -238,7 +240,7 @@ Swift 版的数据库在 App Group 容器里（macOS：`~/Library/Group Containe
 ## 7. 已知问题和技术债
 
 - ~~登录令牌存在本地数据库，没进系统钥匙串。~~ Swift 版存钥匙串（第一次启动时从库里搬过去）；Flutter 版还存在库里。
-- 注册对任何人开放，没有邮箱验证、找回密码。限流只有登录注册（每 IP 每分钟 10 次），同步接口没有。
+- 注册对任何人开放，没有邮箱验证、找回密码。限流只有登录注册（每 IP 每分钟 10 次），同步接口没有。IP 取自本机或 `OPENTODO_TRUSTED_PROXIES` 里的反向代理写的 `X-Forwarded-For` 最后一项，别的来源写的不算；这个变量默认为空，官方服务的 Caddy 就在本机，不用填。
 - 冲突按设备时钟“新者胜”（见上）。
 - 整行“新者胜”的副作用：比这个版本旧的客户端改了任务，推上去的数据里没有它不认识的字段（M4 的提醒和重复、之后的时间段 `duration`），会把别的设备上的这些设置清掉。所有设备都要升级到最新版本。以后可以让客户端原样保留不认识的字段。
 - 任务在别的设备上完成或删除后，这台设备要等应用运行、同步之后才会取消它的提醒；应用一直没开的话，到点仍会弹。

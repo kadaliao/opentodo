@@ -96,12 +96,21 @@ func main() {
 		log.Info("attachments off (OPENTODO_ATTACHMENTS_ENABLED=false)")
 	}
 
+	// Reverse proxies on other addresses than this machine's (a container
+	// beside this one): the sign-in limit counts the client they name.
+	trusted, err := api.ParseTrustedProxies(os.Getenv("OPENTODO_TRUSTED_PROXIES"))
+	if err != nil {
+		log.Error("trusted proxies config", "err", err)
+		os.Exit(1)
+	}
+
 	srv := &http.Server{
 		Addr: *addr,
 		Handler: api.NewWithOptions(st, log, api.Options{
-			AI:          aiConf,
-			Attachments: attachConf,
-			Blobs:       blobStore,
+			AI:             aiConf,
+			Attachments:    attachConf,
+			Blobs:          blobStore,
+			TrustedProxies: trusted,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,

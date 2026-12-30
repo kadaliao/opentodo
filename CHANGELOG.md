@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+### 新增
+
+- 同步服务可以用 Docker 自己部署：带好了 Compose 示例和自动 HTTPS，[自建教程](https://github.com/kadaliao/opentodo/blob/main/docs/self-hosting.md)写了安装、登录、备份和升级（#39）
+
 ## [0.16.0] - 2026-12-30
 
 Windows、Linux、Android 版选日期时可以直接选年份和月份，选生日这种很多年前的日期，不用再一个月一个月往前翻。
